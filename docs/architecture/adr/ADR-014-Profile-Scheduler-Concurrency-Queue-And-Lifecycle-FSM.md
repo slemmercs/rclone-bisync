@@ -35,9 +35,10 @@ Bisync Hub implements a **Cohort-Aware Scheduler and Lifecycle Finite State Mach
 - **Starvation-Free Cohort Switching**: If the oldest item in the queue requires a different engine signature and exceeds the maximum wait duration (`maxQueueWait`, default: 60s), the dispatcher halts new admissions, permits active jobs to drain, and performs a synchronized engine option switch (`switchSignatureLocked`).
 - **Baseline Restoration**: When the queue empties and all active jobs finish, the scheduler automatically restores baseline global engine options (`restoreBaselineLocked`).
 
-### 3. POSIX Advisory File Isolation (`flock`)
-- Every profile execution acquires an advisory POSIX file lock (`flock`) on disk prior to executing bisync routines.
+### 3. POSIX Advisory File Isolation (`flock`) & Contention Boundary
+- Every profile execution acquires an advisory POSIX file lock (`flock`) on disk prior to executing bisync routines (per [ADR-006](ADR-006-Multi-Layered-Safety-Circuit-Breakers.md)).
 - Prevents collisions between Bisync Hub background schedules, manual CLI triggers, and external automation scripts targeting the same profile root.
+- In-daemon triggers are serialized through the cohort-aware FIFO queue (Section 1) with `ErrSyncInProgress` deduplication. If an external CLI execution or independent system process attempts to execute concurrently on the same profile root, the `flock` acquisition fails fast with `ERR_PROFILE_LOCKED`.
 
 ### 4. Profile Lifecycle Finite State Machine (FSM)
 Each profile advances through well-defined lifecycle states (`internal/profiles/model.go`):
@@ -80,3 +81,11 @@ Each profile advances through well-defined lifecycle states (`internal/profiles/
 - `internal/profiles/scheduler_test.go` verifies bounded concurrency, fair queue ordering, cohort switching, starvation avoidance, and baseline option restoration.
 - End-to-end scheduler lifecycle is verified through `go test -count=1 ./internal/profiles/...`.
 - Static analysis and code quality are validated via `./scripts/check.sh`.
+
+---
+
+## Related ADRs
+
+- [ADR-001: Profiles As Primary User Object](ADR-001-Profiles-As-Primary-User-Object.md)
+- [ADR-006: Multi-Layered Safety Circuit Breakers & Path Confinement](ADR-006-Multi-Layered-Safety-Circuit-Breakers.md)
+- [ADR-007: Cascading Operational Flags Hierarchy](ADR-007-Cascading-Operational-Flags-Hierarchy.md)

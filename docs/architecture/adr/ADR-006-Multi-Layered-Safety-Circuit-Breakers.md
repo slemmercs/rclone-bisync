@@ -38,10 +38,12 @@ All local file operations—including file browsing (`internal/services/explorer
 - Relative containment is validated via `filepath.Rel(root, target)`.
 - Any path containing traversal prefixes (`strings.HasPrefix(rel, "..")`) or resolving outside the configured local root directory is rejected immediately with an HTTP 403 access violation error.
 
-### 4. Advisory POSIX Process File Locking
+### 4. Advisory POSIX Process File Locking & Contention Semantics
 Process execution across profiles, daemon workers, and deduplication tasks enforces race-free concurrency:
 - Non-blocking advisory file locking is acquired using `syscall.Flock` (`internal/core/lock/`).
-- If an operation cannot acquire the profile lock immediately, it terminates gracefully with `ERR_PROFILE_LOCKED` rather than queueing up and colliding with the running job.
+- **Daemon Invocations vs. External Collisions**:
+  - In-daemon triggers (automated background schedules, UI manual triggers, and MCP tool requests) route through the cohort-aware FIFO scheduler defined in [ADR-014](ADR-014-Profile-Scheduler-Concurrency-Queue-And-Lifecycle-FSM.md), which enforces single-flight deduplication (`ErrSyncInProgress`) and fair bounded queueing.
+  - Direct external CLI invocations (`rclone-bisync sync <profile>`) or standalone runner processes that attempt to acquire the lock while another process is executing fail fast immediately with `ERR_PROFILE_LOCKED` rather than queueing up and colliding with the running job.
 
 ---
 
@@ -85,6 +87,7 @@ Process execution across profiles, daemon workers, and deduplication tasks enfor
 - [ADR-001: Profiles As Primary User Object](ADR-001-Profiles-As-Primary-User-Object.md)
 - [ADR-003: Human-In-The-Loop Review Before Mutation](ADR-003-Human-In-The-Loop-Review.md)
 - [ADR-005: Local-First Single Binary Deployment Model](ADR-005-Local-First-Architecture.md)
+- [ADR-014: Profile Scheduler Concurrency Queue & Lifecycle Finite State Machine](ADR-014-Profile-Scheduler-Concurrency-Queue-And-Lifecycle-FSM.md)
 
 ---
 

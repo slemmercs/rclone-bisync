@@ -1,26 +1,25 @@
-# Task Plan: Frontend Utility Deduplication
+# Task Plan: Reconcile Lock Contention & Review Package Paths (Issue #108)
 
 ## Goal
-Consolidate redundant frontend helper implementations (`formatBytes` and `getActionBadgeClass`) into centralized, reusable modules.
+Reconcile ADR-006 lock contention with ADR-014 queueing semantics, standardize ADR-008 review execution package paths, and update bidirectional cross-references.
 
 ## Tasks
 
-- [x] Task 1: Deduplicate `formatBytes` across Vue components using `useFormatters.ts`
-  - **Scope**: `ModalCompare.vue`, `ModalFilePreview.vue`, `ModalUploadDock.vue`, `RemoteCard.vue`, `RemotesKpiRibbon.vue`
-  - **Verification**: `npm --prefix dashboard/frontend run build`
+- [x] Task 1: Reconcile ADR-006 and ADR-014 lock contention vs. queueing semantics
+  - **Scope**: `docs/architecture/adr/ADR-006-Multi-Layered-Safety-Circuit-Breakers.md`, `docs/architecture/adr/ADR-014-Profile-Scheduler-Concurrency-Queue-And-Lifecycle-FSM.md`
+  - **Verification**: `go run ./cmd/check docs` or `./scripts/check.sh fmt`
 
-- [x] Task 2: Consolidate `getActionBadgeClass` into `dashboard/frontend/src/utils/auditBadge.ts`
-  - **Scope**: `auditBadge.ts`, `ModalAuditDetails.vue`, `ViewAudit.vue`
-  - **Verification**: `npm --prefix dashboard/frontend run build`
+- [ ] Task 2: Standardize ADR-008 review execution package paths to `internal/engine/review/`
+  - **Scope**: `docs/architecture/adr/ADR-008-WAL-Resilient-Interactive-Conflict-Review.md`
+  - **Verification**: `grep -rn "review_execution" docs/` returns 0 occurrences
 
-- [x] Task 3: Full quality gate verification and pre-built frontend distribution update
-  - **Scope**: Entire repository (`dashboard/frontend/dist/`, `./scripts/check.sh all`)
+- [ ] Task 3: Full quality gate verification and cross-link integrity check
+  - **Scope**: Entire repository (`./scripts/check.sh all`)
   - **Verification**: `./scripts/check.sh all`
 
 ## Status Updates
 
-- 2026-12-04: Completed Task 3. Re-built frontend bundle and committed updated assets in `dashboard/frontend/dist/`. Ran `./scripts/check.sh all` with 7/7 checks passing.
-- 2026-12-04: Completed Task 2. Extracted identical 16-line `getActionBadgeClass` mapping to `dashboard/frontend/src/utils/auditBadge.ts` and updated `ModalAuditDetails.vue` and `ViewAudit.vue`. Verified with `npm --prefix dashboard/frontend run build`.
-- 2026-12-04: Completed Task 1. Consolidated duplicate `formatBytes` implementations in `ModalCompare.vue`, `ModalFilePreview.vue`, `ModalUploadDock.vue`, `RemoteCard.vue`, and `RemotesKpiRibbon.vue` by importing the shared implementation from `useFormatters.ts`. Verified with `npm --prefix dashboard/frontend run build`.
-- 2026-12-04: Initialized plan from implementation_plan.md.
+- 2026-12-04: Completed Task 1. Reconciled lock contention vs queueing semantics across ADR-006 and ADR-014, clarifying in-daemon queueing and external CLI fast-locking boundaries with bidirectional cross-links. Verified via `./scripts/check.sh fmt`.
+- 2026-12-04: Initialized task plan from implementation_plan.md for Issue #108.
+
 
