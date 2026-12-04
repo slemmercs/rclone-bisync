@@ -14,7 +14,7 @@ Codify Architecture Decision Records (ADRs 015 through 019) for undocumented imp
   - **Scope**: `docs/architecture/adr/ADR-016-Configuration-Snapshots-And-One-Click-Rollback.md`
   - **Verification**: `./scripts/check.sh fmt`
 
-- [ ] Task 3: Draft ADR-017: Virtual Remote Overlay Topology & Incompatibility Guards
+- [x] Task 3: Draft ADR-017: Virtual Remote Overlay Topology & Incompatibility Guards
   - **Scope**: `docs/architecture/adr/ADR-017-Virtual-Remote-Overlay-Topology-And-Incompatibility-Guards.md`
   - **Verification**: `./scripts/check.sh fmt`
 
@@ -36,6 +36,7 @@ Codify Architecture Decision Records (ADRs 015 through 019) for undocumented imp
 
 ## Status Updates
 
+- 2026-12-04: Completed Task 3. Drafted ADR-017 documenting the canonical Base -> Crypt -> Hasher overlay topology, double-encryption prevention, persistent BoltDB cache directory allocation, and bisync incompatibility guards for union/combine remotes. Verified via `./scripts/check.sh fmt`.
 - 2026-12-04: Completed Task 2. Drafted ADR-016 documenting configuration snapshots, forward-commit rollback semantics, POSIX file lock isolation, and zero-downtime hot restore. Verified via `./scripts/check.sh fmt` and `go test -count=1 ./internal/profiles/... -run "TestProfileService_CRUDAndHistory|TestStore_LifecycleAndRollback"`.
 - 2026-12-04: Completed Task 1. Drafted ADR-015 documenting Rclone RCD supervision, rc-secrets.env permission confinement, atomic secret updates, and deep secret redaction. Verified via `./scripts/check.sh fmt` and `go test -count=1 ./internal/config/... ./internal/core/security/...`.
 - 2026-12-04: Initialized implementation plan and task execution plan for Issue #107.
