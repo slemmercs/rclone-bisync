@@ -9,7 +9,7 @@ Consolidate redundant frontend helper implementations (`formatBytes` and `getAct
   - **Scope**: `ModalCompare.vue`, `ModalFilePreview.vue`, `ModalUploadDock.vue`, `RemoteCard.vue`, `RemotesKpiRibbon.vue`
   - **Verification**: `npm --prefix dashboard/frontend run build`
 
-- [ ] Task 2: Consolidate `getActionBadgeClass` into `dashboard/frontend/src/utils/auditBadge.ts`
+- [x] Task 2: Consolidate `getActionBadgeClass` into `dashboard/frontend/src/utils/auditBadge.ts`
   - **Scope**: `auditBadge.ts`, `ModalAuditDetails.vue`, `ViewAudit.vue`
   - **Verification**: `npm --prefix dashboard/frontend run build`
 
@@ -19,6 +19,7 @@ Consolidate redundant frontend helper implementations (`formatBytes` and `getAct
 
 ## Status Updates
 
+- 2026-12-04: Completed Task 2. Extracted identical 16-line `getActionBadgeClass` mapping to `dashboard/frontend/src/utils/auditBadge.ts` and updated `ModalAuditDetails.vue` and `ViewAudit.vue`. Verified with `npm --prefix dashboard/frontend run build`.
 - 2026-12-04: Completed Task 1. Consolidated duplicate `formatBytes` implementations in `ModalCompare.vue`, `ModalFilePreview.vue`, `ModalUploadDock.vue`, `RemoteCard.vue`, and `RemotesKpiRibbon.vue` by importing the shared implementation from `useFormatters.ts`. Verified with `npm --prefix dashboard/frontend run build`.
 - 2026-12-04: Initialized plan from implementation_plan.md.
 
