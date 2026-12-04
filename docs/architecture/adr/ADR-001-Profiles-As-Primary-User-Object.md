@@ -53,6 +53,8 @@ All user-facing workflows—including web dashboard navigation, CLI operations, 
 
 - [ADR-002: Rclone Remote Control API As Source Of Truth](ADR-002-Rclone-As-Source-Of-Truth.md)
 - [ADR-005: Local-First Single Binary Deployment Model](ADR-005-Local-First-Architecture.md)
+- [ADR-014: Profile Scheduler Concurrency Queue & Lifecycle Finite State Machine](ADR-014-Profile-Scheduler-Concurrency-Queue-And-Lifecycle-FSM.md)
+- [ADR-016: Configuration Snapshots & One-Click Rollback](ADR-016-Configuration-Snapshots-And-One-Click-Rollback.md)
 
 ---
 

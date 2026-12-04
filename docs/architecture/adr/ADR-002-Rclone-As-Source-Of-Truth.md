@@ -59,6 +59,9 @@ Bisync Hub operates strictly as a governance, orchestration, and review platform
 
 - [ADR-001: Profiles As Primary User Object](ADR-001-Profiles-As-Primary-User-Object.md)
 - [ADR-003: Human-In-The-Loop Review Before Mutation](ADR-003-Human-In-The-Loop-Review.md)
+- [ADR-013: Headless Remote OAuth2 Flow & Cloud Credential Orchestration](ADR-013-Headless-Remote-OAuth2-Flow-And-Cloud-Credential-Orchestration.md)
+- [ADR-015: Rclone RCD Supervision & Atomic Secret Lifecycle](ADR-015-Rclone-RCD-Supervision-And-Atomic-Secret-Lifecycle.md)
+- [ADR-017: Virtual Remote Overlay Topology & Incompatibility Guards](ADR-017-Virtual-Remote-Overlay-Topology-And-Incompatibility-Guards.md)
 
 ---
 

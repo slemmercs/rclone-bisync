@@ -25,6 +25,11 @@ Architecture Decision Records (ADRs) document significant technical, architectur
 | [ADR-012](ADR-012-MCP-Agent-Tooling-And-Blast-Radius-Governance.md) | Model Context Protocol (MCP) AI Agent Governance & Blast-Radius Circuit Breakers | Accepted | 2026-11-23 | AI Agent & Security |
 | [ADR-013](ADR-013-Headless-Remote-OAuth2-Flow-And-Cloud-Credential-Orchestration.md) | Headless Remote OAuth2 Flow & Cloud Credential Orchestration | Accepted | 2026-11-23 | Auth & Cloud Providers |
 | [ADR-014](ADR-014-Profile-Scheduler-Concurrency-Queue-And-Lifecycle-FSM.md) | Profile Scheduler Concurrency Queue & Lifecycle Finite State Machine | Accepted | 2026-11-23 | Concurrency & Scheduling |
+| [ADR-015](ADR-015-Rclone-RCD-Supervision-And-Atomic-Secret-Lifecycle.md) | Rclone RCD Supervision & Atomic Secret Lifecycle | Accepted | 2026-11-25 | Process Supervision & Security |
+| [ADR-016](ADR-016-Configuration-Snapshots-And-One-Click-Rollback.md) | Configuration Snapshots & One-Click Rollback | Accepted | 2026-11-26 | Configuration & Reliability |
+| [ADR-017](ADR-017-Virtual-Remote-Overlay-Topology-And-Incompatibility-Guards.md) | Virtual Remote Overlay Topology & Incompatibility Guards | Accepted | 2026-11-27 | Storage & Topology |
+| [ADR-018](ADR-018-Non-Blocking-Upload-Dock-And-Explorer-Out-Of-Band-IO.md) | Non-Blocking Upload Dock & Explorer Out-of-Band I/O | Accepted | 2026-11-27 | Explorer & Concurrency |
+| [ADR-019](ADR-019-Go-AST-Contract-Generation-And-CI-Quality-Gates.md) | Go AST Contract Generation & CI Quality Gates | Accepted | 2026-11-28 | Engineering & Tooling |
 
 ---
 
