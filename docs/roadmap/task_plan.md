@@ -18,7 +18,7 @@ Codify Architecture Decision Records (ADRs 015 through 019) for undocumented imp
   - **Scope**: `docs/architecture/adr/ADR-017-Virtual-Remote-Overlay-Topology-And-Incompatibility-Guards.md`
   - **Verification**: `./scripts/check.sh fmt`
 
-- [ ] Task 4: Draft ADR-018: Non-Blocking Upload Dock & Explorer Out-of-Band I/O
+- [x] Task 4: Draft ADR-018: Non-Blocking Upload Dock & Explorer Out-of-Band I/O
   - **Scope**: `docs/architecture/adr/ADR-018-Non-Blocking-Upload-Dock-And-Explorer-Out-Of-Band-IO.md`
   - **Verification**: `./scripts/check.sh fmt`
 
@@ -36,6 +36,7 @@ Codify Architecture Decision Records (ADRs 015 through 019) for undocumented imp
 
 ## Status Updates
 
+- 2026-12-04: Completed Task 4. Drafted ADR-018 documenting the non-blocking upload dock, out-of-band I/O decoupling, SyncStatusChecker sync conflict guard, waiting_for_sync status lifecycle, and background progress tracking. Verified via `./scripts/check.sh fmt` and `go test -count=1 ./internal/services/... -run "TestUploadDock"`.
 - 2026-12-04: Completed Task 3. Drafted ADR-017 documenting the canonical Base -> Crypt -> Hasher overlay topology, double-encryption prevention, persistent BoltDB cache directory allocation, and bisync incompatibility guards for union/combine remotes. Verified via `./scripts/check.sh fmt`.
 - 2026-12-04: Completed Task 2. Drafted ADR-016 documenting configuration snapshots, forward-commit rollback semantics, POSIX file lock isolation, and zero-downtime hot restore. Verified via `./scripts/check.sh fmt` and `go test -count=1 ./internal/profiles/... -run "TestProfileService_CRUDAndHistory|TestStore_LifecycleAndRollback"`.
 - 2026-12-04: Completed Task 1. Drafted ADR-015 documenting Rclone RCD supervision, rc-secrets.env permission confinement, atomic secret updates, and deep secret redaction. Verified via `./scripts/check.sh fmt` and `go test -count=1 ./internal/config/... ./internal/core/security/...`.
