@@ -9,7 +9,7 @@ Triage, verify CI gates, and sequentially merge all 6 open Dependabot pull reque
   - **Scope**: GitHub PR #117
   - **Verification**: `gh pr view 117 --json state`
 
-- [ ] Task 2: Merge PR #116 (`chromedp/chromedp` 0.23.1 -> 0.24.1)
+- [x] Task 2: Merge PR #116 (`chromedp/chromedp` 0.23.1 -> 0.24.1)
   - **Scope**: GitHub PR #116
   - **Verification**: `gh pr view 116 --json state`
 
@@ -35,6 +35,7 @@ Triage, verify CI gates, and sequentially merge all 6 open Dependabot pull reque
 
 ## Status Updates
 
+- 2026-12-04: Completed Task 2. Merged PR #116 (bump `github.com/chromedp/chromedp` from 0.23.1 to 0.24.1) via squash merge into `main` after verifying all 7 CI quality gate checks passed.
 - 2026-12-04: Completed Task 1. Merged PR #117 (bump `github.com/pressly/goose/v3` from 3.30.1 to 3.30.2) via squash merge into `main` after verifying all 7 CI quality gate checks passed.
 - 2026-12-04: Initialized task plan for resolving 6 open Dependabot PRs.
 
