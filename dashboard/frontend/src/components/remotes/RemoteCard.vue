@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { formatBytes } from '../../composables/useFormatters'
 import { useRemotesStore } from '../../stores/remotes'
 import { useDedupeStore } from '../../stores/dedupe'
 import RemoteOverlayTree from './RemoteOverlayTree.vue'
@@ -42,13 +43,6 @@ const isBaseActive = computed(() => {
   if (!props.activeRemoteName) return false
   return props.activeRemoteName === props.remote.name
 })
-
-function formatBytes(bytes?: number): string {
-  if (!bytes || bytes <= 0) return '-- GB'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.floor(Math.log(bytes) / Math.log(1024))
-  return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`
-}
 
 function getQuotaPct(used?: number, total?: number): number {
   if (!used || !total || total <= 0) return 0

@@ -97,6 +97,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import Dialog from 'primevue/dialog'
+import { formatBytes } from '../composables/useFormatters'
 import type { FilePreviewResponse } from '../types/explorer'
 
 const props = defineProps<{
@@ -120,12 +121,4 @@ const downloadUrl = computed(() => {
   })
   return `/api/explorer/download?${params.toString()}`
 })
-
-function formatBytes(bytes?: number): string {
-  if (bytes === undefined || bytes === null || bytes < 0) return '--'
-  if (bytes === 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.floor(Math.log(bytes) / Math.log(1024))
-  return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`
-}
 </script>

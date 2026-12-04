@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Dialog from 'primevue/dialog'
+import { formatBytes } from '../composables/useFormatters'
 import { useExplorerStore } from '../stores/explorer'
 import { useProfilesStore } from '../stores/profiles'
 
@@ -20,15 +21,6 @@ function handleClearCompleted() {
 
 function handleRemoveItem(id: string) {
   explorerStore.removeDockItem(id, profilesStore.activeProfile?.id)
-}
-
-function formatBytes(bytes?: number): string {
-  if (bytes === undefined || bytes === null || isNaN(bytes)) return '0 B'
-  if (bytes === 0) return '0 B'
-  const k = 1024
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
-  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`
 }
 
 function getStatusBadgeClass(status: string): string {
