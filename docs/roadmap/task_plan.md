@@ -10,7 +10,7 @@ Codify Architecture Decision Records (ADRs 015 through 019) for undocumented imp
   - **Scope**: `docs/architecture/adr/ADR-015-Rclone-RCD-Supervision-And-Atomic-Secret-Lifecycle.md`
   - **Verification**: `./scripts/check.sh fmt`
 
-- [ ] Task 2: Draft ADR-016: Configuration Snapshots & One-Click Rollback
+- [x] Task 2: Draft ADR-016: Configuration Snapshots & One-Click Rollback
   - **Scope**: `docs/architecture/adr/ADR-016-Configuration-Snapshots-And-One-Click-Rollback.md`
   - **Verification**: `./scripts/check.sh fmt`
 
@@ -36,6 +36,7 @@ Codify Architecture Decision Records (ADRs 015 through 019) for undocumented imp
 
 ## Status Updates
 
+- 2026-12-04: Completed Task 2. Drafted ADR-016 documenting configuration snapshots, forward-commit rollback semantics, POSIX file lock isolation, and zero-downtime hot restore. Verified via `./scripts/check.sh fmt` and `go test -count=1 ./internal/profiles/... -run "TestProfileService_CRUDAndHistory|TestStore_LifecycleAndRollback"`.
 - 2026-12-04: Completed Task 1. Drafted ADR-015 documenting Rclone RCD supervision, rc-secrets.env permission confinement, atomic secret updates, and deep secret redaction. Verified via `./scripts/check.sh fmt` and `go test -count=1 ./internal/config/... ./internal/core/security/...`.
 - 2026-12-04: Initialized implementation plan and task execution plan for Issue #107.
 
