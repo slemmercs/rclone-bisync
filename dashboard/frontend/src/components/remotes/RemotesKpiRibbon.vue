@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { formatBytes } from '../../composables/useFormatters'
 
 const props = defineProps<{
   summary?: Record<string, any> | null
@@ -12,13 +13,6 @@ const quotaPct = computed(() => {
   if (total <= 0) return '0.0'
   return ((used / total) * 100).toFixed(1)
 })
-
-function formatBytes(bytes?: number): string {
-  if (!bytes || bytes <= 0) return '-- GB'
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const i = Math.floor(Math.log(bytes) / Math.log(1024))
-  return `${(bytes / Math.pow(1024, i)).toFixed(1)} ${units[i]}`
-}
 </script>
 
 <template>
