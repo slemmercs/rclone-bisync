@@ -22,7 +22,7 @@ Codify Architecture Decision Records (ADRs 015 through 019) for undocumented imp
   - **Scope**: `docs/architecture/adr/ADR-018-Non-Blocking-Upload-Dock-And-Explorer-Out-Of-Band-IO.md`
   - **Verification**: `./scripts/check.sh fmt`
 
-- [ ] Task 5: Draft ADR-019: Go AST Contract Generation & CI Quality Gates
+- [x] Task 5: Draft ADR-019: Go AST Contract Generation & CI Quality Gates
   - **Scope**: `docs/architecture/adr/ADR-019-Go-AST-Contract-Generation-And-CI-Quality-Gates.md`
   - **Verification**: `./scripts/check.sh fmt`
 
@@ -36,6 +36,7 @@ Codify Architecture Decision Records (ADRs 015 through 019) for undocumented imp
 
 ## Status Updates
 
+- 2026-12-04: Completed Task 5. Drafted ADR-019 documenting Go AST parsing, TypeScript contract generation, markdown doc rendering, and the native 8-stage Go CI quality gate engine (`cmd/check`). Verified via `./scripts/check.sh fmt` and `go test -count=1 ./cmd/gendocs/... ./cmd/check/...`.
 - 2026-12-04: Completed Task 4. Drafted ADR-018 documenting the non-blocking upload dock, out-of-band I/O decoupling, SyncStatusChecker sync conflict guard, waiting_for_sync status lifecycle, and background progress tracking. Verified via `./scripts/check.sh fmt` and `go test -count=1 ./internal/services/... -run "TestUploadDock"`.
 - 2026-12-04: Completed Task 3. Drafted ADR-017 documenting the canonical Base -> Crypt -> Hasher overlay topology, double-encryption prevention, persistent BoltDB cache directory allocation, and bisync incompatibility guards for union/combine remotes. Verified via `./scripts/check.sh fmt`.
 - 2026-12-04: Completed Task 2. Drafted ADR-016 documenting configuration snapshots, forward-commit rollback semantics, POSIX file lock isolation, and zero-downtime hot restore. Verified via `./scripts/check.sh fmt` and `go test -count=1 ./internal/profiles/... -run "TestProfileService_CRUDAndHistory|TestStore_LifecycleAndRollback"`.
