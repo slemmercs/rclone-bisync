@@ -1,36 +1,30 @@
-# Implementation Plan: Frontend Utility Deduplication
+# Implementation Plan: Reconcile Lock Contention & Review Package Paths (Issue #108)
 
 ## Proposed Changes
 
-Consolidate duplicate utility functions identified by static analysis across the Vue dashboard frontend:
-1. **Consolidate `formatBytes()`**:
-   - Replace redundant, local implementations of `formatBytes` in 5 components (`ModalCompare.vue`, `ModalFilePreview.vue`, `ModalUploadDock.vue`, `RemoteCard.vue`, `RemotesKpiRibbon.vue`) with the centralized, robust implementation exported from `dashboard/frontend/src/composables/useFormatters.ts`.
-2. **Consolidate `getActionBadgeClass()`**:
-   - Extract the 100% duplicate 16-line action badge CSS mapping block from `ModalAuditDetails.vue` and `ViewAudit.vue` into a shared utility module `dashboard/frontend/src/utils/auditBadge.ts`.
+Eliminate architectural documentation drift identified in Issue #108:
+1. **Clarify Lock Contention vs. Scheduling Semantics (`ADR-006` & `ADR-014`)**:
+   - Reconcile `ADR-006` Section 4 with `ADR-014` Section 4: Explain that in-daemon sync invocations (scheduled intervals, UI manual triggers, and MCP tool requests) are mediated through `ADR-014`'s bounded FIFO fair scheduler queue (`internal/profiles/scheduler.go`) with cohort-based option switching and single-flight deduplication (`ErrSyncInProgress`), whereas direct external CLI invocations and independent runner processes colliding on profile POSIX file locks fail fast with `ERR_PROFILE_LOCKED` (`internal/core/lock/`).
+   - Add bidirectional cross-references between `ADR-006` and `ADR-014`.
+2. **Standardize Review Execution Bounded Context (`ADR-008`)**:
+   - Update `ADR-008` to standardize references around `internal/engine/review/` (`session.go`, `journal.go`, `executor.go`, `backup.go`) as the canonical bounded context for transactional Write-Ahead Log (WAL) staging and execution, replacing references to `internal/services/review_execution.go`.
 
 ### Affected Components & Packages
 
-- `dashboard/frontend/src/components/ModalCompare.vue`
-- `dashboard/frontend/src/components/ModalFilePreview.vue`
-- `dashboard/frontend/src/components/ModalUploadDock.vue`
-- `dashboard/frontend/src/components/remotes/RemoteCard.vue`
-- `dashboard/frontend/src/components/remotes/RemotesKpiRibbon.vue`
-- `dashboard/frontend/src/utils/auditBadge.ts` (new shared utility)
-- `dashboard/frontend/src/components/ModalAuditDetails.vue`
-- `dashboard/frontend/src/views/ViewAudit.vue`
+- `docs/architecture/adr/ADR-006-Multi-Layered-Safety-Circuit-Breakers.md`
+- `docs/architecture/adr/ADR-008-WAL-Resilient-Interactive-Conflict-Review.md`
+- `docs/architecture/adr/ADR-014-Profile-Scheduler-Concurrency-Queue-And-Lifecycle-FSM.md`
 
 ### Technical Strategy & Data Flow
 
-- `useFormatters.ts` already provides a standardized, bounds-checked `formatBytes` function supporting configurable decimal precision. All components will import `formatBytes` from `../composables/useFormatters` or `../../composables/useFormatters`.
-- `getActionBadgeClass` will be exported as a pure function from `src/utils/auditBadge.ts` and consumed by both audit views, maintaining exact UI badge styling and class contracts.
+- Ensure ADRs accurately describe runtime behavior in the Go backend (`internal/core/lock/`, `internal/profiles/scheduler.go`, `internal/engine/review/`).
+- Preserve Markdown formatting, headers, and relative link structures.
 
 ### Safety & Error Handling
 
-- Zero backend impact; builds must produce identical bundle semantics.
-- Pre-built frontend bundle (`dashboard/frontend/dist/*`) will be regenerated via `npm run build` and tested.
+- Documentation-only updates. Validated against `./scripts/check.sh all` (formatting, broken links, AST verification).
 
 ## Verification Plan
 
-- `npm --prefix dashboard/frontend run build`: Verifies TypeScript compilation (`vue-tsc --noEmit`) and Vite bundle build.
-- `go test -count=1 ./...`: Verifies Go unit test suites and embedded frontend asset validation.
-- `./scripts/check.sh all`: Pre-commit full quality gate check across all stages.
+- Link and format verification via `./scripts/check.sh all`.
+- Manual review of cross-references and section numbers.

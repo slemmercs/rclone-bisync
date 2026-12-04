@@ -23,32 +23,41 @@ A stateless or un-journaled execution model is unacceptable for high-consequence
 
 ## Decision
 
-Bisync Hub implements a **Write-Ahead Log (WAL) Resilient Interactive Review Engine** (`internal/services/review_execution.go`, `internal/engine/review/`):
+Bisync Hub implements a **Write-Ahead Log (WAL) Resilient Interactive Review Engine** anchored within the `internal/engine/review/` bounded context (`session.go`, `journal.go`, `executor.go`, `backup.go`, `rollback.go`), coordinated by `internal/services/review_service.go`:
 
 ### 1. Pre-Mutation WAL Transaction Staging
 Before initiating any physical file transfer or deletion:
-- The execution plan is serialized and committed to an on-disk WAL transaction session file (`review_sessions/<session_id>.json`).
+- The execution plan is serialized and committed to an on-disk WAL transaction session file (`review_sessions/<session_id>.json`) via the review journal subsystem (`internal/engine/review/journal.go`).
 - Each resolution step records the target path, source/destination endpoints, action type (`keep_path1`, `keep_path2`, `keep_both`, `delete`, `restore`), candidate IDs, and status transitions (`STAGED` -> `IN_PROGRESS` -> `COMPLETED` -> `FAILED`).
 - Disk writes to the WAL are flushed prior to issuing rclone file operations.
 
 ### 2. Pre-Mutation Backup Snapshots (Local & Zero-Bandwidth Remote)
 - For any destructive operation where a candidate file will be overwritten or removed:
-  - **Local Targets**: Bisync Hub creates a snapshot copy within a quarantined session backup directory (`.review_backups/<session_id>/`).
+  - **Local Targets**: Bisync Hub creates a snapshot copy within a quarantined session backup directory (`.review_backups/<session_id>/`) managed by `internal/engine/review/backup.go`.
   - **Remote Cloud Targets**: Bisync Hub performs a server-side copy (`rclone copyto`) directly to `.review_backups/<session_id>/` on the cloud remote, avoiding costly round-trip downloads and preserving local disk capacity.
-- If an operation fails midway or cannot be verified, the rollback subsystem uses these snapshot files to restore the endpoints to their exact pre-resolution state.
+- If an operation fails midway or cannot be verified, the rollback subsystem (`internal/engine/review/rollback.go`) uses these snapshot files to restore the endpoints to their exact pre-resolution state.
 
 ### 3. Default Bisync Exclusions & Staging Isolation
 - To prevent `rclone bisync` from treating review backups as user mutations and synchronizing them across endpoints, the profile CLI builder automatically injects `--exclude ".review_backups/**"` by default.
 - This guarantees that review staging directories remain completely isolated from bidirectional synchronization passes.
 
 ### 4. Crash Recovery & Idempotent Resume
-- Upon daemon startup or review session reload, the WAL engine scans for uncommitted or interrupted sessions.
-- Operations are designed to be idempotent: re-executing a partially completed transaction checks destination hashes and timestamps, resuming from the last unfulfilled step without corrupting already transferred files.
+- Upon daemon startup or review session reload, the WAL engine scans for uncommitted or interrupted sessions (`internal/engine/review/session.go`).
+- Operations are executed through the idempotent transaction runner (`internal/engine/review/executor.go`): re-executing a partially completed transaction checks destination hashes and timestamps, resuming from the last unfulfilled step without corrupting already transferred files.
 
 ### 5. Atomic Commit, Audit Attestation & Lifecycle Pruning
 - When all planned actions in a review batch complete successfully, the WAL state is atomically updated to `COMMITTED` via `.tmp.<pid>` + `os.Rename`.
 - A structured event (`CONFLICT_RESOLVED` or `DELETIONS_APPROVED`) is written to the append-only SQLite audit ledger (per ADR-004), cryptographically linking the human review decision with the resulting mutation.
 - **Automated Lifecycle Pruning**: Both local and remote review backups enforce a configurable retention TTL (`REVIEW_BACKUP_TTL_HOURS`, default 48h). Expired session folders and empty root `.review_backups` directories are safely pruned via `PruneExpiredRemoteBackups`, protected by canary checks and traversal guards.
+
+---
+
+## Compliance & Verification
+
+- `internal/engine/review/journal_test.go` and `executor_test.go` verify WAL persistence, transaction staging, and crash-resilient execution.
+- `internal/engine/review/backup_test.go` verifies local snapshot quarantine and zero-bandwidth cloud backup isolation.
+- `internal/engine/review/session_test.go` verifies state machine transitions and session recovery.
+- End-to-end review engine is verified via `go test -count=1 ./internal/engine/review/...`.
 
 ---
 
