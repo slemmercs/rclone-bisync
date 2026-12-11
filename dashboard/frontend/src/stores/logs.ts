@@ -79,8 +79,9 @@ export const useLogsStore = defineStore('logs', () => {
 
       const data = await api.get<any>(`/api/logs/bisync?${params.toString()}`)
       const rawLogs = Array.isArray(data) ? data : data.logs || []
-      dockEntries.value = unwrapAndParseLogLines(rawLogs)
-      logs.value = rawLogs.map((item: any) => {
+      const reversed = rawLogs.slice().reverse()
+      dockEntries.value = unwrapAndParseLogLines(reversed)
+      logs.value = reversed.map((item: any) => {
         if (typeof item === 'string') return item
         if (typeof item === 'object') {
           const time = item.time ? `[${item.time.substring(11, 19)}] ` : ''

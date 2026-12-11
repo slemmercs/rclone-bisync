@@ -283,6 +283,7 @@ function prevPage() {
   if (page.value > 1) {
     page.value--
     selectedIdx.value = -1
+    scrollToTop()
   }
 }
 
@@ -290,6 +291,7 @@ function nextPage() {
   if (page.value < totalPages.value) {
     page.value++
     selectedIdx.value = -1
+    scrollToTop()
   }
 }
 
@@ -297,6 +299,7 @@ function setCategoryFilter(filter: 'all' | 'file_ops' | 'sync' | 'audit') {
   activeFilter.value = filter
   page.value = 1
   selectedIdx.value = -1
+  scrollToTop()
 }
 
 function handleJump(path: string | null) {
@@ -359,19 +362,42 @@ function handleKeyDown(e: KeyboardEvent) {
   }
 }
 
-function scrollToBottom() {
-  if (!autoScroll.value || !logContainerRef.value) return
+function scrollToTop() {
+  if (!logContainerRef.value) return
   nextTick(() => {
     if (logContainerRef.value) {
-      logContainerRef.value.scrollTop = logContainerRef.value.scrollHeight
+      logContainerRef.value.scrollTop = 0
     }
   })
+}
+
+function handleAutoScroll() {
+  if (!autoScroll.value || !logContainerRef.value) return
+  if (page.value === 1) {
+    scrollToTop()
+  }
 }
 
 watch(
   () => logsStore.dockEntries.length,
   () => {
-    scrollToBottom()
+    handleAutoScroll()
+  }
+)
+
+watch([activeFilter, levelFilter], () => {
+  page.value = 1
+  selectedIdx.value = -1
+  scrollToTop()
+})
+
+watch(
+  () => logsStore.isDockOpen,
+  (open) => {
+    if (open) {
+      logsStore.fetchLogs()
+      scrollToTop()
+    }
   }
 )
 
