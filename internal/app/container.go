@@ -79,6 +79,16 @@ func WithProfileExecutor(exec profiles.SyncExecutor) Option {
 
 // DefaultProfileExecutor returns a SyncExecutor wiring profile parameters to SyncRunner.
 func DefaultProfileExecutor(cfg *config.Config) profiles.SyncExecutor {
+	return NewProfileExecutor(cfg, nil, nil, nil)
+}
+
+// NewProfileExecutor creates a SyncExecutor with injected shared dependencies to avoid handle leaks.
+func NewProfileExecutor(
+	cfg *config.Config,
+	rcClient *client.RcloneClient,
+	runLogger *logger.Logger,
+	auditRec runner.AuditRecorder,
+) profiles.SyncExecutor {
 	return func(ctx context.Context, p *profiles.Profile, opts profiles.SyncOptions) error {
 		// #nosec G301 - local profile directory creation
 		if err := os.MkdirAll(p.LocalPath, 0750); err != nil {
@@ -105,7 +115,7 @@ func DefaultProfileExecutor(cfg *config.Config) profiles.SyncExecutor {
 		commonArgs = append(commonArgs, cliArgs...)
 		profCfg.RcloneCommonArgs = commonArgs
 
-		syncRunner := runner.NewSyncRunner(&profCfg)
+		syncRunner := runner.NewSyncRunnerWithDeps(&profCfg, rcClient, runLogger, auditRec)
 		origin := opts.Origin
 		if origin == "" {
 			if opts.Force || opts.Resync || opts.DryRun {
@@ -254,7 +264,7 @@ func NewContainer(cfg *config.Config, opts ...Option) (*Container, error) {
 			_, _ = profStore.BootstrapDefault(cfg.LocalPath, cfg.RemotePath)
 			c.ProfileStore = profStore
 			if c.ProfileExecutor == nil {
-				c.ProfileExecutor = DefaultProfileExecutor(cfg)
+				c.ProfileExecutor = NewProfileExecutor(cfg, c.Client, c.Logger, c.AuditService)
 			}
 			var schedOpts []profiles.SchedulerOption
 			if c.Client != nil {

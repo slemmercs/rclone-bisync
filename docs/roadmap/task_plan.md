@@ -1,24 +1,32 @@
-# Task Plan: Invert Explorer Log Dock to Newest-First Order
+# Task Plan: Architectural Boundary Hardening & ADR Drift Remediation
 
 ## Goal
-
-Invert log order in File Explorer Live Sync Log Dock (`LogDock.vue`) so newest log entries appear at the top instead of the bottom, aligning auto-scroll and pagination.
+Address resource leaks, actor spoofing across reverse proxies, virtual remote validation guards, and AST contract quality gates across three execution phases.
 
 ## Tasks
 
-- [x] Task 1: Invert log ordering in `logs.ts` and adjust autoscroll/filter handlers in `LogDock.vue`
-  - **Scope**: `dashboard/frontend/src/stores/logs.ts`, `dashboard/frontend/src/components/LogDock.vue`
-  - **Verification**: `npm --prefix dashboard/frontend run build`
+- [x] Task 1: Fix `SyncRunner` Resource Leaks & Concurrency Safety (`[H-2]`, `[M-3]`)
+  - **Scope**: `internal/engine/runner/runner.go`, `internal/app/container.go`
+  - **Verification**: `go test -count=1 -race ./internal/engine/runner/... ./internal/app/...`
 
-- [x] Task 2: Validate end-to-end repository quality gates and pre-flight checks
-  - **Scope**: `dashboard/frontend/dist/*`, pre-flight validation
+- [ ] Task 2: Implement Trusted Proxy CIDR Validation in `resolveActor` (`[H-1]`, ADR-020)
+  - **Scope**: `internal/config/config.go`, `internal/server/proxy_trust.go`, `internal/server/server.go`, `internal/server/server_test.go`, `internal/server/handlers_explorer_test.go`
+  - **Verification**: `go test -count=1 -race ./internal/config/... ./internal/server/... -run "TestServer_ResolveActor|TestExplorer"`
+
+- [ ] Task 3: Enforce Virtual Remote & Profile Incompatibility Guards (`[M-1]`, ADR-017)
+  - **Scope**: `internal/profiles/service.go`, `internal/profiles/validation.go`, `internal/services/crypt_service.go`, `internal/profiles/service_test.go`, `internal/services/crypt_service_test.go`
+  - **Verification**: `go test -count=1 -race ./internal/profiles/... ./internal/services/... -run "TestProfileService|TestCryptService"`
+
+- [ ] Task 4: Align AST Quality Gates in `cmd/check` & ADR Status (`[M-2]`, ADR-019)
+  - **Scope**: `cmd/check/checks.go`, `cmd/check/contracts.go`, `docs/architecture/adr/ADR-019-Go-AST-Contract-Generation-And-CI-Quality-Gates.md`, `docs/architecture/code-review.md`
   - **Verification**: `./scripts/check.sh`
 
 ## Status Updates
 
-- 2026-12-11: Completed Task 2. Verified all 7 quality gates via `./scripts/check.sh` (AST models contract check, test suite with race detector, linters, and secret scans passed).
-- 2026-12-11: Completed Task 1. Reversed `rawLogs` in `fetchLogs` so newest entries appear first. Updated autoscroll to pin top (`scrollTop = 0`), refreshed logs on open dock transition, and reset page on filter changes. Built frontend assets cleanly.
-- 2026-12-11: Initialized plan to invert Explorer Log Dock ordering from oldest-first to newest-first.
+- 2026-12-11: Completed Task 1. Implemented `NewSyncRunnerWithDeps` in `internal/engine/runner/runner.go` and wired shared `Client`, `Logger`, and `AuditService` in `internal/app/container.go` via `NewProfileExecutor`, ensuring connection and file descriptor reuse while preserving per-run `profCfg` isolation. All tests pass with race detection enabled.
+
+- 2026-12-11: Initialized task plan from approved implementation plan for `fix/boundary-hardening-and-adr-sync`.
+
 
 
 
