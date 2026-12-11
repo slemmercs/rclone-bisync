@@ -10,7 +10,7 @@ Draft and codify pre-implementation Architecture Decision Records (`ADR-020` and
   - **Scope**: `docs/architecture/adr/ADR-020-Reverse-Proxy-Trust-Boundaries-And-OpenTelemetry-Observability.md`
   - **Verification**: Verify markdown syntax, headings, link integrity, and alignment with `SECURITY_PRINCIPLES.md` and `ADR-005`
 
-- [ ] Task 2: Draft `ADR-021`: Local IPC via Unix Domain Sockets and Daemon Isolation
+- [x] Task 2: Draft `ADR-021`: Local IPC via Unix Domain Sockets and Daemon Isolation
   - **Scope**: `docs/architecture/adr/ADR-021-Local-IPC-Via-Unix-Domain-Sockets-And-Daemon-Isolation.md`
   - **Verification**: Verify markdown syntax, headings, link integrity, and alignment with `SECURITY_PRINCIPLES.md` and `ADR-015`
 
@@ -20,6 +20,7 @@ Draft and codify pre-implementation Architecture Decision Records (`ADR-020` and
 
 ## Status Updates
 
+- 2026-12-11: Completed Task 2. Drafted `ADR-021-Local-IPC-Via-Unix-Domain-Sockets-And-Daemon-Isolation.md` specifying Unix Domain Socket lifecycle, POSIX `0600`/`0700` permission confinement, stale socket detection via non-blocking dial, dual-mode discovery (`IPC_MODE=auto|unix|tcp`), and containerized bind-mount conventions.
 - 2026-12-11: Completed Task 1. Drafted `ADR-020-Reverse-Proxy-Trust-Boundaries-And-OpenTelemetry-Observability.md` codifying trusted proxy CIDR subnets, client IP extraction (`X-Forwarded-For`), HTTP Basic / Forward-Auth gateway integration contracts, and OpenTelemetry OTLP metric/trace schemas with strict zero-PII sanitization and opt-in defaults.
 - 2026-12-11: Initialized implementation plan and task plan from Issue #109.
 
