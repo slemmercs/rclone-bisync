@@ -9,7 +9,7 @@ Address resource leaks, actor spoofing across reverse proxies, virtual remote va
   - **Scope**: `internal/engine/runner/runner.go`, `internal/app/container.go`
   - **Verification**: `go test -count=1 -race ./internal/engine/runner/... ./internal/app/...`
 
-- [ ] Task 2: Implement Trusted Proxy CIDR Validation in `resolveActor` (`[H-1]`, ADR-020)
+- [x] Task 2: Implement Trusted Proxy CIDR Validation in `resolveActor` (`[H-1]`, ADR-020)
   - **Scope**: `internal/config/config.go`, `internal/server/proxy_trust.go`, `internal/server/server.go`, `internal/server/server_test.go`, `internal/server/handlers_explorer_test.go`
   - **Verification**: `go test -count=1 -race ./internal/config/... ./internal/server/... -run "TestServer_ResolveActor|TestExplorer"`
 
@@ -24,6 +24,8 @@ Address resource leaks, actor spoofing across reverse proxies, virtual remote va
 ## Status Updates
 
 - 2026-12-11: Completed Task 1. Implemented `NewSyncRunnerWithDeps` in `internal/engine/runner/runner.go` and wired shared `Client`, `Logger`, and `AuditService` in `internal/app/container.go` via `NewProfileExecutor`, ensuring connection and file descriptor reuse while preserving per-run `profCfg` isolation. All tests pass with race detection enabled.
+- 2026-12-11: Completed Task 2. Parsed `TRUSTED_PROXIES` in `internal/config/config.go` and implemented `isTrustedProxy` / `resolveActor` in `internal/server/proxy_trust.go` with `net.SplitHostPort` and `netip.ParseAddr().Unmap()`. Untrusted clients attempting to spoof `X-Forwarded-User` / `Remote-User` are ignored and safely fall back to "USER", while requests from configured CIDRs cleanly attribute forwarded identities. All tests pass with race detection enabled.
+
 
 - 2026-12-11: Initialized task plan from approved implementation plan for `fix/boundary-hardening-and-adr-sync`.
 

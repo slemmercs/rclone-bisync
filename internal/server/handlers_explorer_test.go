@@ -595,6 +595,8 @@ func TestExplorerAudit_Operations(t *testing.T) {
 	}))
 	defer mockRC.Close()
 	srv.ExplorerService.Client = client.NewRcloneClient(mockRC.URL, "user", "pass")
+	srv.Config.TrustedProxies = []string{"192.0.2.0/24"} // httptest.NewRequest uses 192.0.2.1
+
 
 	// 1. Upload item with profile_id
 	var b bytes.Buffer

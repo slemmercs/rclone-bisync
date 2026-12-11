@@ -158,19 +158,6 @@ func (s *Server) getLogger() *logger.Logger {
 	return nil
 }
 
-func (s *Server) resolveActor(r *http.Request) string {
-	if user := strings.TrimSpace(r.Header.Get("X-Forwarded-User")); user != "" {
-		return user
-	}
-	if user := strings.TrimSpace(r.Header.Get("Remote-User")); user != "" {
-		return user
-	}
-	if email := strings.TrimSpace(r.Header.Get("X-Forwarded-Email")); email != "" {
-		return email
-	}
-	return "USER"
-}
-
 func (s *Server) validateAPIKey(r *http.Request) bool {
 	if s.Config == nil || s.Config.DashboardAPIKey == "" {
 		return false

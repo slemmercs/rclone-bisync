@@ -1573,40 +1573,56 @@ func TestHandleBisyncLogs_FilteringAndDensePagination(t *testing.T) {
 }
 
 func TestServer_ResolveActor(t *testing.T) {
-	srv := &Server{}
-
-	// Scenario 1: Default fallback to USER
-	req1 := httptest.NewRequest("GET", "/api/status", nil)
-	if got := srv.resolveActor(req1); got != "USER" {
-		t.Fatalf("expected USER, got: %s", got)
+	// Scenario 1: Untrusted client cannot spoof actor headers
+	srvUntrusted := &Server{
+		Config: &config.Config{},
+	}
+	reqSpoofed := httptest.NewRequest("GET", "/api/status", nil)
+	reqSpoofed.RemoteAddr = "203.0.113.195:43210"
+	reqSpoofed.Header.Set("X-Forwarded-User", "evil_actor")
+	reqSpoofed.Header.Set("Remote-User", "evil_remote")
+	reqSpoofed.Header.Set("X-Forwarded-Email", "evil@attacker.com")
+	if got := srvUntrusted.resolveActor(reqSpoofed); got != "USER" {
+		t.Fatalf("expected USER fallback for untrusted client, got: %s", got)
 	}
 
-	// Scenario 2: X-Forwarded-User header (e.g. Authentik, Cloudflare Access)
-	req2 := httptest.NewRequest("GET", "/api/status", nil)
-	req2.Header.Set("X-Forwarded-User", "admin@internal.domain")
-	if got := srv.resolveActor(req2); got != "admin@internal.domain" {
-		t.Fatalf("expected admin@internal.domain, got: %s", got)
+	// Scenario 2: Trusted proxy CIDR subnet (e.g. Docker network, Traefik, RFC1918)
+	srvTrusted := &Server{
+		Config: &config.Config{
+			TrustedProxies: []string{"10.0.0.0/8", "127.0.0.1/32", "192.168.1.50"},
+		},
 	}
 
-	// Scenario 3: Remote-User header (e.g. Authelia, Apache/Nginx basic auth)
-	req3 := httptest.NewRequest("GET", "/api/status", nil)
-	req3.Header.Set("Remote-User", "operator1")
-	if got := srv.resolveActor(req3); got != "operator1" {
-		t.Fatalf("expected operator1, got: %s", got)
+	// 2a. Request from trusted proxy CIDR
+	reqProxy := httptest.NewRequest("GET", "/api/status", nil)
+	reqProxy.RemoteAddr = "10.0.4.22:58392"
+	reqProxy.Header.Set("X-Forwarded-User", "admin@internal.domain")
+	if got := srvTrusted.resolveActor(reqProxy); got != "admin@internal.domain" {
+		t.Fatalf("expected admin@internal.domain from trusted proxy, got: %s", got)
 	}
 
-	// Scenario 4: X-Forwarded-Email header
-	req4 := httptest.NewRequest("GET", "/api/status", nil)
-	req4.Header.Set("X-Forwarded-Email", "user@company.com")
-	if got := srv.resolveActor(req4); got != "user@company.com" {
+	// 2b. Request from exact trusted IP without port
+	reqExact := httptest.NewRequest("GET", "/api/status", nil)
+	reqExact.RemoteAddr = "192.168.1.50"
+	reqExact.Header.Set("Remote-User", "operator1")
+	if got := srvTrusted.resolveActor(reqExact); got != "operator1" {
+		t.Fatalf("expected operator1 from exact trusted proxy IP, got: %s", got)
+	}
+
+	// 2c. Fallback to X-Forwarded-Email if user headers absent
+	reqEmail := httptest.NewRequest("GET", "/api/status", nil)
+	reqEmail.RemoteAddr = "127.0.0.1:45123"
+	reqEmail.Header.Set("X-Forwarded-Email", "user@company.com")
+	if got := srvTrusted.resolveActor(reqEmail); got != "user@company.com" {
 		t.Fatalf("expected user@company.com, got: %s", got)
 	}
 
-	// Priority: X-Forwarded-User precedes Remote-User
-	req5 := httptest.NewRequest("GET", "/api/status", nil)
-	req5.Header.Set("X-Forwarded-User", "primary_user")
-	req5.Header.Set("Remote-User", "secondary_user")
-	if got := srv.resolveActor(req5); got != "primary_user" {
+	// 2d. Priority: X-Forwarded-User precedes Remote-User
+	reqPriority := httptest.NewRequest("GET", "/api/status", nil)
+	reqPriority.RemoteAddr = "10.1.2.3:33221"
+	reqPriority.Header.Set("X-Forwarded-User", "primary_user")
+	reqPriority.Header.Set("Remote-User", "secondary_user")
+	if got := srvTrusted.resolveActor(reqPriority); got != "primary_user" {
 		t.Fatalf("expected primary_user, got: %s", got)
 	}
 }
