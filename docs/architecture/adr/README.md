@@ -30,6 +30,8 @@ Architecture Decision Records (ADRs) document significant technical, architectur
 | [ADR-017](ADR-017-Virtual-Remote-Overlay-Topology-And-Incompatibility-Guards.md) | Virtual Remote Overlay Topology & Incompatibility Guards | Accepted | 2026-11-27 | Storage & Topology |
 | [ADR-018](ADR-018-Non-Blocking-Upload-Dock-And-Explorer-Out-Of-Band-IO.md) | Non-Blocking Upload Dock & Explorer Out-of-Band I/O | Accepted | 2026-11-27 | Explorer & Concurrency |
 | [ADR-019](ADR-019-Go-AST-Contract-Generation-And-CI-Quality-Gates.md) | Go AST Contract Generation & CI Quality Gates | Accepted | 2026-11-28 | Engineering & Tooling |
+| [ADR-020](ADR-020-Reverse-Proxy-Trust-Boundaries-And-OpenTelemetry-Observability.md) | Reverse Proxy Trust Boundaries, Authentication Gateways, and OpenTelemetry Observability | Accepted | 2026-12-11 | Network Security & Observability |
+| [ADR-021](ADR-021-Local-IPC-Via-Unix-Domain-Sockets-And-Daemon-Isolation.md) | Local IPC via Unix Domain Sockets and Daemon Isolation | Accepted | 2026-12-11 | Security & Process Supervision |
 
 ---
 
