@@ -10,7 +10,7 @@ Harden Bisync Hub against browser-mediated CSRF/DNS rebinding, preview-based XSS
   - **Scope**: `internal/server/server.go`, `internal/server/server_test.go`
   - **Verification**: `go test -count=1 ./internal/server/... -run "TestServer_HostAndOriginSecurity|TestServerAdditionalBranches"`
 
-- [ ] Task 2: File Preview & Download Security Hardening (CSP sandbox, nosniff, strict inline MIME allowlist, and filename sanitization)
+- [x] Task 2: File Preview & Download Security Hardening (CSP sandbox, nosniff, strict inline MIME allowlist, and filename sanitization)
   - **Scope**: `internal/server/handlers_preview.go`, `internal/server/handlers_preview_test.go`
   - **Verification**: `go test -count=1 ./internal/server/... -run "TestHandleDownload|TestHandleExplorerPreview"`
 
@@ -28,6 +28,7 @@ Harden Bisync Hub against browser-mediated CSRF/DNS rebinding, preview-based XSS
 
 ## Status Updates
 
+- 2026-12-11: Completed Task 2. Added `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox` to file download streams, enforced strict inline MIME allowlist to defeat Stored XSS from active formats (.html, .svg, .js), and added header filename sanitization in `internal/server/handlers_preview.go`. Verified with `go test -count=1 -race ./internal/server/... -run "TestHandleDownload|TestHandleExplorerPreview"`.
 - 2026-12-11: Completed Task 1. Implemented Host header allowlisting (`isAllowedHost`), DNS rebinding mitigation, `Sec-Fetch-Site: cross-site` API rejection, and RFC 6761 `*.localhost` (`bisync.localhost`) zero-config local naming support in `internal/server/server.go`. Verified with `go test -count=1 -race ./internal/server/...`.
 - 2026-12-11: Initialized implementation plan and task execution plan for Pre-v1.0 Security Hardening.
 

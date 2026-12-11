@@ -151,6 +151,69 @@ func TestHandleDownload_Inline(t *testing.T) {
 	if contentType != "application/pdf" {
 		t.Errorf("expected application/pdf Content-Type, got: %s", contentType)
 	}
+
+	nosniff := w.Header().Get("X-Content-Type-Options")
+	if nosniff != "nosniff" {
+		t.Errorf("expected X-Content-Type-Options: nosniff, got: %s", nosniff)
+	}
+	csp := w.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "sandbox") {
+		t.Errorf("expected CSP sandbox, got: %s", csp)
+	}
+}
+
+func TestHandleDownload_SecurityHeadersAndXSSMitigation(t *testing.T) {
+	s, tmpDir := setupPreviewTestServer(t)
+
+	// Write an HTML file with embedded script (Stored XSS attempt)
+	htmlFile := filepath.Join(tmpDir, "exploit.html")
+	if err := os.WriteFile(htmlFile, []byte("<script>alert('pwned')</script>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write an SVG file with script
+	svgFile := filepath.Join(tmpDir, "exploit.svg")
+	if err := os.WriteFile(svgFile, []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Requesting HTML with inline=true MUST force attachment disposition and octet-stream
+	reqHTML := httptest.NewRequest(http.MethodGet, "/api/explorer/download?remote=local&path=exploit.html&inline=true", nil)
+	wHTML := httptest.NewRecorder()
+	s.Mux.ServeHTTP(wHTML, reqHTML)
+	if wHTML.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", wHTML.Code)
+	}
+	dispH := wHTML.Header().Get("Content-Disposition")
+	if !strings.HasPrefix(dispH, "attachment;") {
+		t.Fatalf("expected attachment disposition for HTML, got: %s", dispH)
+	}
+	if wHTML.Header().Get("Content-Type") != "application/octet-stream" {
+		t.Fatalf("expected application/octet-stream for HTML inline attempt, got: %s", wHTML.Header().Get("Content-Type"))
+	}
+	if wHTML.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("expected nosniff header, got: %s", wHTML.Header().Get("X-Content-Type-Options"))
+	}
+	if !strings.Contains(wHTML.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("expected CSP sandbox header, got: %s", wHTML.Header().Get("Content-Security-Policy"))
+	}
+
+	// 2. Requesting SVG with inline=true MUST force attachment disposition
+	reqSVG := httptest.NewRequest(http.MethodGet, "/api/explorer/download?remote=local&path=exploit.svg&inline=true", nil)
+	wSVG := httptest.NewRecorder()
+	s.Mux.ServeHTTP(wSVG, reqSVG)
+	if wSVG.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", wSVG.Code)
+	}
+	dispS := wSVG.Header().Get("Content-Disposition")
+	if !strings.HasPrefix(dispS, "attachment;") {
+		t.Fatalf("expected attachment disposition for SVG, got: %s", dispS)
+	}
+
+	// 3. Filename sanitization against header injection
+	if clean := sanitizeHeaderFilename("malicious\r\nInjected-Header: evil\r\nname.txt"); strings.ContainsAny(clean, "\r\n\"") {
+		t.Fatalf("sanitizeHeaderFilename failed to strip control characters: %s", clean)
+	}
 }
 
 func TestHandleDownload_MissingPathAndDirectory(t *testing.T) {
