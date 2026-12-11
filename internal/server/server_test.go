@@ -522,6 +522,30 @@ func TestServerAdditionalBranches(t *testing.T) {
 			t.Fatalf("expected host '%s' to be disallowed", host)
 		}
 	}
+
+	// Test operator-configured reverse-proxy hostnames (PUBLIC_HOST, ALLOWED_HOSTS)
+	t.Setenv("PUBLIC_HOST", "bisync.myhomelab.net")
+	t.Setenv("ALLOWED_HOSTS", "custom.domain.org,*.corp.internal")
+
+	configuredAllowed := []string{
+		"bisync.myhomelab.net",
+		"bisync.myhomelab.net:443",
+		"custom.domain.org",
+		"custom.domain.org:8443",
+		"sub.corp.internal",
+		"api.corp.internal:443",
+	}
+	for _, host := range configuredAllowed {
+		req := &http.Request{Host: host, RemoteAddr: "127.0.0.1:1234"}
+		if !isAllowedHost(req) {
+			t.Fatalf("expected configured host '%s' to be allowed", host)
+		}
+	}
+
+	reqUnauthorized := &http.Request{Host: "other.evil.net", RemoteAddr: "127.0.0.1:1234"}
+	if isAllowedHost(reqUnauthorized) {
+		t.Fatalf("expected other.evil.net to remain disallowed")
+	}
 }
 
 func TestServer_HostAndOriginSecurity(t *testing.T) {

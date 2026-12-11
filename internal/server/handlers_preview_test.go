@@ -198,7 +198,7 @@ func TestHandleDownload_SecurityHeadersAndXSSMitigation(t *testing.T) {
 		t.Fatalf("expected CSP sandbox header, got: %s", wHTML.Header().Get("Content-Security-Policy"))
 	}
 
-	// 2. Requesting SVG with inline=true MUST force attachment disposition
+	// 2. Requesting SVG with inline=true MUST force attachment disposition and octet-stream
 	reqSVG := httptest.NewRequest(http.MethodGet, "/api/explorer/download?remote=local&path=exploit.svg&inline=true", nil)
 	wSVG := httptest.NewRecorder()
 	s.Mux.ServeHTTP(wSVG, reqSVG)
@@ -208,6 +208,26 @@ func TestHandleDownload_SecurityHeadersAndXSSMitigation(t *testing.T) {
 	dispS := wSVG.Header().Get("Content-Disposition")
 	if !strings.HasPrefix(dispS, "attachment;") {
 		t.Fatalf("expected attachment disposition for SVG, got: %s", dispS)
+	}
+	if wSVG.Header().Get("Content-Type") != "application/octet-stream" {
+		t.Fatalf("expected application/octet-stream for SVG inline attempt, got: %s", wSVG.Header().Get("Content-Type"))
+	}
+
+	// Verify isActiveDocument and isSafeInlineMime correctly reject SVG and active types
+	if !isActiveDocument("vector.svg", "image/svg+xml") {
+		t.Fatal("expected vector.svg to be recognized as active document")
+	}
+	if !isActiveDocument("unknown", "image/svg+xml") {
+		t.Fatal("expected image/svg+xml MIME to be recognized as active document")
+	}
+	if !isActiveDocument("script.js", "application/javascript") {
+		t.Fatal("expected script.js to be recognized as active document")
+	}
+	if isSafeInlineMime("image/svg+xml") {
+		t.Fatal("expected image/svg+xml to be rejected by isSafeInlineMime")
+	}
+	if isSafeInlineMime("image/svg+xml; charset=utf-8") {
+		t.Fatal("expected image/svg+xml with charset to be rejected by isSafeInlineMime")
 	}
 
 	// 3. Filename sanitization against header injection

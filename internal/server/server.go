@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -286,6 +287,11 @@ func isAllowedHost(r *http.Request) bool {
 		return true
 	}
 
+	// Operator-configured reverse-proxy hostnames (PUBLIC_HOST, ALLOWED_HOSTS)
+	if isConfiguredHost(hostname) {
+		return true
+	}
+
 	ip := net.ParseIP(hostname)
 	if ip != nil {
 		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
@@ -320,6 +326,11 @@ func isAllowedOrigin(rawURL string) bool {
 		return true
 	}
 
+	// Operator-configured reverse-proxy hostnames (PUBLIC_HOST, ALLOWED_HOSTS)
+	if isConfiguredHost(hostname) {
+		return true
+	}
+
 	ip := net.ParseIP(hostname)
 	if ip != nil {
 		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
@@ -333,6 +344,40 @@ func isAllowedOrigin(rawURL string) bool {
 		}
 	}
 
+	return false
+}
+
+// isConfiguredHost checks if a hostname matches operator-configured reverse-proxy domains via PUBLIC_HOST or ALLOWED_HOSTS.
+func isConfiguredHost(hostname string) bool {
+	if pubHost := strings.TrimSpace(os.Getenv("PUBLIC_HOST")); pubHost != "" {
+		pubHost = strings.Trim(pubHost, "[]")
+		pubName, _, err := net.SplitHostPort(pubHost)
+		if err != nil {
+			pubName = pubHost
+		}
+		if strings.EqualFold(hostname, pubName) {
+			return true
+		}
+	}
+	if allowed := os.Getenv("ALLOWED_HOSTS"); allowed != "" {
+		for _, h := range strings.Split(allowed, ",") {
+			h = strings.TrimSpace(h)
+			if h == "" {
+				continue
+			}
+			h = strings.Trim(h, "[]")
+			hName, _, err := net.SplitHostPort(h)
+			if err != nil {
+				hName = h
+			}
+			if strings.EqualFold(hostname, hName) {
+				return true
+			}
+			if strings.HasPrefix(hName, "*.") && strings.HasSuffix(strings.ToLower(hostname), strings.ToLower(hName[1:])) {
+				return true
+			}
+		}
+	}
 	return false
 }
 
