@@ -1,59 +1,48 @@
-# Implementation Plan: Pre-v1.0 Security Hardening & Zero-Config Local Naming
+# Implementation Plan: Pre-Implementation ADRs for Reverse Proxy Hardening, OTLP Observability, and Unix Domain Socket IPC (Issue #109)
 
 ## Proposed Changes
 
-Implement security hardening across the 4 key vectors identified for the web control plane and MCP agent interfaces, plus RFC 6761 zero-config local naming (`*.localhost`):
+Codify architectural decisions, transport invariants, security boundaries, and telemetry redaction rules in dedicated ADRs prior to implementing Horizon 1 and Horizon 3 backlog items:
 
-1. **Host Header Validation, DNS Rebinding Protection & `Sec-Fetch-Site` Guard**:
-   - Subsystem: `internal/server/server.go`.
-   - Validate `r.Host` against trusted host patterns (`localhost`, `*.localhost` including `bisync.localhost`, `*.local`, `*.lan`, loopback `127.0.0.0/8`, `::1`, RFC1918 private IPs, CGNAT/Tailscale `100.64.0.0/10`, and configured server bind address).
-   - Check `Sec-Fetch-Site`: reject `cross-site` requests targeting `/api/*` unless authorized with `DASHBOARD_API_KEY`.
-   - Expand `isAllowedOrigin` and `isAllowedHost` to support `*.localhost`.
+1. **`ADR-020`: Reverse Proxy Trust Boundaries, Authentication Gateways, and OpenTelemetry (`OTLP`) Observability**:
+   - Scope: `docs/architecture/adr/ADR-020-Reverse-Proxy-Trust-Boundaries-And-OpenTelemetry-Observability.md`
+   - Governs `internal/server/middleware.go`, `internal/telemetry/otel.go`, and `bisync.env`.
+   - Defines trusted CIDR proxy subnet validation (`TRUSTED_PROXIES` / `TRUSTED_PROXY_SUBNETS`) for `X-Forwarded-For`, `X-Real-IP`, and `X-Forwarded-Proto`. Untrusted forwarders are ignored.
+   - Defines optional HTTP Basic Auth and Forward-Auth header verification (`X-Forwarded-User`, `Remote-User`) contracts.
+   - Defines OpenTelemetry (gRPC / HTTP) metrics and tracing schemas with strict compliance to `ADR-005` (Local-First / Zero Outbound Telemetry by default). Mandatory redaction rules: zero raw file paths, remote URLs, or secret credentials in metric tags or span attributes; only discrete categorical labels (`profile_id`, `provider_type`, `exit_code`, `status_code`, `circuit_breaker_tripped`).
 
-2. **File Preview & Download Hardening (Stored XSS & Sniffing Protection)**:
-   - Subsystem: `internal/server/handlers_preview.go`.
-   - Set `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox` on file download/preview responses.
-   - Enforce strict inline MIME allowlist for `/api/explorer/download?inline=true` (`application/pdf`, `image/png`, `image/jpeg`, `image/gif`, `image/webp`). Force `Content-Disposition: attachment` for executable/active document formats (`.html`, `.htm`, `.svg`, `.xml`, `.xhtml`, `.js`).
-   - Sanitize `filename` parameter in `Content-Disposition` header to prevent header injection.
+2. **`ADR-021`: Local IPC via Unix Domain Sockets and Daemon Isolation**:
+   - Scope: `docs/architecture/adr/ADR-021-Local-IPC-Via-Unix-Domain-Sockets-And-Daemon-Isolation.md`
+   - Governs `internal/core/client/`, `internal/server/`, and daemon startup orchestration.
+   - Specifies Unix Domain Socket (`UDS`) lifecycle management at `$XDG_RUNTIME_DIR/rclone-bisync/rclone.sock` (or `/tmp/rclone-bisync-$UID/rclone.sock`) with strict `0600` POSIX permissions and `0700` parent directories.
+   - Stale socket detection and cleanup mechanics (probing `net.Dial("unix", ...)` before unlinking).
+   - Dual-mode discovery: bare-metal user sessions vs container volume bind-mounts with graceful loopback TCP fallback (`IPC_MODE=auto|unix|tcp`).
 
-3. **Path Jail Dangling Symlink Escape Hardening**:
-   - Subsystem: `internal/services/explorer_jail.go`.
-   - Inspect intermediate path components during ancestor traversal when `filepath.EvalSymlinks` returns `os.ErrNotExist`.
-   - If an intermediate path component exists as a dangling symlink (detected via `os.Lstat`), reject traversal or resolve its target safely against `realBase`, preventing jail escape via dangling symlink creation.
-
-4. **MCP Indirect Prompt Injection (IPI) Defense & Remote Path Confinement**:
-   - Subsystem: `internal/mcp/`.
-   - Wrap untrusted file contents, directory listings, conflict candidates, and log streams with passive data framing / delimiters (`<untrusted_filesystem_data>...</untrusted_filesystem_data>`) and prompt-injection advisory warnings.
-   - For remote targets, enforce profile-level path confinement when `profile_id` is supplied.
+3. **Registry and Documentation Alignment**:
+   - Update `docs/architecture/adr/README.md` to index ADR-020 and ADR-021.
+   - Ensure markdown formatting and cross-references adhere to repository standards.
 
 ### Affected Components & Packages
 
-- `internal/server/server.go`: `ServeHTTP`, `isAllowedHost`, `isAllowedOrigin`, `isAllowedSecFetchSite`.
-- `internal/server/server_test.go`: Comprehensive unit tests for `Host`, `Origin`, and `Sec-Fetch-Site`.
-- `internal/server/handlers_preview.go`: Security headers, inline MIME allowlist, filename sanitization.
-- `internal/server/handlers_preview_test.go`: Test download/preview security headers and attachment enforcement.
-- `internal/services/explorer_jail.go`: `IsLocalPathJailed` symlink handling and ancestor inspection.
-- `internal/services/explorer_jail_test.go`: Unit tests for dangling symlink jail escape attempts.
-- `internal/mcp/tools_read_explorer.go`, `internal/mcp/tools_explorer_ops.go`, `internal/mcp/tools_read.go`: IPI framing and remote scoping.
-- `internal/mcp/tools_read_test.go`: Unit tests for MCP untrusted data framing.
+- `docs/architecture/adr/ADR-020-Reverse-Proxy-Trust-Boundaries-And-OpenTelemetry-Observability.md`: New ADR.
+- `docs/architecture/adr/ADR-021-Local-IPC-Via-Unix-Domain-Sockets-And-Daemon-Isolation.md`: New ADR.
+- `docs/architecture/adr/README.md`: Registry update.
 
 ### Technical Strategy & Data Flow
 
-- Server middleware intercepts requests at the earliest point in `ServeHTTP`, validating `r.Host` before any routing or parsing.
-- Browser preview responses receive sandboxed CSP preventing any script execution even on the same origin.
-- Jail evaluation ensures that no path component can traverse outside the jail root regardless of symlink existence or dangling state.
-- MCP tools frame dynamic filesystem output with clear isolation delimiters to guide LLM parsers.
+- The ADRs serve as the normative contract and reference architecture for subsequent implementation PRs (Backlog Items 1 and 4).
+- Adheres to existing `SECURITY_PRINCIPLES.md` (Least Privilege, Credential Protection, Defense in Depth) and `ADR-005` (Local-First Single Binary Deployment Model).
 
 ### Safety & Error Handling
 
-- All security rejections emit structured HTTP 403 Forbidden responses with standardized error envelopes.
-- No disruption to legitimate localhost/LAN/Tailscale access or existing test suites.
+- Strict local-first invariant: outbound telemetry remains disabled by default (`OTEL_SDK_DISABLED=true` unless explicitly enabled by the operator).
+- Reverse proxy trust validation prevents IP spoofing in audit ledgers and rate limiters.
+- Socket file permissions prevent multi-user eavesdropping on local systems.
 
 ## Verification Plan
 
-- `go test -count=1 ./internal/server/...`
-- `go test -count=1 ./internal/services/... -run "TestJail|TestExplorer"`
-- `go test -count=1 ./internal/mcp/...`
-- `./scripts/check.sh`
+- `./scripts/check.sh` (validates documentation formatting, AST generation, linting, tests, and security scans).
+- Verify markdown relative links and cross-references.
+
 
 
