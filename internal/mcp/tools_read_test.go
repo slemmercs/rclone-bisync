@@ -640,7 +640,6 @@ func TestIPI_MCPToolsUntrustedFraming(t *testing.T) {
 	}
 }
 
-
 func TestRemotePathConfinement(t *testing.T) {
 	tempDir := t.TempDir()
 	profilesFile := filepath.Join(tempDir, "profiles.json")
@@ -706,4 +705,3 @@ func TestRemotePathConfinement(t *testing.T) {
 		t.Errorf("expected gdrive: to match gdrive, got: %s (err: %v)", scoped4, err4)
 	}
 }
-
