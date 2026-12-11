@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
@@ -26,7 +27,15 @@ func TestCryptService_WrapRemoteInCrypt(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/config/listremotes":
-			_ = json.NewEncoder(w).Encode(map[string][]string{"remotes": {"existing_rem:"}})
+			_ = json.NewEncoder(w).Encode(map[string][]string{"remotes": {"existing_rem:", "nested_crypt:"}})
+		case "/config/get":
+			var req map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			if req["name"] == "nested_crypt" {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"type": "crypt", "remote": "drive:"})
+			} else {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"type": "drive"})
+			}
 		case "/core/obscure":
 			var req map[string]string
 			_ = json.NewDecoder(r.Body).Decode(&req)
@@ -63,6 +72,13 @@ func TestCryptService_WrapRemoteInCrypt(t *testing.T) {
 		_, err = svc.WrapRemoteInCrypt(context.Background(), models.CryptWrapRequest{Name: "existing_rem", Remote: "drive:", Password: "secret"}, "test")
 		if err == nil {
 			t.Error("expected error for remote collision")
+		_, err = svc.WrapRemoteInCrypt(context.Background(), models.CryptWrapRequest{Name: "valid_crypt", Remote: "nested_crypt:bucket", Password: "secret"}, "test")
+		if err == nil {
+			t.Error("expected error for nesting crypt overlay over existing crypt remote")
+		} else if !strings.Contains(err.Error(), "already encrypted") {
+			t.Errorf("unexpected error message: %v", err)
+		}
+
 		}
 	})
 

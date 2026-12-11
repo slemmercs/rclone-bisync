@@ -10,6 +10,7 @@ import (
 
 type mockRemoteChecker struct {
 	remotes []string
+	configs map[string]map[string]interface{}
 	err     error
 }
 
@@ -18,6 +19,13 @@ func (m *mockRemoteChecker) ListRemotes(ctx context.Context) ([]string, error) {
 		return nil, m.err
 	}
 	return m.remotes, nil
+}
+
+func (m *mockRemoteChecker) GetRemoteConfig(ctx context.Context, name string) map[string]interface{} {
+	if m.configs != nil {
+		return m.configs[name]
+	}
+	return nil
 }
 
 func TestProfileService_CRUDAndHistory(t *testing.T) {
@@ -212,5 +220,41 @@ func TestResolveAndEnsureLocalPath_PathConfinement(t *testing.T) {
 	defer os.Remove(resolvedTilde)
 	if resolvedTilde != expectedHomeSub {
 		t.Errorf("expected %q, got %q", expectedHomeSub, resolvedTilde)
+	}
+}
+
+func TestValidateRemote_IncompatibilityGuards(t *testing.T) {
+	checker := &mockRemoteChecker{
+		remotes: []string{"valid_drive:", "my_union:", "my_combine:"},
+		configs: map[string]map[string]interface{}{
+			"valid_drive": {"type": "drive"},
+			"my_union":    {"type": "union"},
+			"my_combine":  {"type": "combine"},
+		},
+	}
+
+	ctx := context.Background()
+
+	// Valid remote should pass
+	if err := ValidateRemote(ctx, checker, "valid_drive"); err != nil {
+		t.Fatalf("expected valid_drive to pass, got: %v", err)
+	}
+
+	// Incompatible union should be rejected (ADR-017)
+	err := ValidateRemote(ctx, checker, "my_union")
+	if err == nil {
+		t.Fatal("expected union remote to be rejected")
+	}
+	if !strings.Contains(err.Error(), "unsupported backend \"union\"") {
+		t.Errorf("unexpected error message: %v", err)
+	}
+
+	// Incompatible combine should be rejected (ADR-017)
+	err = ValidateRemote(ctx, checker, "my_combine:")
+	if err == nil {
+		t.Fatal("expected combine remote to be rejected")
+	}
+	if !strings.Contains(err.Error(), "unsupported backend \"combine\"") {
+		t.Errorf("unexpected error message: %v", err)
 	}
 }
