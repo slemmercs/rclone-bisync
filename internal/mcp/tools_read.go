@@ -215,9 +215,13 @@ func (s *Server) handleGetLogs(_ context.Context, req mcp.CallToolRequest) (*mcp
 		filtered = []string{}
 	}
 	resp := map[string]any{
-		"total": len(filtered),
-		"level": level,
-		"logs":  filtered,
+		"total":    len(filtered),
+		"level":    level,
+		"logs":     filtered,
+		"advisory": UntrustedDataNotice,
+	}
+	if len(filtered) > 0 {
+		resp["untrusted_data"] = WrapUntrustedData(strings.Join(filtered, "\n"))
 	}
 	if profileID != "" {
 		resp["profile_id"] = profileID
@@ -339,9 +343,12 @@ func (s *Server) handleInspectConflictSession(ctx context.Context, req mcp.CallT
 		resSession = &filtered
 	}
 
+	sessJSON, _ := json.Marshal(resSession)
 	return jsonResult(map[string]any{
-		"active":  true,
-		"session": resSession,
+		"active":         true,
+		"session":        resSession,
+		"advisory":       UntrustedDataNotice,
+		"untrusted_data": WrapUntrustedData(string(sessJSON)),
 	})
 }
 

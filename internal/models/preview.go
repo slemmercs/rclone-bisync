@@ -15,4 +15,5 @@ type FilePreviewResponse struct {
 	Error                string `json:"error,omitempty"`
 	IsDuplicateCollision bool   `json:"is_duplicate_collision,omitempty"`
 	CollisionCount       int    `json:"collision_count,omitempty"`
+	Advisory             string `json:"advisory,omitempty"`
 }

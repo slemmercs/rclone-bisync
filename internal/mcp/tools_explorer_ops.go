@@ -122,6 +122,12 @@ func (s *Server) handlePreviewFile(ctx context.Context, req mcp.CallToolRequest)
 	}
 
 	profileID := req.GetString("profile_id", "")
+	effectivePath, pErr := s.validateRemoteScope(profileID, remote, path)
+	if pErr != nil {
+		return mcp.NewToolResultError(pErr.Error()), nil
+	}
+	path = effectivePath
+
 	localBase := s.resolveLocalPath(profileID)
 
 	prev, err := s.container.ExplorerService.PreviewItem(ctx, remote, path, localBase)
@@ -130,6 +136,11 @@ func (s *Server) handlePreviewFile(ctx context.Context, req mcp.CallToolRequest)
 	}
 	if prev.IsBinary && !prev.IsPDF && prev.DataURL == "" {
 		return mcp.NewToolResultError("preview is not allowed for binary files"), nil
+	}
+
+	prev.Advisory = UntrustedDataNotice
+	if prev.Content != "" {
+		prev.Content = WrapUntrustedData(prev.Content)
 	}
 
 	return jsonResult(prev)
@@ -156,6 +167,11 @@ func (s *Server) handleMakeDir(ctx context.Context, req mcp.CallToolRequest) (*m
 	}
 
 	profileID := req.GetString("profile_id", "")
+	effectivePath, pErr := s.validateRemoteScope(profileID, remote, path)
+	if pErr != nil {
+		return mcp.NewToolResultError(pErr.Error()), nil
+	}
+	path = effectivePath
 	localBase := s.resolveLocalPath(profileID)
 
 	res, err := s.container.ExplorerService.MakeDir(ctx, models.MkdirRequest{
@@ -208,6 +224,18 @@ func (s *Server) handleCopyItem(ctx context.Context, req mcp.CallToolRequest) (*
 
 	isDir := req.GetBool("is_dir", false)
 	profileID := req.GetString("profile_id", "")
+	effSrcPath, sErr := s.validateRemoteScope(profileID, srcRemote, srcPath)
+	if sErr != nil {
+		return mcp.NewToolResultError(sErr.Error()), nil
+	}
+	srcPath = effSrcPath
+
+	effDstPath, dErr := s.validateRemoteScope(profileID, dstRemote, dstPath)
+	if dErr != nil {
+		return mcp.NewToolResultError(dErr.Error()), nil
+	}
+	dstPath = effDstPath
+
 	localBase := s.resolveLocalPath(profileID)
 	excludes := s.resolveExcludePatterns(profileID)
 
@@ -263,6 +291,18 @@ func (s *Server) handleMoveItem(ctx context.Context, req mcp.CallToolRequest) (*
 
 	isDir := req.GetBool("is_dir", false)
 	profileID := req.GetString("profile_id", "")
+	effSrcPath, sErr := s.validateRemoteScope(profileID, srcRemote, srcPath)
+	if sErr != nil {
+		return mcp.NewToolResultError(sErr.Error()), nil
+	}
+	srcPath = effSrcPath
+
+	effDstPath, dErr := s.validateRemoteScope(profileID, dstRemote, dstPath)
+	if dErr != nil {
+		return mcp.NewToolResultError(dErr.Error()), nil
+	}
+	dstPath = effDstPath
+
 	localBase := s.resolveLocalPath(profileID)
 
 	res, err := s.container.ExplorerService.MoveItem(ctx, models.MoveRequest{
