@@ -1,6 +1,6 @@
 module github.com/slemmercs/rclone-bisync
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/chromedp/chromedp v0.24.6
