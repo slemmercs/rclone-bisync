@@ -47,26 +47,67 @@ func IsLocalPathJailed(rawBaseDir, relPath string) (string, string, bool) {
 	realBase, err := filepath.EvalSymlinks(cleanBase)
 	if err == nil {
 		realBasePrefix := realBase + string(filepath.Separator)
-		if !strings.HasPrefix(safeTarget, basePrefix) && safeTarget != cleanBase {
-			return cleanBase, "", false
-		}
-		fi, lstatErr := os.Lstat(safeTarget)
-		if lstatErr == nil && fi.Mode()&os.ModeSymlink != 0 {
-			if !strings.HasPrefix(safeTarget, basePrefix) && safeTarget != cleanBase {
-				return cleanBase, "", false
-			}
-			linkDest, err := os.Readlink(safeTarget)
-			if err == nil {
-				if !filepath.IsAbs(linkDest) {
-					linkDest = filepath.Join(filepath.Dir(safeTarget), linkDest)
-				}
-				realDest, err := filepath.EvalSymlinks(linkDest)
-				if err != nil {
-					realDest, _ = filepath.Abs(linkDest)
-				}
-				realRel, err := filepath.Rel(realBase, realDest)
-				if err != nil || strings.HasPrefix(realRel, "..") {
-					return cleanBase, "", false
+
+		// Verify every intermediate path segment from cleanBase down to safeTarget against symlink jail escapes
+		relFromBase, rErr := filepath.Rel(cleanBase, safeTarget)
+		if rErr == nil && relFromBase != "." {
+			parts := strings.Split(relFromBase, string(filepath.Separator))
+			curr := cleanBase
+			for _, part := range parts {
+				curr = filepath.Join(curr, part)
+				fi, lstatErr := os.Lstat(curr)
+				if lstatErr == nil && fi.Mode()&os.ModeSymlink != 0 {
+					linkDest, err := os.Readlink(curr)
+					if err != nil {
+						return cleanBase, "", false
+					}
+					if !filepath.IsAbs(linkDest) {
+						linkDest = filepath.Join(filepath.Dir(curr), linkDest)
+					}
+					cleanDest := filepath.Clean(linkDest)
+
+					if realDest, err := filepath.EvalSymlinks(cleanDest); err == nil {
+						if realDest != realBase && !strings.HasPrefix(realDest, realBasePrefix) {
+							return cleanBase, "", false
+						}
+						realRel, err := filepath.Rel(realBase, realDest)
+						if err != nil || strings.HasPrefix(realRel, "..") {
+							return cleanBase, "", false
+						}
+					} else {
+						// Destination is dangling (does not exist yet)
+						insideClean := false
+						if bRel, bErr := filepath.Rel(cleanBase, cleanDest); bErr == nil && !strings.HasPrefix(bRel, "..") && !filepath.IsAbs(bRel) {
+							insideClean = true
+						}
+						insideReal := false
+						if rRel, rErr := filepath.Rel(realBase, cleanDest); rErr == nil && !strings.HasPrefix(rRel, "..") && !filepath.IsAbs(rRel) {
+							insideReal = true
+						}
+						if !insideClean && !insideReal {
+							return cleanBase, "", false
+						}
+
+						// Check closest existing ancestor of the dangling target
+						ancestor := filepath.Dir(cleanDest)
+						for {
+							if realAnc, aErr := filepath.EvalSymlinks(ancestor); aErr == nil {
+								if realAnc != realBase && !strings.HasPrefix(realAnc, realBasePrefix) {
+									return cleanBase, "", false
+								}
+								realRel, rErr := filepath.Rel(realBase, realAnc)
+								if rErr != nil || strings.HasPrefix(realRel, "..") {
+									return cleanBase, "", false
+								}
+								break
+							}
+							nextAnc := filepath.Dir(ancestor)
+							if nextAnc == ancestor {
+								break
+							}
+							ancestor = nextAnc
+						}
+					}
 				}
 			}
 		}

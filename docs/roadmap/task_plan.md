@@ -14,7 +14,7 @@ Harden Bisync Hub against browser-mediated CSRF/DNS rebinding, preview-based XSS
   - **Scope**: `internal/server/handlers_preview.go`, `internal/server/handlers_preview_test.go`
   - **Verification**: `go test -count=1 ./internal/server/... -run "TestHandleDownload|TestHandleExplorerPreview"`
 
-- [ ] Task 3: Path Jail Dangling Symlink Hardening (Ancestor loop intermediate symlink verification)
+- [x] Task 3: Path Jail Dangling Symlink Hardening (Ancestor loop intermediate symlink verification)
   - **Scope**: `internal/services/explorer_jail.go`, `internal/services/explorer_jail_test.go`
   - **Verification**: `go test -count=1 ./internal/services/... -run "TestIsLocalPathJailed"`
 
@@ -28,6 +28,7 @@ Harden Bisync Hub against browser-mediated CSRF/DNS rebinding, preview-based XSS
 
 ## Status Updates
 
+- 2026-12-11: Completed Task 3. Hardened `IsLocalPathJailed` in `internal/services/explorer_jail.go` to iterate and inspect all intermediate path segments between the base jail and target, resolving symlinks and verifying that dangling symlinks (and their existing ancestors) cannot point outside the jail boundary. Created comprehensive test suite in `internal/services/explorer_jail_test.go`. Verified with `go test -count=1 -race ./internal/services/... -run "TestIsLocalPathJailed"`.
 - 2026-12-11: Completed Task 2. Added `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox` to file download streams, enforced strict inline MIME allowlist to defeat Stored XSS from active formats (.html, .svg, .js), and added header filename sanitization in `internal/server/handlers_preview.go`. Verified with `go test -count=1 -race ./internal/server/... -run "TestHandleDownload|TestHandleExplorerPreview"`.
 - 2026-12-11: Completed Task 1. Implemented Host header allowlisting (`isAllowedHost`), DNS rebinding mitigation, `Sec-Fetch-Site: cross-site` API rejection, and RFC 6761 `*.localhost` (`bisync.localhost`) zero-config local naming support in `internal/server/server.go`. Verified with `go test -count=1 -race ./internal/server/...`.
 - 2026-12-11: Initialized implementation plan and task execution plan for Pre-v1.0 Security Hardening.
