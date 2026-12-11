@@ -12,7 +12,7 @@ set -euo pipefail
 #   ./update-tools.sh --status
 #   ./update-tools.sh --dry-run
 #   ./update-tools.sh --rollback
-#   ./update-tools.sh --go-version 1.26.11
+#   ./update-tools.sh --go-version 1.26.12
 # =============================================================================
 
 # ----------------------------------------------------------------------
@@ -111,7 +111,7 @@ Examples:
   $(basename "$0") --tools-only
   $(basename "$0") --install-frontend
   $(basename "$0") --dry-run
-  $(basename "$0") --go-version 1.26.11
+  $(basename "$0") --go-version 1.26.12
   $(basename "$0") --rollback
 
 EOF
