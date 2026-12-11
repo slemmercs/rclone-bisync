@@ -87,13 +87,21 @@ func (s *Server) handleExplorerDownload(w http.ResponseWriter, r *http.Request) 
 		name = filepath.Base(path)
 	}
 
+	// Security hardening against Stored XSS and MIME sniffing in browser contexts
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+
+	safeName := sanitizeHeaderFilename(name)
 	inline := r.URL.Query().Get("inline") == "true" || r.URL.Query().Get("inline") == "1"
-	if inline {
-		mimeType := services.DetectMimeType(name, nil)
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, filepath.Base(name)))
+	mimeType := services.DetectMimeType(name, nil)
+
+	// Strictly restrict inline rendering to non-executable media and documents.
+	// Active document types (.svg, .html, .xml, .js) are unconditionally downgraded to attachment.
+	if inline && !isActiveDocument(name, mimeType) && isSafeInlineMime(mimeType) {
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, safeName))
 		w.Header().Set("Content-Type", mimeType)
 	} else {
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(name)))
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, safeName))
 		w.Header().Set("Content-Type", "application/octet-stream")
 	}
 	if size > 0 {
@@ -101,4 +109,53 @@ func (s *Server) handleExplorerDownload(w http.ResponseWriter, r *http.Request) 
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, stream)
+}
+
+// sanitizeHeaderFilename removes newline characters and quotes to prevent HTTP response splitting / header injection.
+func sanitizeHeaderFilename(filename string) string {
+	clean := filepath.Base(filename)
+	clean = strings.ReplaceAll(clean, "\r", "")
+	clean = strings.ReplaceAll(clean, "\n", "")
+	clean = strings.ReplaceAll(clean, `"`, "")
+	if clean == "" || clean == "." {
+		return "download"
+	}
+	return clean
+}
+
+// isActiveDocument identifies files and MIME types that can contain executable scripts or active XML/HTML DOMs.
+// These are unconditionally blocked from inline browser presentation to prevent Stored XSS.
+func isActiveDocument(name, mimeType string) bool {
+	ext := strings.ToLower(filepath.Ext(name))
+	switch ext {
+	case ".html", ".htm", ".xhtml", ".svg", ".xml", ".js", ".mjs", ".php":
+		return true
+	}
+	baseType := strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0]))
+	if baseType == "image/svg+xml" ||
+		strings.Contains(baseType, "html") ||
+		strings.Contains(baseType, "xml") ||
+		strings.Contains(baseType, "javascript") {
+		return true
+	}
+	return false
+}
+
+// isSafeInlineMime determines if a MIME type is safe to display inline in a browser sandbox without XSS risks.
+func isSafeInlineMime(mimeType string) bool {
+	baseType := strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0]))
+	// Explicitly reject image/svg+xml and any active markup BEFORE evaluating media types
+	if baseType == "image/svg+xml" || strings.Contains(baseType, "xml") || strings.Contains(baseType, "html") {
+		return false
+	}
+	switch baseType {
+	case "application/pdf",
+		"image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/bmp", "image/x-icon", "image/vnd.microsoft.icon",
+		"text/plain":
+		return true
+	}
+	if strings.HasPrefix(baseType, "audio/") || strings.HasPrefix(baseType, "video/") {
+		return true
+	}
+	return false
 }

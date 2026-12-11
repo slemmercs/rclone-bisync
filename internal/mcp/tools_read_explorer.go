@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -19,6 +20,13 @@ func (s *Server) handleExplorePath(ctx context.Context, req mcp.CallToolRequest)
 	}
 	relPath := req.GetString("path", "")
 	profileID := req.GetString("profile_id", "")
+
+	effectivePath, pErr := s.validateRemoteScope(profileID, remote, relPath)
+	if pErr != nil {
+		return mcp.NewToolResultError(pErr.Error()), nil
+	}
+	relPath = effectivePath
+
 	limit := req.GetInt("limit", 50)
 	if limit <= 0 || limit > 200 {
 		limit = 50
@@ -96,6 +104,7 @@ func (s *Server) handleExplorePath(ctx context.Context, req mcp.CallToolRequest)
 		pagedItems = matchedItems[offset:end]
 	}
 
+	itemsJSON, _ := json.Marshal(pagedItems)
 	return jsonResult(map[string]any{
 		"remote":         listing.Remote,
 		"path":           listing.Path,
@@ -107,5 +116,7 @@ func (s *Server) handleExplorePath(ctx context.Context, req mcp.CallToolRequest)
 		"limit":          limit,
 		"has_more":       offset+len(pagedItems) < totalItems,
 		"items":          pagedItems,
+		"advisory":       UntrustedDataNotice,
+		"untrusted_data": WrapUntrustedData(string(itemsJSON)),
 	})
 }

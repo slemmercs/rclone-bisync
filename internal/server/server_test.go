@@ -454,6 +454,7 @@ func TestServerAdditionalBranches(t *testing.T) {
 	allowedOrigins := []string{
 		"",
 		"http://localhost:8080",
+		"http://bisync.localhost:8080",
 		"http://127.0.0.1:8080",
 		"http://[::1]:8080",
 		"http://192.168.1.100:8080",
@@ -480,6 +481,122 @@ func TestServerAdditionalBranches(t *testing.T) {
 		if isAllowedOrigin(origin) {
 			t.Fatalf("expected origin '%s' to be disallowed", origin)
 		}
+	}
+
+	// Host validation checks (DNS Rebinding prevention)
+	allowedHosts := []string{
+		"localhost",
+		"localhost:8080",
+		"bisync.localhost",
+		"bisync.localhost:8080",
+		"127.0.0.1:8080",
+		"[::1]:8080",
+		"192.168.1.100:8080",
+		"10.0.0.5:8080",
+		"172.16.0.2:8080",
+		"100.80.5.10:8080",
+		"homelab.local:8080",
+		"nas.lan:8080",
+		"example.com",
+		"example.com:8080",
+	}
+	for _, host := range allowedHosts {
+		req := &http.Request{Host: host, RemoteAddr: "127.0.0.1:1234"}
+		if !isAllowedHost(req) {
+			t.Fatalf("expected host '%s' to be allowed", host)
+		}
+	}
+
+	disallowedHosts := []string{
+		"",
+		"evil.com",
+		"evil.com:8080",
+		"attacker.com",
+		"localhost.evil.com",
+		"8.8.8.8:8080",
+		"192.168.1.100.attacker.com",
+	}
+	for _, host := range disallowedHosts {
+		req := &http.Request{Host: host, RemoteAddr: "127.0.0.1:1234"}
+		if isAllowedHost(req) {
+			t.Fatalf("expected host '%s' to be disallowed", host)
+		}
+	}
+
+	// Test operator-configured reverse-proxy hostnames (PUBLIC_HOST, ALLOWED_HOSTS)
+	t.Setenv("PUBLIC_HOST", "bisync.myhomelab.net")
+	t.Setenv("ALLOWED_HOSTS", "custom.domain.org,*.corp.internal")
+
+	configuredAllowed := []string{
+		"bisync.myhomelab.net",
+		"bisync.myhomelab.net:443",
+		"custom.domain.org",
+		"custom.domain.org:8443",
+		"sub.corp.internal",
+		"api.corp.internal:443",
+	}
+	for _, host := range configuredAllowed {
+		req := &http.Request{Host: host, RemoteAddr: "127.0.0.1:1234"}
+		if !isAllowedHost(req) {
+			t.Fatalf("expected configured host '%s' to be allowed", host)
+		}
+	}
+
+	reqUnauthorized := &http.Request{Host: "other.evil.net", RemoteAddr: "127.0.0.1:1234"}
+	if isAllowedHost(reqUnauthorized) {
+		t.Fatalf("expected other.evil.net to remain disallowed")
+	}
+}
+
+func TestServer_HostAndOriginSecurity(t *testing.T) {
+	srv := &Server{
+		Config: &config.Config{
+			DashboardAPIKey: "secret-key",
+		},
+		Mux: http.NewServeMux(),
+	}
+	srv.Mux.HandleFunc("GET /api/test", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	})
+	srv.Mux.HandleFunc("POST /api/test", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"created"}`))
+	})
+
+	// 1. Untrusted Host header -> 403 Forbidden
+	reqEvilHost := httptest.NewRequest(http.MethodGet, "http://evil.com/api/test", nil)
+	recEvilHost := httptest.NewRecorder()
+	srv.ServeHTTP(recEvilHost, reqEvilHost)
+	if recEvilHost.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden for untrusted host, got %d", recEvilHost.Code)
+	}
+
+	// 2. Trusted Host header (bisync.localhost) -> 200 OK
+	reqLocalhost := httptest.NewRequest(http.MethodGet, "http://bisync.localhost:8080/api/test", nil)
+	recLocalhost := httptest.NewRecorder()
+	srv.ServeHTTP(recLocalhost, reqLocalhost)
+	if recLocalhost.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for bisync.localhost, got %d", recLocalhost.Code)
+	}
+
+	// 3. Sec-Fetch-Site: cross-site without API key -> 403 Forbidden
+	reqCrossSite := httptest.NewRequest(http.MethodGet, "http://localhost:8080/api/test", nil)
+	reqCrossSite.Header.Set("Sec-Fetch-Site", "cross-site")
+	recCrossSite := httptest.NewRecorder()
+	srv.ServeHTTP(recCrossSite, reqCrossSite)
+	if recCrossSite.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 Forbidden for cross-site request, got %d", recCrossSite.Code)
+	}
+
+	// 4. Sec-Fetch-Site: cross-site WITH valid API key -> 200 OK
+	reqCrossSiteAuth := httptest.NewRequest(http.MethodGet, "http://localhost:8080/api/test", nil)
+	reqCrossSiteAuth.Header.Set("Sec-Fetch-Site", "cross-site")
+	reqCrossSiteAuth.Header.Set("X-API-Key", "secret-key")
+	recCrossSiteAuth := httptest.NewRecorder()
+	srv.ServeHTTP(recCrossSiteAuth, reqCrossSiteAuth)
+	if recCrossSiteAuth.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for authenticated cross-site request, got %d", recCrossSiteAuth.Code)
 	}
 }
 

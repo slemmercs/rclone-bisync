@@ -1,55 +1,59 @@
-# Implementation Plan: Codify Subsystem ADRs 015-019 (Issue #107)
+# Implementation Plan: Pre-v1.0 Security Hardening & Zero-Config Local Naming
 
 ## Proposed Changes
 
-Codify Architecture Decision Records (ADRs 015 through 019) for implemented production subsystems to reconcile undocumented architecture with the codebase:
+Implement security hardening across the 4 key vectors identified for the web control plane and MCP agent interfaces, plus RFC 6761 zero-config local naming (`*.localhost`):
 
-1. **`ADR-015: Rclone RCD Supervision & Atomic Secret Lifecycle`**:
-   - Subsystem: `internal/config/secrets.go`, `internal/server/`, `rc-secrets.env`, `rclone.conf` encryption at rest, automated unlock/restart workflows.
-   - Core invariants: Atomic file replacement with POSIX `0600` permissions (`.tmp.<pid>` + `os.Rename`), zero secret leakage in logs, separation of public daemon configs (`bisync.env`) from encrypted secrets (`rc-secrets.env`), background unlock via `RCLONE_CONFIG_PASS`.
+1. **Host Header Validation, DNS Rebinding Protection & `Sec-Fetch-Site` Guard**:
+   - Subsystem: `internal/server/server.go`.
+   - Validate `r.Host` against trusted host patterns (`localhost`, `*.localhost` including `bisync.localhost`, `*.local`, `*.lan`, loopback `127.0.0.0/8`, `::1`, RFC1918 private IPs, CGNAT/Tailscale `100.64.0.0/10`, and configured server bind address).
+   - Check `Sec-Fetch-Site`: reject `cross-site` requests targeting `/api/*` unless authorized with `DASHBOARD_API_KEY`.
+   - Expand `isAllowedOrigin` and `isAllowedHost` to support `*.localhost`.
 
-2. **`ADR-016: Configuration Snapshots & One-Click Rollback`**:
-   - Subsystem: `internal/profiles/store_history.go`, `internal/profiles/store.go`, `internal/server/handlers_profiles.go`, `ProfileHistoryTab.vue`.
-   - Core invariants: Versioned immutable JSON snapshots archived upon every profile mutation, monotonic version increments (`Version + 1`), advisory POSIX file locks protecting history persistence, one-click REST rollback restoring past state without daemon restarts.
+2. **File Preview & Download Hardening (Stored XSS & Sniffing Protection)**:
+   - Subsystem: `internal/server/handlers_preview.go`.
+   - Set `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox` on file download/preview responses.
+   - Enforce strict inline MIME allowlist for `/api/explorer/download?inline=true` (`application/pdf`, `image/png`, `image/jpeg`, `image/gif`, `image/webp`). Force `Content-Disposition: attachment` for executable/active document formats (`.html`, `.htm`, `.svg`, `.xml`, `.xhtml`, `.js`).
+   - Sanitize `filename` parameter in `Content-Disposition` header to prevent header injection.
 
-3. **`ADR-017: Virtual Remote Overlay Topology & Incompatibility Guards`**:
-   - Subsystem: `internal/services/remotes.go`, `ViewRemotes.vue`, `ModalCryptWrap.vue`, `ModalHasherManager.vue`, `WizardStepConfigure.vue`.
-   - Core invariants: Canonical overlay stacking order (`Base -> Base_crypt -> Base_crypt_hasher`), local BoltDB checksum caching (`RCLONE_CACHE_DIR`), double-encryption prevention, bisync incompatibility guards rejecting `union` and `combine` backends for bidirectional sync.
+3. **Path Jail Dangling Symlink Escape Hardening**:
+   - Subsystem: `internal/services/explorer_jail.go`.
+   - Inspect intermediate path components during ancestor traversal when `filepath.EvalSymlinks` returns `os.ErrNotExist`.
+   - If an intermediate path component exists as a dangling symlink (detected via `os.Lstat`), reject traversal or resolve its target safely against `realBase`, preventing jail escape via dangling symlink creation.
 
-4. **`ADR-018: Non-Blocking Upload Dock & Explorer Out-of-Band I/O`**:
-   - Subsystem: `internal/services/upload_dock.go`, `internal/services/explorer_preview.go`, `ModalUploadDock.vue`, `ModalCompare.vue`.
-   - Core invariants: Decoupling out-of-band exploratory operations (hash comparison, public link generation, manual transfers) from the profile `SyncFSM`, concurrency control deferring active uploads (`waiting_for_sync`) during sync execution, strict path-confinement jail enforcement on local targets.
-
-5. **`ADR-019: Go AST Contract Generation & CI Quality Gates`**:
-   - Subsystem: `cmd/gendocs/`, `cmd/check/`, `scripts/check.sh`, `internal/models/`.
-   - Core invariants: Go AST parsing as single source of truth for TypeScript types (`models.gen.ts`) and Markdown documentation (`technical-reference.md`), strict 7-stage pre-flight quality gate enforcing formatting, licenses (`THIRD_PARTY_LICENSES.md`), template security, CVE scanning, and linting.
-
-6. **Registry & Cross-Link Updates**:
-   - Update `docs/architecture/adr/README.md` to register ADR-015 through ADR-019.
-   - Update `docs/design/README.md` to map design specifications to governing ADRs 015-019.
-   - Cross-link related ADRs (`ADR-001`, `ADR-002`, `ADR-004`, `ADR-006`, `ADR-011`).
+4. **MCP Indirect Prompt Injection (IPI) Defense & Remote Path Confinement**:
+   - Subsystem: `internal/mcp/`.
+   - Wrap untrusted file contents, directory listings, conflict candidates, and log streams with passive data framing / delimiters (`<untrusted_filesystem_data>...</untrusted_filesystem_data>`) and prompt-injection advisory warnings.
+   - For remote targets, enforce profile-level path confinement when `profile_id` is supplied.
 
 ### Affected Components & Packages
 
-- `docs/architecture/adr/ADR-015-Rclone-RCD-Supervision-And-Atomic-Secret-Lifecycle.md` (new)
-- `docs/architecture/adr/ADR-016-Configuration-Snapshots-And-One-Click-Rollback.md` (new)
-- `docs/architecture/adr/ADR-017-Virtual-Remote-Overlay-Topology-And-Incompatibility-Guards.md` (new)
-- `docs/architecture/adr/ADR-018-Non-Blocking-Upload-Dock-And-Explorer-Out-Of-Band-IO.md` (new)
-- `docs/architecture/adr/ADR-019-Go-AST-Contract-Generation-And-CI-Quality-Gates.md` (new)
-- `docs/architecture/adr/README.md` (registry update)
-- `docs/design/README.md` (cross-link update)
-- `docs/architecture/adr/ADR-001-Profiles-As-Primary-User-Object.md` (cross-link)
-- `docs/architecture/adr/ADR-002-Rclone-As-Source-Of-Truth.md` (cross-link)
-- `docs/architecture/adr/ADR-004-Immutable-Audit-Ledger.md` (cross-link)
-- `docs/architecture/adr/ADR-006-Multi-Layered-Safety-Circuit-Breakers.md` (cross-link)
-- `docs/architecture/adr/ADR-011-Modern-Frontend-Component-Architecture-And-Precompiled-Single-Binary.md` (cross-link)
+- `internal/server/server.go`: `ServeHTTP`, `isAllowedHost`, `isAllowedOrigin`, `isAllowedSecFetchSite`.
+- `internal/server/server_test.go`: Comprehensive unit tests for `Host`, `Origin`, and `Sec-Fetch-Site`.
+- `internal/server/handlers_preview.go`: Security headers, inline MIME allowlist, filename sanitization.
+- `internal/server/handlers_preview_test.go`: Test download/preview security headers and attachment enforcement.
+- `internal/services/explorer_jail.go`: `IsLocalPathJailed` symlink handling and ancestor inspection.
+- `internal/services/explorer_jail_test.go`: Unit tests for dangling symlink jail escape attempts.
+- `internal/mcp/tools_read_explorer.go`, `internal/mcp/tools_explorer_ops.go`, `internal/mcp/tools_read.go`: IPI framing and remote scoping.
+- `internal/mcp/tools_read_test.go`: Unit tests for MCP untrusted data framing.
+
+### Technical Strategy & Data Flow
+
+- Server middleware intercepts requests at the earliest point in `ServeHTTP`, validating `r.Host` before any routing or parsing.
+- Browser preview responses receive sandboxed CSP preventing any script execution even on the same origin.
+- Jail evaluation ensures that no path component can traverse outside the jail root regardless of symlink existence or dangling state.
+- MCP tools frame dynamic filesystem output with clear isolation delimiters to guide LLM parsers.
 
 ### Safety & Error Handling
 
-- Documentation-only updates. Validated against `./scripts/check.sh all` (all 7 quality stages, markdown linting, link checking).
+- All security rejections emit structured HTTP 403 Forbidden responses with standardized error envelopes.
+- No disruption to legitimate localhost/LAN/Tailscale access or existing test suites.
 
 ## Verification Plan
 
-- Full repo quality verification via `./scripts/check.sh all`.
-- Verification of ADR template conformity, Markdown linting, and internal link integrity.
+- `go test -count=1 ./internal/server/...`
+- `go test -count=1 ./internal/services/... -run "TestJail|TestExplorer"`
+- `go test -count=1 ./internal/mcp/...`
+- `./scripts/check.sh`
+
 

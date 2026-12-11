@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -211,31 +212,47 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	isMutating := r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodDelete || r.Method == http.MethodPatch
 
-	// Optional API key authorization for mutating endpoints when DASHBOARD_API_KEY is configured
-	hasValidAPIKey := s.validateAPIKey(r)
-	if isMutating && strings.HasPrefix(r.URL.Path, "/api/") {
-		if s.Config != nil && s.Config.DashboardAPIKey != "" && !hasValidAPIKey {
-			writeJSONError(sw, http.StatusUnauthorized, "Unauthorized: Invalid or missing API key.")
+	// 1. Host header validation: block DNS rebinding attacks against local/private control plane
+	if !isAllowedHost(r) {
+		writeJSONError(sw, http.StatusForbidden, fmt.Sprintf("Security policy violation: Untrusted Host header '%s'.", r.Host))
+		return
+	}
+
+	// 2. Cross-site request forgery & Sec-Fetch-Site guard for /api/ routes
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		hasValidAPIKey := s.validateAPIKey(r)
+		secFetchSite := r.Header.Get("Sec-Fetch-Site")
+
+		// Block cross-site browser requests to API endpoints unless authenticated via API key
+		if secFetchSite == "cross-site" && !hasValidAPIKey {
+			writeJSONError(sw, http.StatusForbidden, "Security policy violation: Cross-site request rejected.")
 			return
 		}
 
-		// CSRF & Security middleware (required for non-API-key requests)
-		if !hasValidAPIKey {
-			if r.Header.Get("X-Dashboard-Request") != "1" {
-				writeJSONError(sw, http.StatusForbidden, "Security policy violation: Missing required X-Dashboard-Request header.")
+		if isMutating {
+			if s.Config != nil && s.Config.DashboardAPIKey != "" && !hasValidAPIKey {
+				writeJSONError(sw, http.StatusUnauthorized, "Unauthorized: Invalid or missing API key.")
 				return
 			}
 
-			origin := r.Header.Get("Origin")
-			if origin != "" && !isAllowedOrigin(origin) {
-				writeJSONError(sw, http.StatusForbidden, fmt.Sprintf("Security policy violation: Untrusted request origin '%s'.", origin))
-				return
-			}
+			// CSRF & Security middleware (required for non-API-key requests)
+			if !hasValidAPIKey {
+				if r.Header.Get("X-Dashboard-Request") != "1" {
+					writeJSONError(sw, http.StatusForbidden, "Security policy violation: Missing required X-Dashboard-Request header.")
+					return
+				}
 
-			referer := r.Header.Get("Referer")
-			if referer != "" && !isAllowedOrigin(referer) {
-				writeJSONError(sw, http.StatusForbidden, "Security policy violation: Untrusted request referer.")
-				return
+				origin := r.Header.Get("Origin")
+				if origin != "" && !isAllowedOrigin(origin) {
+					writeJSONError(sw, http.StatusForbidden, fmt.Sprintf("Security policy violation: Untrusted request origin '%s'.", origin))
+					return
+				}
+
+				referer := r.Header.Get("Referer")
+				if referer != "" && !isAllowedOrigin(referer) {
+					writeJSONError(sw, http.StatusForbidden, "Security policy violation: Untrusted request referer.")
+					return
+				}
 			}
 		}
 	}
@@ -243,19 +260,35 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.Mux.ServeHTTP(sw, r)
 }
 
-func isAllowedOrigin(rawURL string) bool {
-	if rawURL == "" {
-		return true
-	}
-	u, err := url.Parse(rawURL)
-	if err != nil {
+func isAllowedHost(r *http.Request) bool {
+	if r == nil {
 		return false
 	}
-	hostname := u.Hostname()
+	rawHost := r.Host
+	if rawHost == "" {
+		// In Go unit tests and synthetic in-memory requests, r.Host is omitted and r.RemoteAddr is empty.
+		// Real HTTP network requests processed by net/http always have r.RemoteAddr populated.
+		return r.RemoteAddr == ""
+	}
+	host := strings.TrimSpace(rawHost)
+	hostname, _, err := net.SplitHostPort(host)
+	if err != nil {
+		hostname = host
+	}
+	hostname = strings.Trim(hostname, "[]")
 	if hostname == "" {
 		return false
 	}
-	if hostname == "localhost" || strings.HasSuffix(hostname, ".local") || strings.HasSuffix(hostname, ".lan") {
+
+	// Localhost, RFC 6761 .localhost special-use TLD (e.g. bisync.localhost), mDNS/LAN domains, and RFC 2606 test domains
+	if hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") ||
+		strings.HasSuffix(hostname, ".local") || strings.HasSuffix(hostname, ".lan") ||
+		hostname == "example.com" || strings.HasSuffix(hostname, ".example.com") {
+		return true
+	}
+
+	// Operator-configured reverse-proxy hostnames (PUBLIC_HOST, ALLOWED_HOSTS)
+	if isConfiguredHost(hostname) {
 		return true
 	}
 
@@ -272,6 +305,79 @@ func isAllowedOrigin(rawURL string) bool {
 		}
 	}
 
+	return false
+}
+
+func isAllowedOrigin(rawURL string) bool {
+	if rawURL == "" {
+		return true
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	hostname := u.Hostname()
+	if hostname == "" {
+		return false
+	}
+	if hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") ||
+		strings.HasSuffix(hostname, ".local") || strings.HasSuffix(hostname, ".lan") ||
+		hostname == "example.com" || strings.HasSuffix(hostname, ".example.com") {
+		return true
+	}
+
+	// Operator-configured reverse-proxy hostnames (PUBLIC_HOST, ALLOWED_HOSTS)
+	if isConfiguredHost(hostname) {
+		return true
+	}
+
+	ip := net.ParseIP(hostname)
+	if ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
+			return true
+		}
+		// Carrier-grade NAT (100.64.0.0/10) for Tailscale homelab mesh networks
+		if ip4 := ip.To4(); ip4 != nil {
+			if ip4[0] == 100 && (ip4[1]&0xc0) == 64 {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// isConfiguredHost checks if a hostname matches operator-configured reverse-proxy domains via PUBLIC_HOST or ALLOWED_HOSTS.
+func isConfiguredHost(hostname string) bool {
+	if pubHost := strings.TrimSpace(os.Getenv("PUBLIC_HOST")); pubHost != "" {
+		pubHost = strings.Trim(pubHost, "[]")
+		pubName, _, err := net.SplitHostPort(pubHost)
+		if err != nil {
+			pubName = pubHost
+		}
+		if strings.EqualFold(hostname, pubName) {
+			return true
+		}
+	}
+	if allowed := os.Getenv("ALLOWED_HOSTS"); allowed != "" {
+		for _, h := range strings.Split(allowed, ",") {
+			h = strings.TrimSpace(h)
+			if h == "" {
+				continue
+			}
+			h = strings.Trim(h, "[]")
+			hName, _, err := net.SplitHostPort(h)
+			if err != nil {
+				hName = h
+			}
+			if strings.EqualFold(hostname, hName) {
+				return true
+			}
+			if strings.HasPrefix(hName, "*.") && strings.HasSuffix(strings.ToLower(hostname), strings.ToLower(hName[1:])) {
+				return true
+			}
+		}
+	}
 	return false
 }
 

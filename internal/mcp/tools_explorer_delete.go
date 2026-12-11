@@ -40,6 +40,11 @@ func (s *Server) handleDeleteItem(ctx context.Context, req mcp.CallToolRequest) 
 
 	isDir := req.GetBool("is_dir", false)
 	profileID := req.GetString("profile_id", "")
+	effPath, pErr := s.validateRemoteScope(profileID, remote, cleanPath)
+	if pErr != nil {
+		return mcp.NewToolResultError(pErr.Error()), nil
+	}
+	cleanPath = effPath
 	targetKey := fmt.Sprintf("%s:%s", remote, cleanPath)
 	token := req.GetString("confirmation_token", "")
 
@@ -117,6 +122,11 @@ func (s *Server) handlePurgeDir(ctx context.Context, req mcp.CallToolRequest) (*
 	}
 
 	profileID := req.GetString("profile_id", "")
+	effPath, pErr := s.validateRemoteScope(profileID, remote, cleanPath)
+	if pErr != nil {
+		return mcp.NewToolResultError(pErr.Error()), nil
+	}
+	cleanPath = effPath
 	targetKey := fmt.Sprintf("%s:%s", remote, cleanPath)
 	token := req.GetString("confirmation_token", "")
 
