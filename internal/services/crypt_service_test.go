@@ -72,12 +72,12 @@ func TestCryptService_WrapRemoteInCrypt(t *testing.T) {
 		_, err = svc.WrapRemoteInCrypt(context.Background(), models.CryptWrapRequest{Name: "existing_rem", Remote: "drive:", Password: "secret"}, "test")
 		if err == nil {
 			t.Error("expected error for remote collision")
-		_, err = svc.WrapRemoteInCrypt(context.Background(), models.CryptWrapRequest{Name: "valid_crypt", Remote: "nested_crypt:bucket", Password: "secret"}, "test")
-		if err == nil {
-			t.Error("expected error for nesting crypt overlay over existing crypt remote")
-		} else if !strings.Contains(err.Error(), "already encrypted") {
-			t.Errorf("unexpected error message: %v", err)
-		}
+			_, err = svc.WrapRemoteInCrypt(context.Background(), models.CryptWrapRequest{Name: "valid_crypt", Remote: "nested_crypt:bucket", Password: "secret"}, "test")
+			if err == nil {
+				t.Error("expected error for nesting crypt overlay over existing crypt remote")
+			} else if !strings.Contains(err.Error(), "already encrypted") {
+				t.Errorf("unexpected error message: %v", err)
+			}
 
 		}
 	})

@@ -17,11 +17,13 @@ Address resource leaks, actor spoofing across reverse proxies, virtual remote va
   - **Scope**: `internal/profiles/service.go`, `internal/profiles/validation.go`, `internal/services/crypt_service.go`, `internal/profiles/service_test.go`, `internal/services/crypt_service_test.go`
   - **Verification**: `go test -count=1 -race ./internal/profiles/... ./internal/services/... -run "TestProfileService|TestCryptService"`
 
-- [ ] Task 4: Align AST Quality Gates in `cmd/check` & ADR Status (`[M-2]`, ADR-019)
+- [x] Task 4: Align AST Quality Gates in `cmd/check` & ADR Status (`[M-2]`, ADR-019)
   - **Scope**: `cmd/check/checks.go`, `cmd/check/contracts.go`, `docs/architecture/adr/ADR-019-Go-AST-Contract-Generation-And-CI-Quality-Gates.md`, `docs/architecture/code-review.md`
-  - **Verification**: `./scripts/check.sh`
+  - **Verification**: `./scripts/check.sh all`
 
 ## Status Updates
+- 2026-12-11: Completed Task 4. Integrated `checkContracts` into `cmd/check/contracts.go` verifying committed TypeScript models (`dashboard/frontend/src/types/models.gen.ts`) match the Go AST generator output with CRLF normalization. Removed dead legacy `app.js` check from `cmd/check/checks.go`. Synchronized `ADR-019` and `docs/architecture/code-review.md` to reflect 8 quality stages and exact generated paths. All 8 quality stages pass cleanly via `./scripts/check.sh all`.
+
 - 2026-12-11: Completed Task 3. Extracted path resolution and remote validation helpers from `internal/profiles/service.go` into `internal/profiles/validation.go`, enforcing ADR-017 incompatibility guards against `union` and `combine` backend remote types for bisync profiles. Added double-wrapping guard in `internal/services/crypt_service.go` rejecting crypt overlays on base remotes already of type crypt. Reduced `service.go` to 299 LOC (comfortably below 400 LOC ceiling).
 
 

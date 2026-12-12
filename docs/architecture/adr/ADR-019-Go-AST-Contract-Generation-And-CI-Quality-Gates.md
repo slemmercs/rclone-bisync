@@ -28,9 +28,9 @@ Go structs defined in `internal/models/` and `internal/profiles/` serve as the a
 
 Using the Go standard library's `go/parser`, `go/ast`, and `go/token` packages, `cmd/gendocs`:
 - **Parses Exported Go Structs**: Extracts field names, Go types, JSON struct tags, pointer indicators, and docstrings.
-- **Generates TypeScript Contracts (`--ts-out`)**: Emits strongly-typed TypeScript interfaces to `dashboard/frontend/src/types/generated.ts`, mapping Go primitives, maps, slices, and nested structs directly to TypeScript types.
+- **Generates TypeScript Contracts (`--ts-out`)**: Emits strongly-typed TypeScript interfaces to `dashboard/frontend/src/types/models.gen.ts`, mapping Go primitives, maps, slices, and nested structs directly to TypeScript types.
 - **Renders Technical Reference Documentation (`--out`)**: Generates Markdown documentation tables in `site/technical-reference.md` and MCP tool specifications.
-- **Enforces Zero-Drift Invariant**: The generated TypeScript contracts are committed to version control. CI verifies that running `cmd/gendocs` produces zero Git diffs.
+- **Enforces Zero-Drift Invariant**: The generated TypeScript contracts are committed to version control. CI verifies that running `cmd/gendocs` produces zero Git diffs via `cmd/check` (`./scripts/check.sh contracts`).
 
 ### 2. Native Multi-Stage CI Quality Engine (`cmd/check`)
 To avoid dependency bloat and vendor lock-in, Bisync Hub implements a native Go-based quality gate runner (`cmd/check/`) accessible via `./scripts/check.sh`:
@@ -46,17 +46,18 @@ To avoid dependency bloat and vendor lock-in, Bisync Hub implements a native Go-
 [ fmt & scripts ] [ vet & static ] [ licenses & docs ]
   │                │                │
   ▼                ▼                ▼
-[ unit tests ]    [ >80% coverage ] [ backend LOC check ]
+[ contracts ]     [ >80% coverage ] [ backend LOC check ]
 ```
 
 The gate enforces 8 strict quality stages:
 1. **Formatting & Script Syntax (`fmt`)**: Checks all `.go` files with `format.Source` and verifies shell scripts with `bash -n`.
-2. **Static Analysis (`vet`)**: Runs standard `go vet ./...` to prevent unkeyed literals, suspicious printf formats, and shadow variables.
-3. **License & Asset Scanning (`lint`)**: Validates SPDX license headers and scans frontend templates for unescaped bindings.
-4. **Unit Testing (`test`)**: Executes all test suites using `go test -count=1 ./...` with race detection (`-race`).
-5. **Coverage Floor (`coverage`)**: Computes line coverage, failing if total backend test coverage falls below the mandatory 80% threshold.
-6. **Backend File LOC Threshold (`loc`)**: Enforces the 400–500 LOC service ceiling on Go backend services (`internal/`) to prevent God Object anti-patterns.
-7. **Compilation & Embed Invariant (`build`)**: Verifies that the single static binary builds successfully with embedded frontend assets (`dashboard/frontend/dist/`).
+2. **Template Safety (`templates`)**: Scans frontend HTML templates for syntax errors and unsafe bindings.
+3. **Lines of Code Threshold (`loc`)**: Enforces the 400–500 LOC service ceiling on Go backend services (`internal/`) to prevent God Object anti-patterns.
+4. **License & Copyleft Guard (`licenses`)**: Validates third-party licenses and ensures copyleft contamination is prevented.
+5. **Contract Fidelity & Drift Guard (`contracts`)**: Validates in-memory AST generation against committed `dashboard/frontend/src/types/models.gen.ts` with CRLF normalization.
+6. **Static Analysis & Security (`lint`)**: Runs `go vet`, secret scans, and optional security linters.
+7. **Unit Testing & Coverage (`test`)**: Executes test suites using `go test -count=1 ./...` with race detection (`-race`) and coverage floor (>=80%).
+8. **Compilation & Embed Invariant (`build`)**: Verifies that the single static binary builds successfully with embedded frontend assets (`dashboard/frontend/dist/`).
 
 ---
 
@@ -77,7 +78,7 @@ The gate enforces 8 strict quality stages:
 - High engineering standards maintained automatically (>80% test coverage, modular service boundaries under LOC threshold).
 
 ### Negative / Trade-offs
-- Modifying backend structs requires running `go run ./cmd/gendocs --ts-out=dashboard/frontend/src/types/generated.ts` before committing.
+- Modifying backend structs requires running `go run ./cmd/gendocs --ts-out=dashboard/frontend/src/types/models.gen.ts` before committing.
 - Complex Go generic types or unconventional struct tags must be supported by the AST generator logic in `cmd/gendocs/ts_generator.go`.
 
 ---
