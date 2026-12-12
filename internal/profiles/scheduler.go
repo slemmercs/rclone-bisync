@@ -21,10 +21,12 @@ var (
 
 // SyncOptions specifies parameters for a synchronization run.
 type SyncOptions struct {
-	Force  bool   `json:"force"`
-	Resync bool   `json:"resync"`
-	DryRun bool   `json:"dry_run"`
-	Origin string `json:"origin,omitempty"`
+	Force             bool   `json:"force"`
+	Resync            bool   `json:"resync"`
+	DryRun            bool   `json:"dry_run"`
+	Origin            string `json:"origin,omitempty"`
+	ConfirmationToken string `json:"confirmation_token,omitempty"`
+	ConfirmResync     bool   `json:"confirm_resync,omitempty"`
 }
 
 // SyncExecutor executes a single sync run for a profile.
@@ -368,7 +370,6 @@ func (s *Scheduler) executeJob(ctx context.Context, item *QueueItem) error {
 		execErr = s.executor(ctx, prof, item.Opts)
 	}
 	duration := time.Since(startTime).Seconds()
-
 	now := time.Now().UTC()
 	state.LastSync = &now
 	state.LastDurationSec = duration

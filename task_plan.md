@@ -9,7 +9,7 @@ Implement service-layer safety enforcement for `--resync`, automated post-sync d
   - **Scope**: `internal/core/security/ticket.go`, `internal/core/security/ticket_test.go`, `internal/mcp/confirmation.go`, `internal/models/integrity.go`, `internal/models/review.go`, `internal/audit/taxonomy.go`, `internal/profiles/model.go`
   - **Verification**: `go test -v -race ./internal/core/security/... ./internal/mcp/... ./internal/audit/...`
 
-- [ ] Task 2: Service-Layer Pre-Sync `--resync` Baseline Diff Gate & CLI Flag
+- [x] Task 2: Service-Layer Pre-Sync `--resync` Baseline Diff Gate & CLI Flag
   - **Scope**: `internal/profiles/resync_gate.go`, `internal/profiles/resync_gate_test.go`, `internal/profiles/service.go`, `internal/profiles/scheduler.go`, `internal/engine/runner/runner.go`, `internal/engine/runner/runner_handlers.go`, `main.go`
   - **Verification**: `go test -v -race ./internal/profiles/... ./internal/engine/runner/...`
 
@@ -30,6 +30,8 @@ Implement service-layer safety enforcement for `--resync`, automated post-sync d
   - **Verification**: `npm --prefix dashboard/frontend run type-check && npm --prefix dashboard/frontend run build && ./scripts/check.sh all`
 
 ## Status Updates
+
+- 2026-12-12: Completed Task 2. Implemented service-layer resync safety gate (`internal/profiles/resync_gate.go`) with automated dry-run downgrade and token validation, added `--confirm-resync` flag to CLI (`main.go`), wired ticket manager to `ProfileService` and `SyncRunner`, handled zero-delta fast-track and diff candidate extraction in `runner_handlers.go`, and verified all unit tests with race detection.
 
 - 2026-12-12: Completed Task 1. Extracted and promoted shared `TicketManager` to `internal/core/security/ticket.go`, aliased `internal/mcp/confirmation.go` to security primitives, added DTOs in `internal/models/integrity.go`, extended `ReviewSession` and `SafetySettings`, added integrity audit actions, and generated AST TypeScript models without contract drift.
 

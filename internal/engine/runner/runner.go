@@ -15,6 +15,7 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/core/lock"
 	"github.com/slemmercs/rclone-bisync/internal/core/logger"
 	"github.com/slemmercs/rclone-bisync/internal/core/notifier"
+	"github.com/slemmercs/rclone-bisync/internal/core/security"
 	"github.com/slemmercs/rclone-bisync/internal/core/state"
 	"github.com/slemmercs/rclone-bisync/internal/engine"
 	"github.com/slemmercs/rclone-bisync/internal/models"
@@ -35,6 +36,12 @@ type SyncRunner struct {
 	Logger   *logger.Logger
 	Audit    AuditRecorder
 	FSM      *engine.SyncFSM
+	Tickets  *security.TicketManager
+}
+
+// SetTicketManager attaches a shared confirmation ticket manager to the runner.
+func (r *SyncRunner) SetTicketManager(tm *security.TicketManager) {
+	r.Tickets = tm
 }
 
 // NewSyncRunner creates a configured SyncRunner instance using standalone defaults.
