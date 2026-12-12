@@ -195,3 +195,57 @@ func TestPublicLink_Unsupported(t *testing.T) {
 		t.Errorf("expected non-empty error message")
 	}
 }
+
+func TestTriggerCheck_Success(t *testing.T) {
+	// Arrange
+	var receivedPayload map[string]interface{}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/operations/check" {
+			t.Errorf("expected path /operations/check, got %s", r.URL.Path)
+		}
+		if r.URL.Query().Get("_async") != "true" {
+			t.Errorf("expected query _async=true, got %s", r.URL.Query().Get("_async"))
+		}
+		_ = json.NewDecoder(r.Body).Decode(&receivedPayload)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"jobid": 888}`))
+	}))
+	defer ts.Close()
+
+	c := NewRcloneClient(ts.URL, "", "")
+
+	// Act
+	jobID, err := c.TriggerCheck(context.Background(), "/local/path", "remote:path", true, false)
+
+	// Assert
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if jobID != 888 {
+		t.Errorf("expected jobID 888, got %d", jobID)
+	}
+	if receivedPayload["download"] != true {
+		t.Errorf("expected download: true, got %v", receivedPayload["download"])
+	}
+}
+
+func TestTriggerCheck_Error(t *testing.T) {
+	// Arrange
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error": "fatal check error"}`))
+	}))
+	defer ts.Close()
+
+	c := NewRcloneClient(ts.URL, "", "")
+
+	// Act
+	jobID, err := c.TriggerCheck(context.Background(), "/local", "remote:", false, false)
+
+	// Assert
+	if err == nil {
+		t.Fatalf("expected error, got jobID %d", jobID)
+	}
+}
+

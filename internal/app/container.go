@@ -45,6 +45,7 @@ type Container struct {
 	HasherService           *services.HasherService
 	CryptService            *services.CryptService
 	TicketManager           *security.TicketManager
+	IntegrityService        *services.IntegrityService
 	started                 bool
 	stopped                 bool
 }
@@ -93,6 +94,18 @@ func NewProfileExecutor(
 	auditRec runner.AuditRecorder,
 	tm ...*security.TicketManager,
 ) profiles.SyncExecutor {
+	return NewProfileExecutorWithVerifier(cfg, rcClient, runLogger, auditRec, nil, tm...)
+}
+
+// NewProfileExecutorWithVerifier creates a SyncExecutor with optional ticket and parity verifiers.
+func NewProfileExecutorWithVerifier(
+	cfg *config.Config,
+	rcClient *client.RcloneClient,
+	runLogger *logger.Logger,
+	auditRec runner.AuditRecorder,
+	verifier runner.IntegrityVerifier,
+	tm ...*security.TicketManager,
+) profiles.SyncExecutor {
 	var tickets *security.TicketManager
 	if len(tm) > 0 {
 		tickets = tm[0]
@@ -126,6 +139,9 @@ func NewProfileExecutor(
 		syncRunner := runner.NewSyncRunnerWithDeps(&profCfg, rcClient, runLogger, auditRec)
 		if tickets != nil {
 			syncRunner.SetTicketManager(tickets)
+		}
+		if verifier != nil {
+			syncRunner.SetIntegrityVerifier(verifier)
 		}
 		origin := opts.Origin
 		if origin == "" {
@@ -278,7 +294,10 @@ func NewContainer(cfg *config.Config, opts ...Option) (*Container, error) {
 			_, _ = profStore.BootstrapDefault(cfg.LocalPath, cfg.RemotePath)
 			c.ProfileStore = profStore
 			if c.ProfileExecutor == nil {
-				c.ProfileExecutor = NewProfileExecutor(cfg, c.Client, c.Logger, c.AuditService, c.TicketManager)
+				c.ProfileExecutor = func(ctx context.Context, p *profiles.Profile, opts profiles.SyncOptions) error {
+					exec := NewProfileExecutorWithVerifier(cfg, c.Client, c.Logger, c.AuditService, c.IntegrityService, c.TicketManager)
+					return exec(ctx, p, opts)
+				}
 			}
 			var schedOpts []profiles.SchedulerOption
 			if c.Client != nil {
@@ -299,7 +318,6 @@ func NewContainer(cfg *config.Config, opts ...Option) (*Container, error) {
 		if c.UploadDock == nil {
 			c.UploadDock = services.NewUploadDock(c.ProfileService)
 		}
-
 	}
 
 	// 8. Initialize Remote Wizard, Hasher, and Crypt Services
@@ -319,9 +337,12 @@ func NewContainer(cfg *config.Config, opts ...Option) (*Container, error) {
 		c.RemoteWizardService.SetHasherService(c.HasherService)
 	}
 
-	// 9. Initialize Dedupe Service
+	// 9. Initialize Dedupe and Integrity Services
 	if c.DedupeService == nil {
 		c.DedupeService = services.NewDedupeService(cfg, c.ExplorerService, c.AuditService, c.ProfileService)
+	}
+	if c.IntegrityService == nil {
+		c.IntegrityService = services.NewIntegrityService(cfg, c.Client, c.Logger, c.ProfileService, c.AuditService)
 	}
 
 	return c, nil

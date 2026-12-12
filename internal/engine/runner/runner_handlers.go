@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -44,11 +45,7 @@ func (r *SyncRunner) handleSyncSuccess(
 		actor = "USER"
 	}
 
-	// Emit SYNC_EXECUTED only when actual file operations occurred:
-	// FilesSynced > 0 (or successful non-dry-run resync operations that alter trees).
-	// Dry-run executions and 0-transfer runs (regardless of dashboard or cli origin)
-	// do NOT perform file operations on disk and must not pollute the immutable audit ledger.
-	// Routine 0-transfer runs remain purely in bisync.log telemetry.
+	// Emit SYNC_EXECUTED only when actual file operations occurred
 	if !dryRun && (monitorRes.FilesSynced > 0 || resync) {
 		if rec := r.recordAuditExecuted(runID, jobID, origin, duration, monitorRes.FilesSynced, resync, force, dryRun); rec != nil {
 			seqID = rec.SeqID
@@ -172,6 +169,14 @@ func (r *SyncRunner) handleSyncSuccess(
 
 	if r.FSM != nil {
 		_, _ = r.FSM.Transition(engine.StateCompleted, runID, fmt.Sprintf("%s succeeded in %.1fs", action, duration), "")
+	}
+
+	if !dryRun && r.Integrity != nil && profID != "" {
+		go func() {
+			_, _ = r.Integrity.StartIntegrityCheck(context.Background(), models.IntegrityCheckRequest{
+				ProfileID: profID,
+			}, "SYSTEM")
+		}()
 	}
 
 	return true

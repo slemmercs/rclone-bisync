@@ -13,7 +13,7 @@ Implement service-layer safety enforcement for `--resync`, automated post-sync d
   - **Scope**: `internal/profiles/resync_gate.go`, `internal/profiles/resync_gate_test.go`, `internal/profiles/service.go`, `internal/profiles/scheduler.go`, `internal/engine/runner/runner.go`, `internal/engine/runner/runner_handlers.go`, `main.go`
   - **Verification**: `go test -v -race ./internal/profiles/... ./internal/engine/runner/...`
 
-- [ ] Task 3: Post-Sync Deep Integrity Verification Engine (`operations/check`)
+- [x] Task 3: Post-Sync Deep Integrity Verification Engine (`operations/check`)
   - **Scope**: `internal/core/client/operations.go`, `internal/services/integrity_service.go`, `internal/services/integrity_service_test.go`, `internal/engine/runner/runner.go`
   - **Verification**: `go test -v -race ./internal/core/client/... ./internal/services/... -run TestIntegrity`
 
@@ -32,6 +32,8 @@ Implement service-layer safety enforcement for `--resync`, automated post-sync d
 ## Status Updates
 
 - 2026-12-12: Completed Task 2. Implemented service-layer resync safety gate (`internal/profiles/resync_gate.go`) with automated dry-run downgrade and token validation, added `--confirm-resync` flag to CLI (`main.go`), wired ticket manager to `ProfileService` and `SyncRunner`, handled zero-delta fast-track and diff candidate extraction in `runner_handlers.go`, and verified all unit tests with race detection.
+
+- 2026-12-12: Completed Task 3. Added `TriggerCheck` to `internal/core/client/operations.go`, implemented `IntegrityService` in `internal/services/integrity_service.go` supporting `operations/check` with crypt remote detection and audit ledger events (`INTEGRITY_VERIFIED` / `INTEGRITY_DRIFT_DETECTED`), wired `IntegrityVerifier` in `internal/engine/runner/runner.go` and `internal/app/container.go` to support automated post-sync checks when `DeepVerifyAfterSync` is enabled, and added full unit tests with race detection.
 
 - 2026-12-12: Completed Task 1. Extracted and promoted shared `TicketManager` to `internal/core/security/ticket.go`, aliased `internal/mcp/confirmation.go` to security primitives, added DTOs in `internal/models/integrity.go`, extended `ReviewSession` and `SafetySettings`, added integrity audit actions, and generated AST TypeScript models without contract drift.
 
