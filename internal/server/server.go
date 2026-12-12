@@ -44,6 +44,8 @@ type Server struct {
 	DedupeService           *services.DedupeService
 	HasherService           *services.HasherService
 	CryptService            *services.CryptService
+	IntegrityService        *services.IntegrityService
+	FilterSimulatorService  *services.FilterSimulatorService
 	FrontendFS              fs.FS
 	Mux                     *http.ServeMux
 	Version                 string
@@ -91,6 +93,8 @@ func NewServerWithContainer(container *app.Container, frontendFS fs.FS) *Server 
 		DedupeService:           container.DedupeService,
 		HasherService:           container.HasherService,
 		CryptService:            container.CryptService,
+		IntegrityService:        container.IntegrityService,
+		FilterSimulatorService:  container.FilterSimulatorService,
 		FrontendFS:              frontendFS,
 		Mux:                     http.NewServeMux(),
 		StartTime:               time.Now(),

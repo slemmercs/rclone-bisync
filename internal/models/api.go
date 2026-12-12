@@ -1,8 +1,10 @@
 package models
 
 type ActionRequest struct {
-	Action    string `json:"action"`
-	ProfileID string `json:"profile_id,omitempty"`
+	Action            string `json:"action"`
+	ProfileID         string `json:"profile_id,omitempty"`
+	ConfirmationToken string `json:"confirmation_token,omitempty"`
+	ConfirmResync     bool   `json:"confirm_resync,omitempty"`
 }
 
 type ActionResponse struct {

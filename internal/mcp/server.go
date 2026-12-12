@@ -52,11 +52,16 @@ func NewServer(ctr *app.Container, cfg ServerConfig) (*Server, error) {
 		server.WithToolCapabilities(true),
 	)
 
+	tm := NewTicketManager(5 * time.Minute)
+	if ctr != nil && ctr.TicketManager != nil {
+		tm = ctr.TicketManager
+	}
+
 	s := &Server{
 		cfg:       cfg,
 		container: ctr,
 		mcpServer: mcpSrv,
-		tickets:   NewTicketManager(5 * time.Minute),
+		tickets:   tm,
 	}
 
 	s.registerReadTools()
@@ -64,6 +69,7 @@ func NewServer(ctr *app.Container, cfg ServerConfig) (*Server, error) {
 	s.registerRemoteTools()
 	s.registerProfileTools()
 	s.registerExplorerOpsTools()
+	s.registerIntegrityTools()
 	s.registerResources()
 
 	return s, nil

@@ -6,6 +6,8 @@
 export interface ActionRequest {
   action: string
   profile_id?: string
+  confirmation_token?: string
+  confirm_resync?: boolean
 }
 
 export interface ActionResponse {
@@ -770,6 +772,7 @@ export interface FilterSimulationRequest {
   remote_path?: string
   local_path?: string
   sub_path?: string
+  remote_side?: boolean
   exclude_patterns?: string[]
   /** "+ *.jpg", "- *.tmp", etc. */
   filter_rules?: string[]
@@ -889,6 +892,7 @@ export interface IntegrityCheckRequest {
   one_way?: boolean
   /** byte-by-byte verification if true */
   download?: boolean
+  force?: boolean
 }
 
 /**

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -100,13 +101,19 @@ func (s *Server) handleTriggerSync(ctx context.Context, req mcp.CallToolRequest)
 	}
 
 	opts := profiles.SyncOptions{
-		Force:  force,
-		Resync: resync,
-		DryRun: dryRun,
-		Origin: "mcp",
+		Force:             force,
+		Resync:            resync,
+		DryRun:            dryRun,
+		ConfirmationToken: token,
+		ConfirmResync:     resync && token != "",
+		Origin:            "mcp",
 	}
 
 	if err := s.container.ProfileService.TriggerSyncWithOptions(ctx, profileID, opts); err != nil {
+		var gateErr *profiles.ResyncGateError
+		if errors.As(err, &gateErr) {
+			return jsonResult(gateErr.Response)
+		}
 		errMsg := fmt.Sprintf("sync execution failed: %v", err)
 		if s.container.ReviewService != nil {
 			if sess, sessErr := s.container.ReviewService.GetActiveSession(ctx); sessErr == nil && sess != nil {

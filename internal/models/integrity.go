@@ -18,6 +18,7 @@ type IntegrityCheckRequest struct {
 	ProfileID string `json:"profile_id"`
 	OneWay    bool   `json:"one_way,omitempty"`
 	Download  bool   `json:"download,omitempty"` // byte-by-byte verification if true
+	Force     bool   `json:"force,omitempty"`
 }
 
 // IntegrityCheckResult represents the outcome of an operations/check or cryptcheck job.
@@ -56,6 +57,7 @@ type FilterSimulationRequest struct {
 	RemotePath      string   `json:"remote_path,omitempty"`
 	LocalPath       string   `json:"local_path,omitempty"`
 	SubPath         string   `json:"sub_path,omitempty"`
+	RemoteSide      bool     `json:"remote_side,omitempty"`
 	ExcludePatterns []string `json:"exclude_patterns,omitempty"`
 	FilterRules     []string `json:"filter_rules,omitempty"` // "+ *.jpg", "- *.tmp", etc.
 }

@@ -66,6 +66,11 @@ func (s *Server) routes() {
 	s.Mux.HandleFunc("POST /api/profiles/{id}/rollback", s.handleRollbackProfile)
 	s.Mux.HandleFunc("POST /api/profiles/{id}/sync", s.handleProfileSync)
 	s.Mux.HandleFunc("GET /api/profiles/{id}/history", s.handleProfileHistory)
+	s.Mux.HandleFunc("POST /api/profiles/{id}/verify", s.handleProfileVerify)
+	s.Mux.HandleFunc("GET /api/profiles/{id}/verify", s.handleProfileVerifyStatus)
+	s.Mux.HandleFunc("POST /api/profiles/{id}/filters/simulate", s.handleProfileFilterSimulate)
+	s.Mux.HandleFunc("POST /api/filters/simulate", s.handleFilterSimulate)
+	s.Mux.HandleFunc("POST /api/profiles/{id}/resync/preview", s.handleProfileResyncPreview)
 	// Sync Queue Manager Endpoints
 	s.Mux.HandleFunc("GET /api/queue", s.handleGetQueue)
 	s.Mux.HandleFunc("POST /api/queue/pause", s.handlePauseQueue)

@@ -57,11 +57,30 @@ func TestHandler_ProfileSync(t *testing.T) {
 		t.Fatalf("expected REQUIRES_RESYNC log entry in bisync.log, got: %s", string(logData))
 	}
 
-	// 2. Initial sync trigger with resync: true -> should succeed
-	reqBodyResync := map[string]any{
+	// 2. Initial sync trigger with resync: true without confirmation -> downgrades to preview
+	reqBodyUnconfirmed := map[string]any{
 		"force":   false,
 		"resync":  true,
 		"dry_run": false,
+	}
+	w = doJSONReq(s, http.MethodPost, "/api/profiles/prof_sync_test/sync", reqBodyUnconfirmed, true)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK with unconfirmed resync, got %d: %s", w.Code, w.Body.String())
+	}
+	var respUnconfirmed map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &respUnconfirmed); err != nil {
+		t.Fatalf("failed to parse JSON response: %v", err)
+	}
+	if respUnconfirmed["status"] != "resync_preview_required" {
+		t.Fatalf("expected status: resync_preview_required for unconfirmed resync, got %+v", respUnconfirmed)
+	}
+
+	// 3. Initial sync trigger with resync: true and confirm_resync: true -> should succeed
+	reqBodyResync := map[string]any{
+		"force":          false,
+		"resync":         true,
+		"dry_run":        false,
+		"confirm_resync": true,
 	}
 	w = doJSONReq(s, http.MethodPost, "/api/profiles/prof_sync_test/sync", reqBodyResync, true)
 	if w.Code != http.StatusOK {
@@ -150,8 +169,9 @@ func TestHandleAction_RequiresResync(t *testing.T) {
 
 	// 2. Post force_resync via /api/action -> should succeed
 	reqBodyResync := map[string]any{
-		"action":     "force_resync",
-		"profile_id": "prof_action_test",
+		"action":         "force_resync",
+		"profile_id":     "prof_action_test",
+		"confirm_resync": true,
 	}
 	w = doJSONReq(s, http.MethodPost, "/api/action", reqBodyResync, true)
 	if w.Code != http.StatusOK {

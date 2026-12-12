@@ -238,9 +238,11 @@ func (s *Server) handleProfileSync(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	var req struct {
-		Force  bool `json:"force"`
-		Resync bool `json:"resync"`
-		DryRun bool `json:"dry_run"`
+		Force             bool   `json:"force"`
+		Resync            bool   `json:"resync"`
+		DryRun            bool   `json:"dry_run"`
+		ConfirmationToken string `json:"confirmation_token,omitempty"`
+		ConfirmResync     bool   `json:"confirm_resync,omitempty"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
 
@@ -278,13 +280,20 @@ func (s *Server) handleProfileSync(w http.ResponseWriter, r *http.Request) {
 	}
 
 	opts := profiles.SyncOptions{
-		Force:  req.Force,
-		Resync: req.Resync,
-		DryRun: req.DryRun,
-		Origin: "dashboard",
+		Force:             req.Force,
+		Resync:            req.Resync,
+		DryRun:            req.DryRun,
+		ConfirmationToken: req.ConfirmationToken,
+		ConfirmResync:     req.ConfirmResync,
+		Origin:            "dashboard",
 	}
 	err = s.ProfileService.TriggerSyncWithOptions(r.Context(), id, opts)
 	if err != nil {
+		var gateErr *profiles.ResyncGateError
+		if errors.As(err, &gateErr) {
+			writeJSON(w, http.StatusOK, gateErr.Response)
+			return
+		}
 		status := http.StatusInternalServerError
 		if errors.Is(err, profiles.ErrProfileNotActive) || errors.Is(err, profiles.ErrProfileNotFound) {
 			status = http.StatusNotFound
