@@ -102,6 +102,7 @@ func (s *IntegrityService) StartIntegrityCheck(ctx context.Context, req models.I
 		s.Logger.Info(fmt.Sprintf("[%s] Triggered integrity check job #%d (crypt=%t)", p.ID, jobID, isCrypt))
 	}
 
+	// #nosec G118 - detached background polling job independent of request lifecycle
 	go s.pollJob(p.ID, jobID, actor, isCrypt, startTime)
 
 	return result, nil

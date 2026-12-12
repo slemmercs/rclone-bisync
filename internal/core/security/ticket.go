@@ -55,7 +55,6 @@ func (tm *TicketManager) TTL() time.Duration {
 	return tm.ttl
 }
 
-
 // CreateTicket issues a new confirmation ticket for an action and target with default TTL.
 func (tm *TicketManager) CreateTicket(action, target string, params map[string]string) Ticket {
 	return tm.CreateTicketWithTTL(action, target, params, tm.ttl)

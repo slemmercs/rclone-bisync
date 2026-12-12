@@ -368,4 +368,3 @@ func (s *FilterSimulatorService) Simulate(
 
 	return resp, nil
 }
-

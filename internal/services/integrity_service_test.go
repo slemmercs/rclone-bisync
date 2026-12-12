@@ -217,4 +217,3 @@ func TestIntegrityService_SystemTriggerRespectsFlag(t *testing.T) {
 		t.Fatalf("expected nil result when SYSTEM trigger has DeepVerifyAfterSync=false, got %+v", res)
 	}
 }
-

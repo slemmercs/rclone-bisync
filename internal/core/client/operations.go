@@ -136,4 +136,3 @@ func (c *RcloneClient) TriggerCheck(ctx context.Context, srcFs, dstFs string, do
 
 	return res.JobID, nil
 }
-

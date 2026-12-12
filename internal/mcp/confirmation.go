@@ -29,4 +29,3 @@ type TicketManager = security.TicketManager
 func NewTicketManager(ttl time.Duration) *TicketManager {
 	return security.NewTicketManager(ttl)
 }
-

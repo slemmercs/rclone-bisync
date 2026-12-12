@@ -41,7 +41,18 @@ export interface ProfileSafety {
   canary_validation?: boolean
   max_delete_percent?: number
   canary_protection?: boolean
+  deep_verify_after_sync?: boolean
 }
+
+export type {
+  IntegrityCheckRequest,
+  IntegrityCheckResult,
+  FilterRuleEntry,
+  FilterSimulationRequest,
+  SimulatedFileEntry,
+  FilterSimulationResponse,
+  ResyncGateResponse,
+} from './models.gen'
 
 export interface ActionResponse {
   status: string
@@ -340,6 +351,7 @@ export interface ReviewSession {
   message: string
   deletions: DeletionCandidate[]
   conflicts: ConflictCandidate[]
+  resync_confirmation_token?: string
   created_at: string
   updated_at: string
 }

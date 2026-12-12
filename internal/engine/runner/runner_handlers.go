@@ -395,4 +395,3 @@ func (r *SyncRunner) handleResyncPreviewOutcome(runID, profID string, fileOps []
 		})
 	}
 }
-

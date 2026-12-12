@@ -2,7 +2,7 @@ package models
 
 // ResyncGateResponse is returned when a live --resync is intercepted by the service-layer safety gate.
 type ResyncGateResponse struct {
-	Status            string         `json:"status"`                       // "resync_preview_required" | "zero_delta_verified" | "success"
+	Status            string         `json:"status"` // "resync_preview_required" | "zero_delta_verified" | "success"
 	ProfileID         string         `json:"profile_id"`
 	ZeroDelta         bool           `json:"zero_delta"`                   // true when --resync --dry-run detected 0 differences
 	ConfirmationToken string         `json:"confirmation_token,omitempty"` // 15-minute token issued on zero-delta or review approval

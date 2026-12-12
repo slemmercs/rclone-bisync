@@ -1,7 +1,13 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { api } from '../api/client'
-import type { Profile, ProfileVersion } from '../types/models'
+import type {
+  Profile,
+  ProfileVersion,
+  IntegrityCheckResult,
+  FilterSimulationRequest,
+  FilterSimulationResponse,
+} from '../types/models'
 import { useFSMStore } from './fsm'
 import { useReviewStore } from './review'
 
@@ -11,6 +17,8 @@ export const useProfilesStore = defineStore('profiles', () => {
   const selectedProfileId = ref<string | null>(null)
   const loading = ref<boolean>(false)
   const error = ref<string | null>(null)
+  const integrityModalOpen = ref<boolean>(false)
+  const integrityTargetProfileId = ref<string | null>(null)
 
   const activeProfile = computed<Profile | null>(() => {
     if (!selectedProfileId.value && profiles.value.length > 0) {
@@ -71,6 +79,11 @@ export const useProfilesStore = defineStore('profiles', () => {
 
       if (data.status === 'requires_resync') {
         fsmStore.transitionState(profileId, 'ABORTED', data.msg || 'Initial sync requires resync confirmation')
+        return data
+      }
+
+      if (data.status === 'resync_preview_required') {
+        fsmStore.transitionState(profileId, 'IDLE', data.msg || 'Resync preview enqueued')
         return data
       }
 
@@ -157,12 +170,44 @@ export const useProfilesStore = defineStore('profiles', () => {
     }
   }
 
+  function openIntegrityModal(profileId?: string) {
+    integrityTargetProfileId.value = profileId || selectedProfileId.value || profiles.value[0]?.id || null
+    integrityModalOpen.value = true
+  }
+
+  function closeIntegrityModal() {
+    integrityModalOpen.value = false
+    integrityTargetProfileId.value = null
+  }
+
+  async function triggerIntegrityCheck(
+    profileId: string,
+    opts: { download?: boolean; oneWay?: boolean; force?: boolean } = {}
+  ): Promise<IntegrityCheckResult> {
+    return api.post<IntegrityCheckResult>(`/api/profiles/${encodeURIComponent(profileId)}/verify`, {
+      download: opts.download ?? false,
+      one_way: opts.oneWay ?? false,
+      force: opts.force ?? false,
+    })
+  }
+
+  async function fetchIntegrityStatus(profileId: string): Promise<IntegrityCheckResult> {
+    return api.get<IntegrityCheckResult>(`/api/profiles/${encodeURIComponent(profileId)}/verify`)
+  }
+
+  async function simulateFilters(req: FilterSimulationRequest): Promise<FilterSimulationResponse> {
+    const pId = req.profile_id || selectedProfileId.value || 'default'
+    return api.post<FilterSimulationResponse>(`/api/profiles/${encodeURIComponent(pId)}/filters/simulate`, req)
+  }
+
   return {
     profiles,
     history,
     selectedProfileId,
     loading,
     error,
+    integrityModalOpen,
+    integrityTargetProfileId,
     activeProfile,
     enabledProfiles,
     archivedProfiles,
@@ -175,5 +220,10 @@ export const useProfilesStore = defineStore('profiles', () => {
     cloneProfile,
     rollbackProfile,
     fetchProfileHistory,
+    openIntegrityModal,
+    closeIntegrityModal,
+    triggerIntegrityCheck,
+    fetchIntegrityStatus,
+    simulateFilters,
   }
 })

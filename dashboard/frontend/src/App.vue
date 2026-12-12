@@ -18,6 +18,7 @@ import ModalRemoteWizard from './components/ModalRemoteWizard.vue'
 import ModalQueueManager from './components/ModalQueueManager.vue'
 import ModalPendingDeletions from './components/ModalPendingDeletions.vue'
 import ModalKeyboardShortcuts from './components/ModalKeyboardShortcuts.vue'
+import ModalIntegrityVerify from './components/ModalIntegrityVerify.vue'
 import Toast from 'primevue/toast'
 
 
@@ -160,6 +161,7 @@ onUnmounted(() => {
     <ModalQueueManager />
     <ModalPendingDeletions />
     <ModalKeyboardShortcuts />
+    <ModalIntegrityVerify />
     <Toast position="bottom-right" />
 
 

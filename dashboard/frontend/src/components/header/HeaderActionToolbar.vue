@@ -164,6 +164,17 @@ async function handleRunSync() {
       <span>Help</span>
     </button>
 
+    <!-- Parity & Integrity Verification Button -->
+    <button
+      type="button"
+      @click="profilesStore.openIntegrityModal()"
+      class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-carbon-850 hover:bg-carbon-800 border border-carbon-700 text-carbon-300 hover:text-emerald-300 text-xs font-mono transition-colors cursor-pointer"
+      title="Open Deep Parity & Cryptographic Verification"
+    >
+      <i class="pi pi-shield text-xs text-emerald-400"></i>
+      <span>Verify</span>
+    </button>
+
     <!-- Global Fleet Settings Button -->
     <button
       type="button"

@@ -248,4 +248,3 @@ func TestTriggerCheck_Error(t *testing.T) {
 		t.Fatalf("expected error, got jobID %d", jobID)
 	}
 }
-
