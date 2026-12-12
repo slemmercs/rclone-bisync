@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
+	"strings"
 
 	"github.com/slemmercs/rclone-bisync/internal/models"
 	"github.com/slemmercs/rclone-bisync/internal/profiles"
@@ -87,6 +89,24 @@ func (s *Server) handleProfileFilterSimulate(w http.ResponseWriter, r *http.Requ
 		req.ProfileID = id
 	}
 
+	cleanSub, err := sanitizeSubPath(req.SubPath)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
+			Status: "error",
+			Error:  err.Error(),
+		})
+		return
+	}
+	req.SubPath = cleanSub
+
+	if s.ProfileService != nil && req.ProfileID != "" {
+		if p, pErr := s.ProfileService.Get(req.ProfileID); pErr == nil && p != nil {
+			req.LocalPath = p.LocalPath
+			req.Remote = p.Remote
+			req.RemotePath = p.RemotePath
+		}
+	}
+
 	resp, err := s.FilterSimulatorService.Simulate(r.Context(), req)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
@@ -118,6 +138,24 @@ func (s *Server) handleFilterSimulate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cleanSub, err := sanitizeSubPath(req.SubPath)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
+			Status: "error",
+			Error:  err.Error(),
+		})
+		return
+	}
+	req.SubPath = cleanSub
+
+	if s.ProfileService != nil && req.ProfileID != "" {
+		if p, pErr := s.ProfileService.Get(req.ProfileID); pErr == nil && p != nil {
+			req.LocalPath = p.LocalPath
+			req.Remote = p.Remote
+			req.RemotePath = p.RemotePath
+		}
+	}
+
 	resp, err := s.FilterSimulatorService.Simulate(r.Context(), req)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
@@ -128,6 +166,20 @@ func (s *Server) handleFilterSimulate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func sanitizeSubPath(sub string) (string, error) {
+	if strings.Contains(sub, "..") || strings.Contains(sub, "\\") {
+		return "", fmt.Errorf("directory traversal forbidden")
+	}
+	clean := filepath.Clean(strings.Trim(sub, "/\\"))
+	if clean == "." || clean == "/" || clean == "\\" {
+		return "", nil
+	}
+	if strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
+		return "", fmt.Errorf("directory traversal forbidden")
+	}
+	return clean, nil
 }
 
 // handleProfileResyncPreview explicitly enqueues a baseline dry-run preview for an unconfirmed profile.
