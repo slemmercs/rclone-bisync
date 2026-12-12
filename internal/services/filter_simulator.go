@@ -307,40 +307,50 @@ func (s *FilterSimulatorService) Simulate(
 
 	if localPath != "" && !req.RemoteSide {
 		baseAbs, err := filepath.Abs(localPath)
-		if err == nil {
-			baseClean := filepath.Clean(baseAbs)
-			basePrefix := baseClean + string(filepath.Separator)
-			targetAbs, tErr := filepath.Abs(filepath.Join(baseClean, cleanSub))
-			if tErr == nil && (strings.HasPrefix(targetAbs, basePrefix) || targetAbs == baseClean) {
-				if fi, sErr := os.Stat(targetAbs); sErr == nil && fi.IsDir() {
-					_ = filepath.Walk(targetAbs, func(path string, info os.FileInfo, err error) error {
-						if err != nil || count >= maxSimulatedItems {
-							return nil
-						}
-						cleanItem := filepath.Clean(path)
-						if !strings.HasPrefix(cleanItem, basePrefix) && cleanItem != baseClean {
-							return nil
-						}
-						rel, rErr := filepath.Rel(baseClean, cleanItem)
-						if rErr != nil || rel == "." || strings.HasPrefix(rel, "..") {
-							return nil
-						}
-						count++
-						isDir := info.IsDir()
-						status, matched := s.EvaluateItem(rel, isDir, compiled)
-						resp.Items = append(resp.Items, models.SimulatedFileEntry{
-							Path:        rel,
-							Name:        info.Name(),
-							Side:        "local",
-							IsDir:       isDir,
-							Size:        info.Size(),
-							Status:      status,
-							MatchedRule: matched,
-						})
-						return nil
-					})
-				}
+		if err != nil {
+			resp.Status = "error"
+			resp.Error = "invalid local path"
+			return resp, nil
+		}
+		baseClean := filepath.Clean(baseAbs)
+		basePrefix := baseClean + string(filepath.Separator)
+		cleanTarget := baseClean
+		if cleanSub != "" {
+			cleanTarget = filepath.Clean(filepath.Join(baseClean, cleanSub))
+			if !strings.HasPrefix(cleanTarget, basePrefix) {
+				resp.Status = "error"
+				resp.Error = "sub_path escapes local path confinement"
+				return resp, nil
 			}
+		}
+
+		if fi, sErr := os.Stat(cleanTarget); sErr == nil && fi.IsDir() {
+			_ = filepath.Walk(cleanTarget, func(path string, info os.FileInfo, err error) error {
+				if err != nil || count >= maxSimulatedItems {
+					return nil
+				}
+				cleanItem := filepath.Clean(path)
+				if !strings.HasPrefix(cleanItem, basePrefix) && cleanItem != baseClean {
+					return nil
+				}
+				rel, rErr := filepath.Rel(baseClean, cleanItem)
+				if rErr != nil || rel == "." || strings.HasPrefix(rel, "..") {
+					return nil
+				}
+				count++
+				isDir := info.IsDir()
+				status, matched := s.EvaluateItem(rel, isDir, compiled)
+				resp.Items = append(resp.Items, models.SimulatedFileEntry{
+					Path:        rel,
+					Name:        info.Name(),
+					Side:        "local",
+					IsDir:       isDir,
+					Size:        info.Size(),
+					Status:      status,
+					MatchedRule: matched,
+				})
+				return nil
+			})
 		}
 	}
 
