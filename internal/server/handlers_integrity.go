@@ -98,14 +98,28 @@ func (s *Server) handleProfileFilterSimulate(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	req.SubPath = cleanSub
+	req.LocalPath = ""
+	req.Remote = ""
+	req.RemotePath = ""
 
-	if s.ProfileService != nil && req.ProfileID != "" {
-		if p, pErr := s.ProfileService.Get(req.ProfileID); pErr == nil && p != nil {
-			req.LocalPath = p.LocalPath
-			req.Remote = p.Remote
-			req.RemotePath = p.RemotePath
-		}
+	if s.ProfileService == nil || req.ProfileID == "" {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
+			Status: "error",
+			Error:  "Valid profile ID is required",
+		})
+		return
 	}
+	p, pErr := s.ProfileService.Get(req.ProfileID)
+	if pErr != nil || p == nil {
+		writeJSON(w, http.StatusNotFound, models.ErrorResponse{
+			Status: "error",
+			Error:  "Profile not found",
+		})
+		return
+	}
+	req.LocalPath = p.LocalPath
+	req.Remote = p.Remote
+	req.RemotePath = p.RemotePath
 
 	resp, err := s.FilterSimulatorService.Simulate(r.Context(), req)
 	if err != nil {
@@ -147,14 +161,28 @@ func (s *Server) handleFilterSimulate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.SubPath = cleanSub
+	req.LocalPath = ""
+	req.Remote = ""
+	req.RemotePath = ""
 
-	if s.ProfileService != nil && req.ProfileID != "" {
-		if p, pErr := s.ProfileService.Get(req.ProfileID); pErr == nil && p != nil {
-			req.LocalPath = p.LocalPath
-			req.Remote = p.Remote
-			req.RemotePath = p.RemotePath
-		}
+	if s.ProfileService == nil || req.ProfileID == "" {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
+			Status: "error",
+			Error:  "Valid profile ID is required",
+		})
+		return
 	}
+	p, pErr := s.ProfileService.Get(req.ProfileID)
+	if pErr != nil || p == nil {
+		writeJSON(w, http.StatusNotFound, models.ErrorResponse{
+			Status: "error",
+			Error:  "Profile not found",
+		})
+		return
+	}
+	req.LocalPath = p.LocalPath
+	req.Remote = p.Remote
+	req.RemotePath = p.RemotePath
 
 	resp, err := s.FilterSimulatorService.Simulate(r.Context(), req)
 	if err != nil {

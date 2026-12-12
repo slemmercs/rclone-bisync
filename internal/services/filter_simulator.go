@@ -252,20 +252,13 @@ func (s *FilterSimulatorService) Simulate(
 	ctx context.Context,
 	req models.FilterSimulationRequest,
 ) (*models.FilterSimulationResponse, error) {
-	localPath := req.LocalPath
-	remoteTarget := req.Remote
-	if req.RemotePath != "" {
-		remoteTarget = req.RemotePath
-	}
+	var localPath string
+	var remoteTarget string
 
 	if req.ProfileID != "" && s.Profiles != nil {
 		if p, err := s.Profiles.Get(req.ProfileID); err == nil && p != nil {
-			if localPath == "" {
-				localPath = p.LocalPath
-			}
-			if remoteTarget == "" {
-				remoteTarget = p.FullRemoteTarget()
-			}
+			localPath = p.LocalPath
+			remoteTarget = p.FullRemoteTarget()
 			if len(req.FilterRules) == 0 && len(req.ExcludePatterns) == 0 && len(p.ExcludePatterns) > 0 {
 				req.ExcludePatterns = p.ExcludePatterns
 			}
