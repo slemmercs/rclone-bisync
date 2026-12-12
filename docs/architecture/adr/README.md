@@ -4,6 +4,8 @@
 
 Architecture Decision Records (ADRs) document significant technical, architectural, and governance decisions made in Bisync Hub. They capture the context, rationale, trade-offs, and consequences of key choices to maintain architectural consistency over time.
 
+For an overarching visual representation of the current system architecture synthesized from these ADRs, see the **[Architecture Overview & System Design](../ARCHITECTURE_OVERVIEW.md)**.
+
 ---
 
 ## Registry of Decisions

@@ -4,6 +4,9 @@ These principles define the foundational architecture, system invariants, and en
 
 Any significant change to the platform must align with these principles.
 
+> 🗺️ **Looking for the current state architectural diagrams?**  
+> See the **[Architecture Overview & System Design](ARCHITECTURE_OVERVIEW.md)** for comprehensive Mermaid diagrams covering system topology, package hierarchy, execution FSM, sync/review pipeline, defense-in-depth security rings, and the build-time AST pipeline.
+
 ---
 
 ## The Four Architectural Pillars

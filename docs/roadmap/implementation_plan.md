@@ -1,44 +1,28 @@
-# Implementation Plan: Architectural Boundary Hardening & ADR Drift Remediation
+# Implementation Plan: Architecture Overview with Mermaid Diagrams
 
 ## Proposed Changes
 
-Address architectural boundary issues, handle leaks, untrusted header attribution, and ADR drift identified in the architectural audit:
-1. **[H-2] `SyncRunner` Resource Leaks**: Eliminate per-run SQLite and logger handle leakage by providing `NewSyncRunnerWithDeps` and injecting shared `Client`, `Logger`, and `AuditService` from the container into profile sync runs while preserving per-run profile config isolation.
-2. **[H-1] Proxy Trust Boundaries (`ADR-020`)**: Prevent identity spoofing in `resolveActor` by verifying client IP addresses against configured CIDR ranges (`TRUSTED_PROXIES` / `TRUSTED_PROXY_SUBNETS`) using `net.SplitHostPort` and `netip.ParseAddr().Unmap()`. Extract to `internal/server/proxy_trust.go` to maintain `< 400` LOC in `server.go`.
-3. **[M-1] Remote Incompatibility Guards (`ADR-017`)**: Extract path and remote validation helpers from `internal/profiles/service.go` into `internal/profiles/validation.go` (dropping `service.go` from 395 LOC to ~310 LOC). Prevent configuring `union` or `combine` remotes in bisync profiles and prevent double-`crypt` wrapping in `CryptService`.
-4. **[M-2] CI Quality Gate Alignment (`ADR-019`)**: Remove dead `app.js` check in `cmd/check/checks.go` while keeping `html_scanner.go` and `licenses.go` intact. Add contract drift validation in `cmd/check/contracts.go` comparing AST-generated TypeScript contracts against `dashboard/frontend/src/types/models.gen.ts` with CRLF normalization. Update `ADR-019` to reference `models.gen.ts`.
+Create a comprehensive architectural document `docs/architecture/ARCHITECTURE_OVERVIEW.md` documenting the current state of Bisync Hub using Mermaid diagrams across system topology, package architecture, profile lifecycle FSM, sync/review execution flow, defense-in-depth safety layers, and the AST contract generation pipeline. Cross-link this document from `docs/architecture/ARCHITECTURE_PRINCIPLES.md` and `docs/architecture/adr/README.md`.
 
 ### Affected Components & Packages
 
-- `internal/engine/runner/runner.go`: Introduce `NewSyncRunnerWithDeps`.
-- `internal/app/container.go`: Inject dependencies into profile sync runner executions while preserving per-run `Config`.
-- `internal/config/config.go`: Parse `TRUSTED_PROXIES` / `TRUSTED_PROXY_SUBNETS` into `Config.TrustedProxies`.
-- `internal/server/proxy_trust.go`: Implement peer IP extraction, CIDR matching, and actor resolution gating.
-- `internal/server/server.go`: Delegate `resolveActor` to `proxy_trust.go`.
-- `internal/profiles/service.go`: Delegate validation routines to `validation.go` to maintain LOC `< 400`.
-- `internal/profiles/validation.go`: Incompatibility guards (`union`, `combine`) and local path validation.
-- `internal/services/crypt_service.go`: Reject double-`crypt` wrapping.
-- `cmd/check/checks.go` & `cmd/check/contracts.go`: Remove obsolete `app.js` check and add in-memory contract drift check.
-- `docs/architecture/adr/ADR-019-Go-AST-Contract-Generation-And-CI-Quality-Gates.md`: Update contract file paths and gate documentation.
+- `docs/architecture/ARCHITECTURE_OVERVIEW.md`: Comprehensive new architecture document with 6 Mermaid diagrams.
+- `docs/architecture/ARCHITECTURE_PRINCIPLES.md`: Add navigation link to `ARCHITECTURE_OVERVIEW.md`.
+- `docs/architecture/adr/README.md`: Add reference link to the new architecture overview.
 
 ### Technical Strategy & Data Flow
 
-- Profile runs instantiated via `NewSyncRunnerWithDeps` reuse the single SQLite connection (`SetMaxOpenConns(1)`) and file logger from `Container`, preventing descriptor exhaustions and parallel `SQLITE_BUSY` contention.
-- Web requests validate `r.RemoteAddr` against `netip.Prefix` CIDRs. If matching, headers like `X-Forwarded-User` or `Remote-User` are accepted; otherwise, requests safely fall back to `"USER"`.
+- System Topology: Mermaid flowchart showing single binary, embedded Vue 3 SPA, MCP server, proxy trust boundary, supervised `rclone rcd`, local filesystem jails, and cloud storage providers.
+- Dependency Graph: Package hierarchy and dependency injection from `internal/app.Container` through presentation, services, engine, core primitives, and audit ledger.
+- Finite State Machine: Mermaid state diagram of profile execution lifecycles and conflict review states.
+- Sync & Review Flow: Mermaid sequence diagram illustrating pre-flight canary checks, execution, conflict trapping, heuristic evaluation, resolution, and audit ledger persistence.
+- Safety Layers: Multi-layer defense-in-depth diagram.
+- Contract Pipeline: AST code generation and verification gate diagram.
 
-### Safety & Error Handling
+### Verification Plan
 
-- Safe fallbacks for `r.RemoteAddr` without ports.
-- In-memory contract drift comparison normalizes line endings (`\r\n` -> `\n`) to avoid Windows/Linux test drift.
-- LOC guidelines strictly enforced across all touched files.
+- Run `./scripts/check.sh all` to ensure documentation additions meet markdown, template, and quality gate requirements.
 
-## Verification Plan
-
-- `go test -count=1 -race ./internal/engine/runner/... ./internal/app/...`
-- `go test -count=1 -race ./internal/server/...`
-- `go test -count=1 -race ./internal/profiles/... ./internal/services/...`
-- `go test -count=1 -race ./cmd/check/...`
-- Full `./scripts/check.sh`
 
 
 
