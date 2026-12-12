@@ -42,7 +42,7 @@ However, recent feature releases exposed **testing blind spots** where high stat
 | | External libraries unproxied | ✅ Pass | Chart.js instances stored outside Alpine reactive proxy to avoid recursive update storms. |
 | **Test & Verification** | AAA pattern adhered to in unit tests | ✅ Pass | Clean Arrange-Act-Assert structure across all 50+ test files. |
 | | Test coverage >80% | ✅ Pass | **85.5% average statement coverage** across all packages. |
-| | Pre-flight quality gate clean | ✅ Pass | `./scripts/check.sh all` passes all 7 checks in ~16s. |
+| | Pre-flight quality gate clean | ✅ Pass | `./scripts/check.sh all` passes all 8 quality check stages in ~16s. |
 
 
 ---

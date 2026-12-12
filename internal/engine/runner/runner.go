@@ -37,18 +37,31 @@ type SyncRunner struct {
 	FSM      *engine.SyncFSM
 }
 
-// NewSyncRunner creates a configured SyncRunner instance.
+// NewSyncRunner creates a configured SyncRunner instance using standalone defaults.
 func NewSyncRunner(cfg *config.Config) *SyncRunner {
+	return NewSyncRunnerWithDeps(cfg, nil, nil, nil)
+}
+
+// NewSyncRunnerWithDeps creates a configured SyncRunner instance, accepting pre-existing
+// dependencies (client, logger, auditor) to prevent descriptor and connection leaks.
+func NewSyncRunnerWithDeps(
+	cfg *config.Config,
+	rcClient *client.RcloneClient,
+	runLogger *logger.Logger,
+	auditRec AuditRecorder,
+) *SyncRunner {
 	if cfg == nil {
 		cfg = &config.Config{}
 	}
-	user := ""
-	pass := ""
-	if cfg.RCAuthEnabled {
-		user = cfg.RCUser
-		pass = cfg.RCPass
+	if rcClient == nil {
+		user := ""
+		pass := ""
+		if cfg.RCAuthEnabled {
+			user = cfg.RCUser
+			pass = cfg.RCPass
+		}
+		rcClient = client.NewRcloneClient(cfg.RCAPIURL, user, pass)
 	}
-	rcClient := client.NewRcloneClient(cfg.RCAPIURL, user, pass)
 	lockMgr := lock.NewLockManager(cfg.LockFile, cfg.LockStaleTimeoutSeconds, cfg.CheckStaleLocks)
 	dispatcher := notifier.NewDispatcher(
 		cfg.NotificationAppName,
@@ -58,13 +71,14 @@ func NewSyncRunner(cfg *config.Config) *SyncRunner {
 		cfg.ErrorNotificationRepeatHours,
 		"",
 	)
-	runLogger, _ := logger.New(cfg.LogFile, true)
-	if runLogger != nil && cfg.DebugMode {
-		runLogger.SetDebug(true)
+	if runLogger == nil {
+		runLogger, _ = logger.New(cfg.LogFile, true)
+		if runLogger != nil && cfg.DebugMode {
+			runLogger.SetDebug(true)
+		}
 	}
 
-	var auditRec AuditRecorder
-	if cfg.AuditDBPath != "" {
+	if auditRec == nil && cfg.AuditDBPath != "" {
 		if db, err := audit.OpenDB(cfg.AuditDBPath); err == nil && db != nil {
 			auditRec = services.NewAuditService(db, runLogger)
 		}

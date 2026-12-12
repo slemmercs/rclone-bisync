@@ -73,6 +73,14 @@ func (s *CryptService) WrapRemoteInCrypt(ctx context.Context, req models.CryptWr
 		}
 	}
 
+	// Guard against double-wrapping an existing crypt remote (ADR-017)
+	baseClean := strings.TrimRight(strings.Split(baseRemote, ":")[0], ":")
+	if baseCfg := s.Client.GetRemoteConfig(ctx, baseClean); baseCfg != nil {
+		if rtype, ok := baseCfg["type"].(string); ok && strings.ToLower(strings.TrimSpace(rtype)) == "crypt" {
+			return nil, fmt.Errorf("remote %q is already encrypted (type crypt); nesting crypt overlays is not supported", baseClean)
+		}
+	}
+
 	// Obscure password
 	obsPassword, err := s.Client.Obscure(ctx, rawPassword)
 	if err != nil {

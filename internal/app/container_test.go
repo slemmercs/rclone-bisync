@@ -199,6 +199,12 @@ func TestDefaultProfileExecutor(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected executor to reject profile with prohibited flags")
 	}
+	// Test NewProfileExecutor with injected mock dependencies
+	mockExec := NewProfileExecutor(cfg, nil, nil, nil)
+	if mockExec == nil {
+		t.Fatal("expected non-nil executor from NewProfileExecutor")
+	}
+
 }
 func TestNewContainer_WithLoggerAndDebugMode(t *testing.T) {
 	tmpDir := t.TempDir()

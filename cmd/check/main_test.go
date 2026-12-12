@@ -327,4 +327,23 @@ func TestParseConfigWithEnv(t *testing.T) {
 			t.Errorf("expected env overrides to take effect, got %+v", cfg)
 		}
 	})
+	t.Run("stage contracts flag and positional", func(t *testing.T) {
+		cfg, isHelp, err := parseConfigWithEnv([]string{"contracts"}, noEnv)
+		if err != nil || isHelp {
+			t.Fatalf("unexpected err: %v or isHelp: %v", err, isHelp)
+		}
+		if cfg.Stage != "contracts" {
+			t.Errorf("expected Stage=contracts, got %s", cfg.Stage)
+		}
+	})
+	t.Run("stage contracts in available stages help", func(t *testing.T) {
+		repoRoot, err := findRepoRoot()
+		if err != nil {
+			t.Fatalf("failed to find repo root: %v", err)
+		}
+		if err := checkContracts(repoRoot, false); err != nil {
+			t.Fatalf("expected checkContracts to pass on repo contracts, got: %v", err)
+		}
+	})
+
 }

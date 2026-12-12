@@ -118,3 +118,13 @@ func splitArgs(raw string) []string {
 	}
 	return args
 }
+
+func parseCommaList(raw string) []string {
+	var list []string
+	for _, item := range strings.Split(raw, ",") {
+		if tr := strings.TrimSpace(item); tr != "" {
+			list = append(list, tr)
+		}
+	}
+	return list
+}

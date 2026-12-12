@@ -745,6 +745,7 @@ export interface FilePreviewResponse {
   error?: string
   is_duplicate_collision?: boolean
   collision_count?: number
+  advisory?: string
 }
 
 /**
@@ -1231,6 +1232,16 @@ export interface RemoteAuthInfo {
   token_expiry?: string
   is_active_target: boolean
   last_checked: string
+}
+
+/**
+ * RemoteDirEntry represents an entry in a remote storage directory listing.
+ */
+export interface RemoteDirEntry {
+  name: string
+  path: string
+  is_dir: boolean
+  mod_time: string
 }
 
 export interface RemotesResponse {

@@ -88,6 +88,8 @@ type Config struct {
 	GlobalDefaults GlobalDefaults
 
 	Features map[string]bool
+
+	TrustedProxies []string
 }
 
 // LoadConfig discovers configuration files and loads runtime settings.
@@ -272,6 +274,8 @@ func LoadConfig(searchDirs ...string) (*Config, error) {
 		},
 
 		Features: features,
+
+		TrustedProxies: parseCommaList(getEnv("TRUSTED_PROXIES", os.Getenv("TRUSTED_PROXY_SUBNETS"))),
 	}
 
 	return cfg, nil

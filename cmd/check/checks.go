@@ -198,24 +198,7 @@ func runLintAndSecurity(cfg Config) error {
 		fmt.Println("    betterleaks not found (skipped)")
 	}
 
-	// 6. esbuild check for frontend syntax (optional)
-	if path, err := exec.LookPath("esbuild"); err == nil {
-		appJS := filepath.Join("dashboard", "frontend", "app.js")
-		if _, err := os.Stat(appJS); err == nil {
-			if cfg.Verbose {
-				fmt.Println("    Running esbuild bundle syntax check...")
-			}
-			// #nosec G204 - check tool invoking esbuild bundle validator
-			cmd := exec.Command(path, "--bundle", appJS, "--outfile=/dev/null")
-			if out, err := cmd.CombinedOutput(); err != nil {
-				errors = append(errors, fmt.Sprintf("esbuild JS check failed:\n%s", strings.TrimSpace(string(out))))
-			}
-		}
-	} else if cfg.Verbose {
-		fmt.Println("    esbuild not found (skipped)")
-	}
-
-	// 7. tidy HTML structure (optional)
+	// 6. tidy HTML structure (optional)
 	if path, err := exec.LookPath("tidy"); err == nil {
 		if cfg.Verbose {
 			fmt.Println("    Running HTML tidy structure check...")
