@@ -15,6 +15,7 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/core/lock"
 	"github.com/slemmercs/rclone-bisync/internal/core/logger"
 	"github.com/slemmercs/rclone-bisync/internal/core/notifier"
+	"github.com/slemmercs/rclone-bisync/internal/core/security"
 	"github.com/slemmercs/rclone-bisync/internal/core/state"
 	"github.com/slemmercs/rclone-bisync/internal/engine"
 	"github.com/slemmercs/rclone-bisync/internal/models"
@@ -26,15 +27,32 @@ type AuditRecorder interface {
 	RecordEvent(profileID string, action audit.Action, actor string, details map[string]any) (*audit.AuditRecord, error)
 }
 
+// IntegrityVerifier abstracts deep parity verification for post-sync runs.
+type IntegrityVerifier interface {
+	StartIntegrityCheck(ctx context.Context, req models.IntegrityCheckRequest, actor string) (*models.IntegrityCheckResult, error)
+}
+
 // SyncRunner coordinates bidirectional synchronization runs.
 type SyncRunner struct {
-	Config   *config.Config
-	LockMgr  *lock.LockManager
-	Client   *client.RcloneClient
-	Notifier *notifier.Dispatcher
-	Logger   *logger.Logger
-	Audit    AuditRecorder
-	FSM      *engine.SyncFSM
+	Config    *config.Config
+	LockMgr   *lock.LockManager
+	Client    *client.RcloneClient
+	Notifier  *notifier.Dispatcher
+	Logger    *logger.Logger
+	Audit     AuditRecorder
+	FSM       *engine.SyncFSM
+	Tickets   *security.TicketManager
+	Integrity IntegrityVerifier
+}
+
+// SetTicketManager attaches a shared confirmation ticket manager to the runner.
+func (r *SyncRunner) SetTicketManager(tm *security.TicketManager) {
+	r.Tickets = tm
+}
+
+// SetIntegrityVerifier attaches a deep parity verifier to the runner.
+func (r *SyncRunner) SetIntegrityVerifier(iv IntegrityVerifier) {
+	r.Integrity = iv
 }
 
 // NewSyncRunner creates a configured SyncRunner instance using standalone defaults.
@@ -54,11 +72,9 @@ func NewSyncRunnerWithDeps(
 		cfg = &config.Config{}
 	}
 	if rcClient == nil {
-		user := ""
-		pass := ""
+		user, pass := "", ""
 		if cfg.RCAuthEnabled {
-			user = cfg.RCUser
-			pass = cfg.RCPass
+			user, pass = cfg.RCUser, cfg.RCPass
 		}
 		rcClient = client.NewRcloneClient(cfg.RCAPIURL, user, pass)
 	}

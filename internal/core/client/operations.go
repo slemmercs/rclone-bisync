@@ -102,3 +102,37 @@ func (c *RcloneClient) PublicLink(ctx context.Context, fs, remote string, unlink
 		Supported: true,
 	}, nil
 }
+
+// TriggerCheck calls operations/check?_async=true and returns the job ID integer.
+func (c *RcloneClient) TriggerCheck(ctx context.Context, srcFs, dstFs string, download, oneWay bool) (int, error) {
+	payload := map[string]interface{}{
+		"srcFs": NormalizeFs(srcFs),
+		"dstFs": NormalizeFs(dstFs),
+	}
+	if download {
+		payload["download"] = true
+	}
+	if oneWay {
+		payload["oneway"] = true
+	}
+
+	resp, body, err := c.post(ctx, "operations/check?_async=true", payload, 30*time.Second)
+	if err != nil {
+		return 0, fmt.Errorf("trigger check failed: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("trigger check failed (HTTP %d): %s", resp.StatusCode, string(body))
+	}
+
+	var res struct {
+		JobID int `json:"jobid"`
+	}
+	if err := json.Unmarshal(body, &res); err != nil {
+		return 0, fmt.Errorf("failed to parse check jobid: %w", err)
+	}
+	if res.JobID == 0 {
+		return 0, fmt.Errorf("rclone RC returned 0 or missing jobid for operations/check: %s", string(body))
+	}
+
+	return res.JobID, nil
+}

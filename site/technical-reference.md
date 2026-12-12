@@ -148,6 +148,7 @@ Profile models govern path mappings, schedules, flag overrides, and failure thre
 | `delete_threshold_pct` | `float64` | e.g. 10.0 for 10% |
 | `failure_threshold` | `int` | e.g. 3 consecutive failures |
 | `canary_validation` | `bool` | - |
+| `deep_verify_after_sync` | `bool` | - |
 
 ---
 
@@ -250,9 +251,11 @@ Bisync Hub exposes native operational tools for AI agents (Claude, Cursor, Cline
 | `bisync_purge_dir` | **SHA-256 Ticket** | Recursively delete a directory and all contents with high blast-radius safeguards |
 | `bisync_resolve_review` | **SHA-256 Ticket** | Stage or apply conflict resolution decisions on a review session |
 | `bisync_rollback_profile` | **SHA-256 Ticket** | Roll back a sync profile to a previous version snapshot from configuration history |
+| `bisync_simulate_filters` | Read-Only | Simulate Rclone filter and exclude rules against local directory or remote tree to preview matched items |
 | `bisync_trigger_sync` | **SHA-256 Ticket** | Trigger synchronization on a profile with blast-radius protection and dry-run safety |
 | `bisync_update_profile` | Read-Only | Update configuration settings on an existing sync profile |
 | `bisync_validate_flags` | Read-Only | Validate CLI flags and preview compiled Rclone bisync parameters and engine config |
+| `bisync_verify_integrity` | Read-Only | Initiate or inspect deep parity and cryptcheck verification between local and remote storage for a profile |
 
 ### Tool Parameter Specifications
 
@@ -466,6 +469,14 @@ Bisync Hub exposes native operational tools for AI agents (Claude, Cursor, Cline
 | `version` | `number` | **Yes** | Target historical version number to restore |
 | `confirmation_token` | `string` | No | Confirmation token required for profile rollback |
 
+#### `bisync_simulate_filters`
+
+| Parameter | Type | Required | Description |
+| :--- | :--- | :---: | :--- |
+| `profile_id` | `string` | **Yes** | Target profile ID to test filters against |
+| `subpath` | `string` | No | Optional subpath relative to profile root to limit scope |
+| `remote_side` | `boolean` | No | Simulate against remote directory listing instead of local storage |
+
 #### `bisync_trigger_sync`
 
 | Parameter | Type | Required | Description |
@@ -498,4 +509,14 @@ Bisync Hub exposes native operational tools for AI agents (Claude, Cursor, Cline
 | :--- | :--- | :---: | :--- |
 | `flags` | `string` | No | CLI flags to compile and validate (space-separated string or array) |
 | `profile_id` | `string` | No | Optional profile ID to compile and validate its effective configured flags |
+
+#### `bisync_verify_integrity`
+
+| Parameter | Type | Required | Description |
+| :--- | :--- | :---: | :--- |
+| `profile_id` | `string` | **Yes** | Target profile ID |
+| `action` | `string` | No | Verification action: 'start' to launch check or 'status' to retrieve latest results |
+| `download` | `boolean` | No | Download file data for hash calculation when remote lacks native hash support |
+| `one_way` | `boolean` | No | Check only local-to-remote direction |
+| `force` | `boolean` | No | Force verification even if safety checks or frequency thresholds apply |
 

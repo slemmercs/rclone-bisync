@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import FSMStateBadge from '../FSMStateBadge.vue'
 import { formatDate } from '../../composables/useFormatters'
+import { useProfilesStore } from '../../stores/profiles'
 import type { Profile } from '../../types/models'
 import type { SyncFSMState } from '../../types/fsm'
 import type { FleetProfileSyncEvent } from '../../types/fleet'
@@ -18,6 +19,8 @@ defineEmits<{
   openTelemetry: [profile: Profile]
   review: []
 }>()
+
+const profilesStore = useProfilesStore()
 </script>
 
 <template>
@@ -52,6 +55,14 @@ defineEmits<{
             title="Jump to Engine Telemetry for this profile"
           >
             <i class="pi pi-chart-line text-xs"></i>
+          </button>
+          <button
+            type="button"
+            @click.stop="profilesStore.openIntegrityModal(profile.id)"
+            class="p-1 rounded text-carbon-400 hover:text-emerald-300 hover:bg-carbon-800 transition-colors cursor-pointer border border-carbon-800"
+            title="Verify deep parity and cryptographic integrity"
+          >
+            <i class="pi pi-shield text-xs"></i>
           </button>
           <FSMStateBadge
             :state="state"

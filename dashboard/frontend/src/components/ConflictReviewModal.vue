@@ -123,6 +123,24 @@ function getRiskTierClass(risk?: string) {
     class="bg-carbon-900 border border-carbon-700 text-carbon-50 shadow-2xl"
   >
     <div class="space-y-4 text-xs font-sans">
+      <!-- Resync Baseline Banner -->
+      <div v-if="session?.condition === 'RESYNC_BASELINE'" class="bg-cyan-950/70 p-3 rounded-lg border border-cyan-700/60 flex items-center justify-between gap-3 text-cyan-200">
+        <div class="flex items-center gap-2">
+          <i class="pi pi-shield text-cyan-400 text-sm"></i>
+          <div>
+            <span class="font-bold uppercase tracking-wide text-xs">Resync Baseline Review Barrier Active</span>
+            <p class="text-[11px] text-cyan-300/80 mt-0.5">
+              Live resync requires confirmation of candidate modifications before initializing bisync state.
+            </p>
+          </div>
+        </div>
+        <div v-if="session.resync_confirmation_token" class="text-right">
+          <span class="px-2 py-0.5 rounded bg-cyan-900 border border-cyan-600 font-mono text-[10px] text-cyan-300">
+            Token Ready
+          </span>
+        </div>
+      </div>
+
       <!-- Session Subheader -->
       <div class="bg-carbon-950 p-3 rounded-lg border border-carbon-800 flex flex-wrap items-center justify-between gap-3">
         <div>

@@ -227,9 +227,10 @@ func TestProfiles_CloneRollbackSyncEndpoints(t *testing.T) {
 	}
 
 	// 8. Test /api/action profile routing
-	actionBody := map[string]string{
-		"action":     "force_resync",
-		"profile_id": "orig-1",
+	actionBody := map[string]any{
+		"action":         "force_resync",
+		"profile_id":     "orig-1",
+		"confirm_resync": true,
 	}
 	w = doJSONReq(s, http.MethodPost, "/api/action", actionBody, true)
 	if w.Code != http.StatusOK {

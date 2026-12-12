@@ -2,8 +2,11 @@ package profiles
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/slemmercs/rclone-bisync/internal/core/security"
 )
 
 // RemoteChecker abstracts remote validation against Rclone RC.
@@ -16,6 +19,7 @@ type Service struct {
 	store     *Store
 	remotes   RemoteChecker
 	scheduler *Scheduler
+	tickets   *security.TicketManager
 }
 
 // NewService creates a profile management service.
@@ -25,6 +29,11 @@ func NewService(store *Store, remotes RemoteChecker, scheduler *Scheduler) *Serv
 		remotes:   remotes,
 		scheduler: scheduler,
 	}
+}
+
+// SetTicketManager attaches a shared confirmation ticket manager to the profile service.
+func (s *Service) SetTicketManager(tm *security.TicketManager) {
+	s.tickets = tm
 }
 
 // List returns all managed profiles.
@@ -221,6 +230,19 @@ func (s *Service) TriggerSyncWithOptions(ctx context.Context, id string, opts Sy
 	if s.scheduler == nil {
 		return fmt.Errorf("scheduler is not active")
 	}
+
+	if opts.Resync && !opts.DryRun {
+		_, gateErr := s.CheckResyncGate(ctx, id, &opts)
+		if gateErr != nil {
+			if errors.Is(gateErr, ErrInvalidConfirmationToken) {
+				return gateErr
+			}
+			// Enqueue the downgraded preview dry-run
+			_ = s.scheduler.TriggerSyncWithOptions(ctx, id, opts)
+			return gateErr
+		}
+	}
+
 	return s.scheduler.TriggerSyncWithOptions(ctx, id, opts)
 }
 

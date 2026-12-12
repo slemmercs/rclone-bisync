@@ -17,6 +17,10 @@ const (
 	ActionDedupeExecuted      Action = "DEDUPE_EXECUTED"
 	ActionDedupeBatchExecuted Action = "DEDUPE_BATCH_EXECUTED"
 
+	// Deep Integrity Verification
+	ActionIntegrityVerified      Action = "INTEGRITY_VERIFIED"
+	ActionIntegrityDriftDetected Action = "INTEGRITY_DRIFT_DETECTED"
+
 	// Configuration & Remote Auth Lifecycle
 	ActionConfigUpdated     Action = "CONFIG_UPDATED"
 	ActionOAuthReconnected  Action = "OAUTH_RECONNECTED"

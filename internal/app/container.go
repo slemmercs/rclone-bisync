@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
 	"github.com/slemmercs/rclone-bisync/internal/core/logger"
+	"github.com/slemmercs/rclone-bisync/internal/core/security"
 	"github.com/slemmercs/rclone-bisync/internal/engine/runner"
 	"github.com/slemmercs/rclone-bisync/internal/profiles"
 	"github.com/slemmercs/rclone-bisync/internal/remoteauth"
@@ -42,6 +44,9 @@ type Container struct {
 	DedupeService           *services.DedupeService
 	HasherService           *services.HasherService
 	CryptService            *services.CryptService
+	TicketManager           *security.TicketManager
+	IntegrityService        *services.IntegrityService
+	FilterSimulatorService  *services.FilterSimulatorService
 	started                 bool
 	stopped                 bool
 }
@@ -88,7 +93,24 @@ func NewProfileExecutor(
 	rcClient *client.RcloneClient,
 	runLogger *logger.Logger,
 	auditRec runner.AuditRecorder,
+	tm ...*security.TicketManager,
 ) profiles.SyncExecutor {
+	return NewProfileExecutorWithVerifier(cfg, rcClient, runLogger, auditRec, nil, tm...)
+}
+
+// NewProfileExecutorWithVerifier creates a SyncExecutor with optional ticket and parity verifiers.
+func NewProfileExecutorWithVerifier(
+	cfg *config.Config,
+	rcClient *client.RcloneClient,
+	runLogger *logger.Logger,
+	auditRec runner.AuditRecorder,
+	verifier runner.IntegrityVerifier,
+	tm ...*security.TicketManager,
+) profiles.SyncExecutor {
+	var tickets *security.TicketManager
+	if len(tm) > 0 {
+		tickets = tm[0]
+	}
 	return func(ctx context.Context, p *profiles.Profile, opts profiles.SyncOptions) error {
 		// #nosec G301 - local profile directory creation
 		if err := os.MkdirAll(p.LocalPath, 0750); err != nil {
@@ -116,6 +138,12 @@ func NewProfileExecutor(
 		profCfg.RcloneCommonArgs = commonArgs
 
 		syncRunner := runner.NewSyncRunnerWithDeps(&profCfg, rcClient, runLogger, auditRec)
+		if tickets != nil {
+			syncRunner.SetTicketManager(tickets)
+		}
+		if verifier != nil {
+			syncRunner.SetIntegrityVerifier(verifier)
+		}
 		origin := opts.Origin
 		if origin == "" {
 			if opts.Force || opts.Resync || opts.DryRun {
@@ -191,12 +219,13 @@ func NewContainer(cfg *config.Config, opts ...Option) (*Container, error) {
 	}
 
 	// 2. Initialize Rclone RC client if needed
+	if c.TicketManager == nil {
+		c.TicketManager = security.NewTicketManager(15 * time.Minute)
+	}
 	if c.Client == nil && cfg.RCAPIURL != "" {
-		user := ""
-		pass := ""
+		user, pass := "", ""
 		if cfg.RCAuthEnabled {
-			user = cfg.RCUser
-			pass = cfg.RCPass
+			user, pass = cfg.RCUser, cfg.RCPass
 		}
 		c.Client = client.NewRcloneClient(cfg.RCAPIURL, user, pass)
 	}
@@ -264,7 +293,10 @@ func NewContainer(cfg *config.Config, opts ...Option) (*Container, error) {
 			_, _ = profStore.BootstrapDefault(cfg.LocalPath, cfg.RemotePath)
 			c.ProfileStore = profStore
 			if c.ProfileExecutor == nil {
-				c.ProfileExecutor = NewProfileExecutor(cfg, c.Client, c.Logger, c.AuditService)
+				c.ProfileExecutor = func(ctx context.Context, p *profiles.Profile, opts profiles.SyncOptions) error {
+					exec := NewProfileExecutorWithVerifier(cfg, c.Client, c.Logger, c.AuditService, c.IntegrityService, c.TicketManager)
+					return exec(ctx, p, opts)
+				}
 			}
 			var schedOpts []profiles.SchedulerOption
 			if c.Client != nil {
@@ -278,11 +310,13 @@ func NewContainer(cfg *config.Config, opts ...Option) (*Container, error) {
 			}))
 			c.ProfileScheduler = profiles.NewScheduler(profStore, c.ProfileExecutor, schedOpts...)
 			c.ProfileService = profiles.NewService(profStore, c.Client, c.ProfileScheduler)
+			if c.TicketManager != nil {
+				c.ProfileService.SetTicketManager(c.TicketManager)
+			}
 		}
 		if c.UploadDock == nil {
 			c.UploadDock = services.NewUploadDock(c.ProfileService)
 		}
-
 	}
 
 	// 8. Initialize Remote Wizard, Hasher, and Crypt Services
@@ -302,11 +336,16 @@ func NewContainer(cfg *config.Config, opts ...Option) (*Container, error) {
 		c.RemoteWizardService.SetHasherService(c.HasherService)
 	}
 
-	// 9. Initialize Dedupe Service
+	// 9. Initialize Dedupe and Integrity Services
 	if c.DedupeService == nil {
 		c.DedupeService = services.NewDedupeService(cfg, c.ExplorerService, c.AuditService, c.ProfileService)
 	}
-
+	if c.IntegrityService == nil {
+		c.IntegrityService = services.NewIntegrityService(cfg, c.Client, c.Logger, c.ProfileService, c.AuditService)
+	}
+	if c.FilterSimulatorService == nil {
+		c.FilterSimulatorService = services.NewFilterSimulatorService(cfg, c.Client, c.ExplorerService, c.ProfileService, c.Logger)
+	}
 	return c, nil
 }
 

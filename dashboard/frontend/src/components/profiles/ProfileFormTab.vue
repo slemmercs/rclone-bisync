@@ -4,6 +4,7 @@ import { useRemotesStore } from '../../stores/remotes'
 import type { Profile } from '../../types/models'
 import { PROVIDER_OPTIONS_SCHEMA, type ProviderOptionSchema } from '../../data/provider-options-schema'
 import FlagsBuilder from '../FlagsBuilder.vue'
+import FilterSimulatorPanel from './FilterSimulatorPanel.vue'
 
 const props = defineProps<{
   isCreate: boolean
@@ -29,6 +30,7 @@ const remotesStore = useRemotesStore()
 
 const editingProfile = ref<Partial<Profile>>(JSON.parse(JSON.stringify(props.profile)))
 const excludeInput = ref((props.profile.exclude_patterns || []).join(', '))
+const showFilterSimulator = ref(false)
 const cliCopied = ref(false)
 
 const selectedRemoteInfo = computed(() => {
@@ -366,9 +368,28 @@ function handleSave() {
           max="100"
           class="w-full bg-carbon-bg border border-carbon-border rounded-md px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-electric-blue"
         />
+        <label class="flex items-center gap-1.5 mt-2 cursor-pointer text-[11px] text-slate-300">
+          <input
+            v-if="editingProfile.safety"
+            type="checkbox"
+            v-model="editingProfile.safety.deep_verify_after_sync"
+            class="rounded bg-carbon-bg border-carbon-border text-electric-blue focus:ring-0"
+          />
+          <span>Deep Verify After Sync</span>
+        </label>
       </div>
       <div>
-        <label class="block text-[11px] text-slate-400 font-semibold mb-1">Exclude Patterns</label>
+        <div class="flex items-center justify-between mb-1">
+          <label class="block text-[11px] text-slate-400 font-semibold">Exclude Patterns</label>
+          <button
+            type="button"
+            @click="showFilterSimulator = !showFilterSimulator"
+            class="text-[10px] text-electric-400 hover:underline flex items-center gap-1 cursor-pointer"
+          >
+            <i class="pi pi-filter text-[9px]"></i>
+            <span>{{ showFilterSimulator ? 'Hide Simulator' : 'Simulate Rules' }}</span>
+          </button>
+        </div>
         <input
           v-model="excludeInput"
           type="text"
@@ -377,6 +398,13 @@ function handleSave() {
         />
       </div>
     </div>
+
+    <!-- Filter Rule Simulator Panel -->
+    <FilterSimulatorPanel
+      v-if="showFilterSimulator"
+      :profile-id="editingProfile.id || 'default'"
+      :initial-excludes="excludeInput.split(',').map((s) => s.trim()).filter(Boolean)"
+    />
 
     <!-- Dynamic Target Provider Options (Tier 1 Providers) -->
     <div v-if="activeProviderOptions.length > 0" class="p-3 bg-carbon-surface/60 border border-carbon-border rounded-xl space-y-2.5">

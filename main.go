@@ -63,6 +63,7 @@ func main() {
 		case "sync":
 			syncCmd := flag.NewFlagSet("sync", flag.ExitOnError)
 			resync := syncCmd.Bool("resync", false, "Rebuild synchronization cache tracking from baseline")
+			confirmResync := syncCmd.Bool("confirm-resync", false, "Confirm live --resync operation, bypassing pre-sync baseline preview barrier")
 			force := syncCmd.Bool("force", false, "Authorize safety overrides including mass deletions")
 			dryRun := syncCmd.Bool("dry-run", false, "Simulate synchronization without applying filesystem changes")
 			noNotify := syncCmd.Bool("no-notify", false, "Suppress desktop notifications")
@@ -72,7 +73,7 @@ func main() {
 			syncCmd.BoolVar(debug, "d", false, "Enable verbose debug logging (shorthand)")
 			_ = syncCmd.Parse(os.Args[2:])
 
-			runSync(*resync, *force, *dryRun, *noNotify, *origin, *syncEnv, *debug)
+			runSync(*resync, *force, *dryRun, *noNotify, *origin, *syncEnv, *debug, *confirmResync)
 			return
 
 		case "canary":
@@ -238,7 +239,7 @@ func runDashboard(host string, port int, envFile string, debug bool, mcpEnabled 
 	slog.Info("Dashboard server stopped.")
 }
 
-func runSync(resync, force, dryRun, noNotify bool, origin, envFile string, debug bool) {
+func runSync(resync, force, dryRun, noNotify bool, origin, envFile string, debug bool, confirmResync bool) {
 	cfg, err := config.LoadConfig(envFile)
 	if err != nil {
 		log.Fatalf("Failed to load configuration: %v", err)
@@ -247,10 +248,25 @@ func runSync(resync, force, dryRun, noNotify bool, origin, envFile string, debug
 		cfg.DebugMode = true
 	}
 
+	wasDowngraded := false
+	if resync && !dryRun && !confirmResync {
+		fmt.Println("⚠️  SAFETY BARRIER: Live --resync requires confirmation.")
+		fmt.Println("Running automated baseline preview (dry-run)...")
+		dryRun = true
+		wasDowngraded = true
+	}
+
 	syncRunner := runner.NewSyncRunner(cfg)
 	success := syncRunner.Run(context.Background(), resync, force, dryRun, origin, "", noNotify)
 	if !success {
 		os.Exit(1)
+	}
+
+	if wasDowngraded {
+		fmt.Println("\n✅ Baseline preview completed without modifying remote or local files.")
+		fmt.Println("To execute the live resync run, provide the confirmation flag:")
+		fmt.Println("  bisync-hub sync --resync --confirm-resync")
+		os.Exit(2)
 	}
 }
 

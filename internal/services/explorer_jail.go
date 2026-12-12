@@ -55,9 +55,13 @@ func IsLocalPathJailed(rawBaseDir, relPath string) (string, string, bool) {
 			curr := cleanBase
 			for _, part := range parts {
 				curr = filepath.Join(curr, part)
-				fi, lstatErr := os.Lstat(curr)
+				cleanCurr := filepath.Clean(curr)
+				if !strings.HasPrefix(cleanCurr, basePrefix) {
+					return cleanBase, "", false
+				}
+				fi, lstatErr := os.Lstat(cleanCurr)
 				if lstatErr == nil && fi.Mode()&os.ModeSymlink != 0 {
-					linkDest, err := os.Readlink(curr)
+					linkDest, err := os.Readlink(cleanCurr)
 					if err != nil {
 						return cleanBase, "", false
 					}

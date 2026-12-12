@@ -128,9 +128,10 @@ const (
 
 // SafetySettings defines thresholds that trigger safeguards.
 type SafetySettings struct {
-	DeleteThresholdPct float64 `json:"delete_threshold_pct"` // e.g. 10.0 for 10%
-	FailureThreshold   int     `json:"failure_threshold"`    // e.g. 3 consecutive failures
-	CanaryValidation   bool    `json:"canary_validation"`
+	DeleteThresholdPct  float64 `json:"delete_threshold_pct"` // e.g. 10.0 for 10%
+	FailureThreshold    int     `json:"failure_threshold"`    // e.g. 3 consecutive failures
+	CanaryValidation    bool    `json:"canary_validation"`
+	DeepVerifyAfterSync bool    `json:"deep_verify_after_sync,omitempty"`
 }
 
 // ProfileFlags defines profile-level operational flag overrides.

@@ -125,7 +125,7 @@ func TestTicketManager_ExpirationAndPrune(t *testing.T) {
 
 func TestTicketManager_DefaultTTL(t *testing.T) {
 	tm := NewTicketManager(0)
-	if tm.ttl != 5*time.Minute {
-		t.Errorf("expected default TTL of 5m, got %v", tm.ttl)
+	if tm.TTL() != 5*time.Minute {
+		t.Errorf("expected default TTL of 5m, got %v", tm.TTL())
 	}
 }

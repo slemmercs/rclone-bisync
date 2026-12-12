@@ -23,6 +23,7 @@ type CandidateCondition string
 const (
 	ConditionTooManyDeletes CandidateCondition = "TOO_MANY_DELETES"
 	ConditionConflict       CandidateCondition = "CONFLICT"
+	ConditionResyncBaseline CandidateCondition = "RESYNC_BASELINE"
 )
 
 // CandidateSide designates local vs remote storage origin.
@@ -114,16 +115,18 @@ type ResolutionAction struct {
 
 // ReviewSession encapsulates the entire state of an interactive sync review session.
 type ReviewSession struct {
-	ID          string              `json:"id"`
-	ProfileID   string              `json:"profile_id,omitempty"`
-	CreatedAt   time.Time           `json:"created_at"`
-	UpdatedAt   time.Time           `json:"updated_at"`
-	Status      ReviewSessionStatus `json:"status"`
-	Deletions   []DeletionCandidate `json:"deletions"`
-	Conflicts   []ConflictCandidate `json:"conflicts"`
-	Actions     []ResolutionAction  `json:"actions"`
-	OriginError string              `json:"origin_error,omitempty"`
-	Message     string              `json:"message,omitempty"`
+	ID                string              `json:"id"`
+	ProfileID         string              `json:"profile_id,omitempty"`
+	CreatedAt         time.Time           `json:"created_at"`
+	UpdatedAt         time.Time           `json:"updated_at"`
+	Status            ReviewSessionStatus `json:"status"`
+	Deletions         []DeletionCandidate `json:"deletions"`
+	Conflicts         []ConflictCandidate `json:"conflicts"`
+	Actions           []ResolutionAction  `json:"actions"`
+	ConfirmationToken string              `json:"confirmation_token,omitempty"`
+	ZeroDelta         bool                `json:"zero_delta,omitempty"`
+	OriginError       string              `json:"origin_error,omitempty"`
+	Message           string              `json:"message,omitempty"`
 }
 
 // WALEntry represents an append-only write-ahead log record for crash recovery.

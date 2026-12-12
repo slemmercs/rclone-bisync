@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -56,10 +57,12 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			}
 
 			opts := profiles.SyncOptions{
-				Force:  req.Action == "force_sync",
-				Resync: req.Action == "resync" || req.Action == "force_resync",
-				DryRun: req.Action == "dry_run",
-				Origin: origin,
+				Force:             req.Action == "force_sync",
+				Resync:            req.Action == "resync" || req.Action == "force_resync",
+				DryRun:            req.Action == "dry_run",
+				ConfirmationToken: req.ConfirmationToken,
+				ConfirmResync:     req.ConfirmResync,
+				Origin:            origin,
 			}
 			if (req.Action == "start_sync" || req.Action == "resync") && s.ReviewService != nil && s.ReviewService.HasBlockingReview(targetProfileID) {
 				writeJSON(w, http.StatusOK, models.ActionResponse{
@@ -70,6 +73,11 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if err := s.ProfileService.TriggerSyncWithOptions(r.Context(), targetProfileID, opts); err != nil {
+				var gateErr *profiles.ResyncGateError
+				if errors.As(err, &gateErr) {
+					writeJSON(w, http.StatusOK, gateErr.Response)
+					return
+				}
 				writeJSON(w, http.StatusOK, models.ActionResponse{Status: "error", Msg: err.Error(), Error: err.Error()})
 				return
 			}

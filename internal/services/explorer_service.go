@@ -83,7 +83,16 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 			}
 		}
 
-		fi, err := os.Stat(targetDir)
+		cleanTarget := filepath.Clean(targetDir)
+		if !strings.HasPrefix(cleanTarget, basePrefix) && cleanTarget != cleanBase {
+			return client.DirectoryListing{
+				Remote: "local",
+				Path:   cleanPath,
+				Error:  "Directory traversal forbidden",
+			}
+		}
+
+		fi, err := os.Stat(cleanTarget)
 		if os.IsNotExist(err) && cleanPath != "" {
 			// Auto-recovery: check if parent directory has a matching folder (e.g. with trailing whitespace)
 			parentRel := filepath.Dir(cleanPath)
@@ -92,21 +101,27 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 			}
 			_, parentAbs, parentOk := isLocalPathJailed(rawBase, parentRel)
 			if parentOk {
-				if parentEntries, pErr := os.ReadDir(parentAbs); pErr == nil {
-					targetBaseName := filepath.Base(cleanPath)
-					trimmedTarget := strings.TrimSpace(targetBaseName)
-					for _, pe := range parentEntries {
-						if pe.IsDir() && (strings.TrimSpace(pe.Name()) == trimmedTarget || strings.EqualFold(strings.TrimSpace(pe.Name()), trimmedTarget)) {
-							if parentRel != "" {
-								cleanPath = parentRel + "/" + pe.Name()
-							} else {
-								cleanPath = pe.Name()
+				cleanParent := filepath.Clean(parentAbs)
+				if strings.HasPrefix(cleanParent, basePrefix) || cleanParent == cleanBase {
+					if parentEntries, pErr := os.ReadDir(cleanParent); pErr == nil {
+						targetBaseName := filepath.Base(cleanPath)
+						trimmedTarget := strings.TrimSpace(targetBaseName)
+						for _, pe := range parentEntries {
+							if pe.IsDir() && (strings.TrimSpace(pe.Name()) == trimmedTarget || strings.EqualFold(strings.TrimSpace(pe.Name()), trimmedTarget)) {
+								if parentRel != "" {
+									cleanPath = parentRel + "/" + pe.Name()
+								} else {
+									cleanPath = pe.Name()
+								}
+								_, targetDir, ok = isLocalPathJailed(rawBase, cleanPath)
+								if ok {
+									cleanTarget = filepath.Clean(targetDir)
+									if strings.HasPrefix(cleanTarget, basePrefix) || cleanTarget == cleanBase {
+										fi, err = os.Stat(cleanTarget)
+									}
+								}
+								break
 							}
-							_, targetDir, ok = isLocalPathJailed(rawBase, cleanPath)
-							if ok {
-								fi, err = os.Stat(targetDir)
-							}
-							break
 						}
 					}
 				}
@@ -127,7 +142,7 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 			}
 		}
 
-		entries, err := os.ReadDir(targetDir)
+		entries, err := os.ReadDir(cleanTarget)
 		if err != nil {
 			return client.DirectoryListing{
 				Remote: "local",
@@ -195,8 +210,11 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 		})
 
 		rootCanary := false
-		if fi, err := os.Stat(filepath.Join(baseDir, "RCLONE_TEST")); err == nil && !fi.IsDir() {
-			rootCanary = true
+		canaryFile := filepath.Join(cleanBase, "RCLONE_TEST")
+		if strings.HasPrefix(canaryFile, basePrefix) {
+			if fi, err := os.Stat(canaryFile); err == nil && !fi.IsDir() {
+				rootCanary = true
+			}
 		}
 
 		return client.DirectoryListing{
