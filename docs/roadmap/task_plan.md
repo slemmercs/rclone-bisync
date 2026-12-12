@@ -1,17 +1,40 @@
-# Task Plan: Architecture Overview with Mermaid Diagrams
+# Task Plan: Control-Plane Safety Gates & Integrity Suite (Issue #100)
 
 ## Goal
-Document the current state of Bisync Hub using comprehensive Mermaid diagrams in `docs/architecture/ARCHITECTURE_OVERVIEW.md` and link it across architectural indices.
+Implement service-layer safety enforcement for `--resync`, automated post-sync deep integrity checks (`operations/check` / `cryptcheck`), and interactive filter/exclude rule simulation across the Go backend, REST API, MCP server, CLI (`--confirm-resync`), and Vue 3 Cockpit UI.
 
 ## Tasks
 
-- [x] Task 1: Create Mermaid Architecture Overview & Cross-Link Documentation
-  - **Scope**: `docs/architecture/ARCHITECTURE_OVERVIEW.md`, `docs/architecture/ARCHITECTURE_PRINCIPLES.md`, `docs/architecture/adr/README.md`
-  - **Verification**: `./scripts/check.sh all`
+- [x] Task 1: Shared Confirmation Ticket Authority & Domain Contracts
+  - **Scope**: `internal/core/security/ticket.go`, `internal/core/security/ticket_test.go`, `internal/mcp/confirmation.go`, `internal/models/integrity.go`, `internal/models/review.go`, `internal/audit/taxonomy.go`, `internal/profiles/model.go`
+  - **Verification**: `go test -v -race ./internal/core/security/... ./internal/mcp/... ./internal/audit/...`
+
+- [ ] Task 2: Service-Layer Pre-Sync `--resync` Baseline Diff Gate & CLI Flag
+  - **Scope**: `internal/profiles/resync_gate.go`, `internal/profiles/resync_gate_test.go`, `internal/profiles/service.go`, `internal/profiles/scheduler.go`, `internal/engine/runner/runner.go`, `internal/engine/runner/runner_handlers.go`, `main.go`
+  - **Verification**: `go test -v -race ./internal/profiles/... ./internal/engine/runner/...`
+
+- [ ] Task 3: Post-Sync Deep Integrity Verification Engine (`operations/check`)
+  - **Scope**: `internal/core/client/operations.go`, `internal/services/integrity_service.go`, `internal/services/integrity_service_test.go`, `internal/engine/runner/runner.go`
+  - **Verification**: `go test -v -race ./internal/core/client/... ./internal/services/... -run TestIntegrity`
+
+- [ ] Task 4: Filter & Exclude Rule Simulator Service
+  - **Scope**: `internal/services/filter_simulator.go`, `internal/services/filter_simulator_test.go`
+  - **Verification**: `go test -v -race ./internal/services/... -run TestFilterSimulator`
+
+- [ ] Task 5: REST Endpoints, MCP Tools & AST Contract Generation
+  - **Scope**: `internal/app/container.go`, `internal/server/handlers_integrity.go`, `internal/server/handlers_integrity_test.go`, `internal/server/routes.go`, `internal/server/handlers_profiles.go`, `internal/server/handlers_sync.go`, `internal/server/handlers_review.go`, `internal/mcp/tools_integrity.go`, `internal/mcp/tools_integrity_test.go`, `internal/mcp/tools_write.go`, `cmd/gendocs/ts_generator.go`
+  - **Verification**: `go test -v -race ./internal/server/... ./internal/mcp/... && go run ./cmd/gendocs && go run ./cmd/check -contracts`
+
+- [ ] Task 6: Vue 3 Cockpit UI Integration & Pre-Compiled Bundle
+  - **Scope**: `dashboard/frontend/src/components/ConflictReviewModal.vue`, `dashboard/frontend/src/components/profiles/FilterSimulatorPanel.vue`, `dashboard/frontend/src/components/profiles/ProfileFormTab.vue`, `dashboard/frontend/src/components/ModalIntegrityVerify.vue`, `dashboard/frontend/src/components/header/HeaderActionToolbar.vue`, `dashboard/frontend/src/components/fleet/FleetProfileCard.vue`, `dashboard/frontend/src/App.vue`, `dashboard/frontend/dist/*`
+  - **Verification**: `npm --prefix dashboard/frontend run type-check && npm --prefix dashboard/frontend run build && ./scripts/check.sh all`
 
 ## Status Updates
-- 2026-12-12: Completed Task 1. Created `docs/architecture/ARCHITECTURE_OVERVIEW.md` documenting the current state of Bisync Hub using 6 comprehensive Mermaid diagrams (System Topology & Trust Boundaries, Go Backend Package Hierarchy, Profile Execution FSM, End-to-End Sync & Review Sequence, Multi-Layer Defense-in-Depth Rings, and Build-Time AST Contract Pipeline). Linked the document in `docs/architecture/ARCHITECTURE_PRINCIPLES.md` and `docs/architecture/adr/README.md`. All 8 quality stages in `./scripts/check.sh all` passed cleanly.
-- 2026-12-12: Initialized task plan from implementation_plan.md.
+
+- 2026-12-12: Completed Task 1. Extracted and promoted shared `TicketManager` to `internal/core/security/ticket.go`, aliased `internal/mcp/confirmation.go` to security primitives, added DTOs in `internal/models/integrity.go`, extended `ReviewSession` and `SafetySettings`, added integrity audit actions, and generated AST TypeScript models without contract drift.
+
+- 2026-12-12: Initialized plan from implementation_plan.md for Issue #100.
+
 
 
 

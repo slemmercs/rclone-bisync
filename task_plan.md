@@ -1,38 +1,39 @@
-# Task Plan: Frontend God Object Decomposition & Store Decoupling (Issue #103)
+# Task Plan: Control-Plane Safety Gates & Integrity Suite (Issue #100)
 
 ## Goal
-Deconstruct oversized frontend components (`AppHeader.vue`, `ViewFleet.vue`), decouple `dedupeStore` from stale remote wizard bridges, and extract a unified log presentation composable across `ModalDaemonLogs`, `LogDock`, and `ViewTelemetryLedger`.
+Implement service-layer safety enforcement for `--resync`, automated post-sync deep integrity checks (`operations/check` / `cryptcheck`), and interactive filter/exclude rule simulation across the Go backend, REST API, MCP server, CLI (`--confirm-resync`), and Vue 3 Cockpit UI.
 
 ## Tasks
 
-- [x] Task 1: Clean stores/dedupe.ts & enforce strict deduplication domain boundary
-  - **Scope**: `dashboard/frontend/src/stores/dedupe.ts`
-  - **Verification**: `cd dashboard/frontend && npm run type-check`
+- [x] Task 1: Shared Confirmation Ticket Authority & Domain Contracts
+  - **Scope**: `internal/core/security/ticket.go`, `internal/core/security/ticket_test.go`, `internal/mcp/confirmation.go`, `internal/models/integrity.go`, `internal/models/review.go`, `internal/audit/taxonomy.go`, `internal/profiles/model.go`
+  - **Verification**: `go test -v -race ./internal/core/security/... ./internal/mcp/... ./internal/audit/...`
 
-- [x] Task 2: Create useLogFilteringAndExport composable & refactor log viewers
-  - **Scope**: `dashboard/frontend/src/composables/useLogFilteringAndExport.ts`, `dashboard/frontend/src/components/ModalDaemonLogs.vue`, `dashboard/frontend/src/components/LogDock.vue`, `dashboard/frontend/src/views/ViewTelemetryLedger.vue`
-  - **Verification**: `cd dashboard/frontend && npm run type-check`
+- [ ] Task 2: Service-Layer Pre-Sync `--resync` Baseline Diff Gate & CLI Flag
+  - **Scope**: `internal/profiles/resync_gate.go`, `internal/profiles/resync_gate_test.go`, `internal/profiles/service.go`, `internal/profiles/scheduler.go`, `internal/engine/runner/runner.go`, `internal/engine/runner/runner_handlers.go`, `main.go`
+  - **Verification**: `go test -v -race ./internal/profiles/... ./internal/engine/runner/...`
 
-- [x] Task 3: Decompose ViewFleet.vue into Fleet Subcomponents
-  - **Scope**: `dashboard/frontend/src/types/fleet.ts`, `dashboard/frontend/src/components/fleet/FleetKpiRibbon.vue`, `dashboard/frontend/src/components/fleet/FleetToolbar.vue`, `dashboard/frontend/src/components/fleet/FleetProfileCard.vue`, `dashboard/frontend/src/views/ViewFleet.vue`
-  - **Verification**: `cd dashboard/frontend && npm run type-check && npm run build`
+- [ ] Task 3: Post-Sync Deep Integrity Verification Engine (`operations/check`)
+  - **Scope**: `internal/core/client/operations.go`, `internal/services/integrity_service.go`, `internal/services/integrity_service_test.go`, `internal/engine/runner/runner.go`
+  - **Verification**: `go test -v -race ./internal/core/client/... ./internal/services/... -run TestIntegrity`
 
-- [x] Task 4: Decompose AppHeader.vue into Header Subcomponents
-  - **Scope**: `dashboard/frontend/src/components/header/HeaderBrandStatus.vue`, `dashboard/frontend/src/components/header/HeaderNavigation.vue`, `dashboard/frontend/src/components/header/HeaderProfileControl.vue`, `dashboard/frontend/src/components/header/HeaderActionToolbar.vue`, `dashboard/frontend/src/components/AppHeader.vue`
-  - **Verification**: `cd dashboard/frontend && npm run type-check && npm run build`
+- [ ] Task 4: Filter & Exclude Rule Simulator Service
+  - **Scope**: `internal/services/filter_simulator.go`, `internal/services/filter_simulator_test.go`
+  - **Verification**: `go test -v -race ./internal/services/... -run TestFilterSimulator`
 
-- [x] Task 5: Full pre-flight quality verification & binary asset sync
-  - **Scope**: `npm run build`, `./scripts/check.sh all`, `go test -race ./...`
-  - **Verification**: `./scripts/check.sh all`
+- [ ] Task 5: REST Endpoints, MCP Tools & AST Contract Generation
+  - **Scope**: `internal/app/container.go`, `internal/server/handlers_integrity.go`, `internal/server/handlers_integrity_test.go`, `internal/server/routes.go`, `internal/server/handlers_profiles.go`, `internal/server/handlers_sync.go`, `internal/server/handlers_review.go`, `internal/mcp/tools_integrity.go`, `internal/mcp/tools_integrity_test.go`, `internal/mcp/tools_write.go`, `cmd/gendocs/ts_generator.go`
+  - **Verification**: `go test -v -race ./internal/server/... ./internal/mcp/... && go run ./cmd/gendocs && go run ./cmd/check -contracts`
+
+- [ ] Task 6: Vue 3 Cockpit UI Integration & Pre-Compiled Bundle
+  - **Scope**: `dashboard/frontend/src/components/ConflictReviewModal.vue`, `dashboard/frontend/src/components/profiles/FilterSimulatorPanel.vue`, `dashboard/frontend/src/components/profiles/ProfileFormTab.vue`, `dashboard/frontend/src/components/ModalIntegrityVerify.vue`, `dashboard/frontend/src/components/header/HeaderActionToolbar.vue`, `dashboard/frontend/src/components/fleet/FleetProfileCard.vue`, `dashboard/frontend/src/App.vue`, `dashboard/frontend/dist/*`
+  - **Verification**: `npm --prefix dashboard/frontend run type-check && npm --prefix dashboard/frontend run build && ./scripts/check.sh all`
 
 ## Status Updates
 
-- 2026-11-23: Completed Task 5. Full quality verification passed (`./scripts/check.sh all` - 7/7 checks, `go test -race ./...` across all packages including e2e and integration tests).
-- 2026-11-23: Completed Task 4. Decomposed `AppHeader.vue` (from 418 LOC down to 47 LOC shell) by extracting `HeaderBrandStatus.vue`, `HeaderNavigation.vue`, `HeaderProfileControl.vue`, and `HeaderActionToolbar.vue`. Verified with `npm run type-check` and `npm run build`.
-- 2026-11-23: Completed Task 3. Created `types/fleet.ts` and decomposed `ViewFleet.vue` into `FleetKpiRibbon.vue`, `FleetToolbar.vue`, and `FleetProfileCard.vue`. Reduced `ViewFleet.vue` LOC and verified with `npm run type-check` and `npm run build`.
-- 2026-11-23: Completed Task 2. Created `useLogFilteringAndExport.ts` composable (severity counts, clipboard export, badge styling) and refactored `ModalDaemonLogs.vue`, `LogDock.vue`, and `ViewTelemetryLedger.vue`. Verified with `npm --prefix dashboard/frontend run type-check` and `npm --prefix dashboard/frontend run build`.
-- 2026-11-23: Completed Task 1. Removed dead wizard state bridges (`wizardOpen`, `providers`, `fetchProviders`, `createRemote`, etc.) and unused catalog types from `dashboard/frontend/src/stores/dedupe.ts`. Verified with `npm --prefix dashboard/frontend run type-check` and `npm --prefix dashboard/frontend run build`.
-- 2026-11-23: Initialized task plan from implementation_plan.md for Issue #103.
+- 2026-12-12: Completed Task 1. Extracted and promoted shared `TicketManager` to `internal/core/security/ticket.go`, aliased `internal/mcp/confirmation.go` to security primitives, added DTOs in `internal/models/integrity.go`, extended `ReviewSession` and `SafetySettings`, added integrity audit actions, and generated AST TypeScript models without contract drift.
+
+- 2026-12-12: Initialized plan from implementation_plan.md for Issue #100.
 
 
 

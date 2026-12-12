@@ -749,6 +749,47 @@ export interface FilePreviewResponse {
 }
 
 /**
+ * FilterRuleEntry represents a parsed filter/exclude/include directive.
+ */
+export interface FilterRuleEntry {
+  raw: string
+  /** "+" (include), "-" (exclude), "!" (clear) */
+  operator: string
+  pattern: string
+  line: number
+  valid: boolean
+  error?: string
+}
+
+/**
+ * FilterSimulationRequest specifies rules to simulate against a profile's local & remote trees.
+ */
+export interface FilterSimulationRequest {
+  profile_id?: string
+  remote?: string
+  remote_path?: string
+  local_path?: string
+  sub_path?: string
+  exclude_patterns?: string[]
+  /** "+ *.jpg", "- *.tmp", etc. */
+  filter_rules?: string[]
+}
+
+/**
+ * FilterSimulationResponse contains validation diagnostics and color-coded simulation results.
+ */
+export interface FilterSimulationResponse {
+  status: string
+  valid: boolean
+  parsed_rules: FilterRuleEntry[]
+  items: SimulatedFileEntry[]
+  included_count: number
+  excluded_count: number
+  skipped_count: number
+  error?: string
+}
+
+/**
  * GlobalConfigResponse is the canonical response for GET/PUT /api/config.
  */
 export interface GlobalConfigResponse {
@@ -838,6 +879,38 @@ export interface HasherWrapRequest {
   local_path?: string
   /** Sync schedule preset ("manual", "15m", "30m", "1h", "4h", "daily") */
   schedule?: string
+}
+
+/**
+ * IntegrityCheckRequest configures an asynchronous deep integrity verification run (operations/check).
+ */
+export interface IntegrityCheckRequest {
+  profile_id: string
+  one_way?: boolean
+  /** byte-by-byte verification if true */
+  download?: boolean
+}
+
+/**
+ * IntegrityCheckResult represents the outcome of an operations/check or cryptcheck job.
+ */
+export interface IntegrityCheckResult {
+  /** "running" | "completed" | "failed" */
+  status: string
+  profile_id: string
+  job_id: number
+  is_crypt: boolean
+  checks: number
+  differences: number
+  errors: number
+  missing_on_src: number
+  missing_on_dst: number
+  diff_files?: string[]
+  duration_sec: number
+  started_at: string
+  completed_at?: string
+  audit_seq_id?: number
+  error?: string
 }
 
 /**
@@ -1296,6 +1369,24 @@ export interface ResolvedFlags {
 }
 
 /**
+ * ResyncGateResponse is returned when a live --resync is intercepted by the service-layer safety gate.
+ */
+export interface ResyncGateResponse {
+  /** "resync_preview_required" | "zero_delta_verified" | "success" */
+  status: string
+  profile_id: string
+  /** true when --resync --dry-run detected 0 differences */
+  zero_delta: boolean
+  /** 15-minute token issued on zero-delta or review approval */
+  confirmation_token?: string
+  expires_at?: string
+  ttl_seconds?: number
+  changes_detected: number
+  session?: ReviewSession
+  msg: string
+}
+
+/**
  * ReviewSession encapsulates the entire state of an interactive sync review session.
  */
 export interface ReviewSession {
@@ -1307,6 +1398,8 @@ export interface ReviewSession {
   deletions: DeletionCandidate[]
   conflicts: ConflictCandidate[]
   actions: ResolutionAction[]
+  confirmation_token?: string
+  zero_delta?: boolean
   origin_error?: string
   message?: string
 }
@@ -1362,6 +1455,7 @@ export interface SafetySettings {
   /** e.g. 3 consecutive failures */
   failure_threshold: number
   canary_validation: boolean
+  deep_verify_after_sync?: boolean
 }
 
 /**
@@ -1377,6 +1471,21 @@ export interface SaveDaemonPassphraseRequest {
 export interface SetEncryptionRequest {
   password: string
   old_password?: string
+}
+
+/**
+ * SimulatedFileEntry represents a single local or remote item evaluated against the filter rules.
+ */
+export interface SimulatedFileEntry {
+  path: string
+  name: string
+  /** "local" | "remote" */
+  side: string
+  is_dir: boolean
+  size?: number
+  /** "INCLUDED" | "EXCLUDED" | "SKIPPED" */
+  status: string
+  matched_rule?: string
 }
 
 /**
