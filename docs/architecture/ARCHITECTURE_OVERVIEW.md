@@ -95,6 +95,10 @@ flowchart TB
 
     RcloneRCD --> GDrive
     RcloneRCD --> S3
+    RcloneRCD --> Dropbox
+    RcloneRCD --> SFTP
+    RcloneRCD --> VirtualRemotes
+```
 
 ---
 
@@ -161,12 +165,6 @@ flowchart TD
     CorePrimitives --> Contracts
 ```
 
-    RcloneRCD --> Dropbox
-    RcloneRCD --> SFTP
-    RcloneRCD --> VirtualRemotes
-```
-
-
 ---
 
 ## 3. Profile Execution Lifecycle & Finite State Machine
@@ -224,6 +222,8 @@ stateDiagram-v2
     RATE_LIMITED --> IDLE : Cooldown Timer Expires
     COMPLETED --> IDLE : Release Lock & Update Telemetry
     FAILED --> IDLE : Release Lock & Retain Log
+    ABORTED --> IDLE : Clean Temp State & Restore Canary
+```
 
 ---
 
@@ -279,6 +279,7 @@ sequenceDiagram
         Rev-->>User: Status: RESOLVED
         SR->>Lock: ReleaseLock(profile_id)
     end
+```
 
 ---
 
@@ -325,8 +326,6 @@ flowchart LR
     Ring3 --> Ring4
     Ring4 --> Ring5
     Ring5 --> Ring6
-```
-
 ```
 
 ---
@@ -401,7 +400,3 @@ flowchart TD
 | **Go AST Contract Gen & CI Quality Gate**| [ADR-019](adr/ADR-019-Go-AST-Contract-Generation-And-CI-Quality-Gates.md) | `cmd/gendocs/`, `cmd/check/contracts.go` |
 | **Reverse Proxy Trust Boundaries (CIDR)** | [ADR-020](adr/ADR-020-Reverse-Proxy-Trust-Boundaries-And-OpenTelemetry-Observability.md) | `internal/server/proxy_trust.go` |
 | **Local IPC via Unix Domain Sockets** | [ADR-021](adr/ADR-021-Local-IPC-Via-Unix-Domain-Sockets-And-Daemon-Isolation.md) | `internal/server/server.go` |
-
-
-    ABORTED --> IDLE : Clean Temp State & Restore Canary
-```
