@@ -46,6 +46,7 @@ type Container struct {
 	CryptService            *services.CryptService
 	TicketManager           *security.TicketManager
 	IntegrityService        *services.IntegrityService
+	FilterSimulatorService  *services.FilterSimulatorService
 	started                 bool
 	stopped                 bool
 }
@@ -222,11 +223,9 @@ func NewContainer(cfg *config.Config, opts ...Option) (*Container, error) {
 		c.TicketManager = security.NewTicketManager(15 * time.Minute)
 	}
 	if c.Client == nil && cfg.RCAPIURL != "" {
-		user := ""
-		pass := ""
+		user, pass := "", ""
 		if cfg.RCAuthEnabled {
-			user = cfg.RCUser
-			pass = cfg.RCPass
+			user, pass = cfg.RCUser, cfg.RCPass
 		}
 		c.Client = client.NewRcloneClient(cfg.RCAPIURL, user, pass)
 	}
@@ -344,7 +343,9 @@ func NewContainer(cfg *config.Config, opts ...Option) (*Container, error) {
 	if c.IntegrityService == nil {
 		c.IntegrityService = services.NewIntegrityService(cfg, c.Client, c.Logger, c.ProfileService, c.AuditService)
 	}
-
+	if c.FilterSimulatorService == nil {
+		c.FilterSimulatorService = services.NewFilterSimulatorService(cfg, c.Client, c.ExplorerService, c.ProfileService, c.Logger)
+	}
 	return c, nil
 }
 
