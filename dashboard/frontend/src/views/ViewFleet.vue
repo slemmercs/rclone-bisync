@@ -128,6 +128,10 @@ function openInTelemetry(profile: Profile) {
   appStore.switchTab('telemetry')
 }
 
+function handleEditProfile(profile: Profile) {
+  profilesStore.openProfileManager('edit', profile)
+}
+
 function clearFilters() {
   searchQuery.value = ''
   statusFilter.value = 'ALL'
@@ -154,7 +158,7 @@ async function handleSync(event: FleetProfileSyncEvent) {
     <!-- Top KPI Metrics Ribbon -->
     <FleetKpiRibbon
       :total-profiles="profiles.length"
-      :active-workloads="profilesStore.enabledProfiles.length"
+      :enabled-profiles="profilesStore.enabledProfiles.length"
       :engine-state="fsmStore.currentState"
       :pending-review="fsmStore.pendingReview"
     />
@@ -241,6 +245,7 @@ async function handleSync(event: FleetProfileSyncEvent) {
         :is-selected="profilesStore.selectedProfileId === profile.id"
         :state="getProfileState(profile)"
         @select="handleSelect"
+        @edit="handleEditProfile"
         @sync="handleSync"
         @open-explorer="openInExplorer"
         @open-telemetry="openInTelemetry"

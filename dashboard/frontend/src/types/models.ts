@@ -99,6 +99,10 @@ export interface Profile {
     last_run_id?: string
     last_error?: string
     is_syncing?: boolean
+    last_sync?: string
+    last_duration_sec?: number
+    status?: string
+    consecutive_failures?: number
   }
 }
 
@@ -590,6 +594,8 @@ export interface PendingDeletionsData {
   total_count: number
   source: string
   target_action: string
+  condition?: string
+  error_type?: string
   message?: string
   files: string[]
   timestamp?: number

@@ -9,10 +9,41 @@ import (
 	"strings"
 	"time"
 
+	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 	"github.com/slemmercs/rclone-bisync/internal/profiles"
 )
+
+func (s *Server) hydrateProfilesFromAudit(profs []*profiles.Profile) {
+	if s.AuditService == nil {
+		return
+	}
+	for _, p := range profs {
+		if p.State.LastSync == nil || p.State.LastSync.IsZero() {
+			records, _, err := s.AuditService.Query(audit.Filter{
+				ProfileID: p.ID,
+				Action:    audit.ActionSyncExecuted,
+				Limit:     1,
+			})
+			if err == nil && len(records) > 0 {
+				rec := records[0]
+				if t, err := time.Parse(time.RFC3339, rec.Timestamp); err == nil {
+					p.State.LastSync = &t
+					if p.State.Status == "" {
+						p.State.Status = profiles.StatusHealthy
+					}
+					var details map[string]any
+					if json.Unmarshal(rec.Details, &details) == nil {
+						if d, ok := details["duration_sec"].(float64); ok {
+							p.State.LastDurationSec = d
+						}
+					}
+				}
+			}
+		}
+	}
+}
 
 func (s *Server) getGlobalDefaults() config.GlobalDefaults {
 	def := config.DefaultGlobalDefaults()
@@ -47,6 +78,7 @@ func (s *Server) handleListProfiles(w http.ResponseWriter, r *http.Request) {
 	}
 	includeArchived := r.URL.Query().Get("archived") == "true"
 	profs := s.ProfileService.List(includeArchived)
+	s.hydrateProfilesFromAudit(profs)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":          "success",
 		"profiles":        profs,
@@ -67,6 +99,7 @@ func (s *Server) handleGetProfile(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, models.ErrorResponse{Status: "error", Error: err.Error()})
 		return
 	}
+	s.hydrateProfilesFromAudit([]*profiles.Profile{prof})
 	globals := s.getGlobalDefaults()
 	resolved := profiles.ResolveFlags(prof, globals, nil)
 	writeJSON(w, http.StatusOK, map[string]any{

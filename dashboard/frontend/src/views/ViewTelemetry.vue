@@ -24,17 +24,60 @@
           <span>{{ actionLoading === 'dry_run' ? 'Simulating...' : 'Dry Run' }}</span>
         </button>
 
-        <button @click="handleAction('resync')" :disabled="actionLoading !== null" class="px-3 py-1.5 bg-amber-500/10 text-amber-300 border border-amber-500/30 rounded-xl hover:bg-amber-500/20 text-xs font-semibold transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer">
-          <i v-if="actionLoading === 'resync'" class="pi pi-spin pi-spinner text-xs"></i>
-          <i v-else class="pi pi-refresh text-xs"></i>
-          <span>Resync</span>
-        </button>
+        <!-- More Actions ▾ Split Dropdown -->
+        <div ref="moreActionsRef" class="relative inline-block text-left">
+          <button
+            type="button"
+            @click.stop="showMoreActions = !showMoreActions"
+            :disabled="actionLoading !== null"
+            class="px-3 py-1.5 bg-carbon-elevated hover:bg-slate-700 text-slate-300 border border-carbon-border rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            :class="{ 'border-electric-blue text-electric-blue': showMoreActions }"
+            title="Advanced synchronization actions"
+          >
+            <span>More Actions</span>
+            <i class="pi pi-chevron-down text-[10px] transition-transform duration-200" :class="{ 'rotate-180': showMoreActions }"></i>
+          </button>
 
-        <button @click="handleAction('force_sync')" :disabled="actionLoading !== null" class="px-3 py-1.5 bg-rose-500/10 text-rose-400 border border-rose-500/30 rounded-xl hover:bg-rose-500/20 text-xs font-semibold transition-colors flex items-center gap-1.5 disabled:opacity-50 cursor-pointer">
-          <i v-if="actionLoading === 'force_sync'" class="pi pi-spin pi-spinner text-xs"></i>
-          <i v-else class="pi pi-bolt text-xs"></i>
-          <span>Force Sync</span>
-        </button>
+          <!-- Dropdown Menu -->
+          <div
+            v-if="showMoreActions"
+            class="absolute right-0 mt-2 w-72 rounded-xl bg-carbon-surface border border-carbon-border shadow-2xl shadow-black/80 py-1.5 z-50 focus:outline-none"
+          >
+            <button
+              type="button"
+              @click.stop="showMoreActions = false; handleAction('resync')"
+              :disabled="actionLoading !== null"
+              class="w-full text-left px-3.5 py-2.5 hover:bg-carbon-elevated/80 transition-colors flex items-start gap-2.5 cursor-pointer disabled:opacity-50 group"
+            >
+              <div class="p-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 group-hover:bg-amber-500/20 shrink-0 mt-0.5">
+                <i v-if="actionLoading === 'resync'" class="pi pi-spin pi-spinner text-xs"></i>
+                <i v-else class="pi pi-refresh text-xs"></i>
+              </div>
+              <div>
+                <div class="text-xs font-semibold text-amber-300 group-hover:text-amber-200">Resync (Baseline)</div>
+                <div class="text-[11px] text-slate-400 mt-0.5 leading-snug">Rebuild baseline listings without applying changes until dry-run/sync</div>
+              </div>
+            </button>
+
+            <div class="my-1 border-t border-carbon-border"></div>
+
+            <button
+              type="button"
+              @click.stop="showMoreActions = false; handleAction('force_sync')"
+              :disabled="actionLoading !== null"
+              class="w-full text-left px-3.5 py-2.5 hover:bg-carbon-elevated/80 transition-colors flex items-start gap-2.5 cursor-pointer disabled:opacity-50 group"
+            >
+              <div class="p-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-400 group-hover:bg-rose-500/20 shrink-0 mt-0.5">
+                <i v-if="actionLoading === 'force_sync'" class="pi pi-spin pi-spinner text-xs"></i>
+                <i v-else class="pi pi-bolt text-xs"></i>
+              </div>
+              <div>
+                <div class="text-xs font-semibold text-rose-400 group-hover:text-rose-300">Force Sync</div>
+                <div class="text-[11px] text-slate-400 mt-0.5 leading-snug">Bypass lock files and safety threshold circuit breakers</div>
+              </div>
+            </button>
+          </div>
+        </div>
 
         <button @click="logsStore.openDaemonModal(null)" class="px-3 py-1.5 bg-carbon-elevated hover:bg-slate-700 text-slate-300 border border-carbon-border rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer" title="Inspect live correlated daemon logs">
           <i class="pi pi-terminal text-xs"></i>
@@ -82,7 +125,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useProfilesStore } from '../stores/profiles'
 import { useTelemetryStore } from '../stores/telemetry'
 import { useFSMStore } from '../stores/fsm'
@@ -95,7 +138,23 @@ const telemetryStore = useTelemetryStore()
 const fsmStore = useFSMStore()
 const logsStore = useLogsStore()
 
+const showMoreActions = ref<boolean>(false)
+const moreActionsRef = ref<HTMLElement | null>(null)
 
+function handleClickOutside(e: MouseEvent) {
+  if (moreActionsRef.value && !moreActionsRef.value.contains(e.target as Node)) {
+    showMoreActions.value = false
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('click', handleClickOutside)
+  logsStore.autoCollapseForTelemetry(true)
+})
+
+onUnmounted(() => {
+  document.removeEventListener('click', handleClickOutside)
+})
 
 const activeProfile = computed(() => profilesStore.activeProfile)
 const isSyncing = computed(() => telemetryStore.isSyncing)

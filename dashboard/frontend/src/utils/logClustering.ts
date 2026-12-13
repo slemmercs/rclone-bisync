@@ -216,6 +216,12 @@ function buildLogEntry(
   const details = parsed.details || structuredDetails
   let runId = parsed.run_id || details?.run_id || undefined
   let jobId = parsed.job_id || details?.job_id || undefined
+  if (!jobId && cleanMsg) {
+    const jobMatch = cleanMsg.match(/job\s+(?:ID\s+)?#?(\d+)/i)
+    if (jobMatch) {
+      jobId = parseInt(jobMatch[1], 10)
+    }
+  }
   let origin = parsed.origin || details?.origin || undefined
   let durationSec = parsed.duration_sec ?? details?.duration_seconds ?? details?.duration_sec ?? undefined
   let filesSynced = parsed.files_synced ?? details?.files_synced ?? undefined
@@ -510,6 +516,36 @@ export function unwrapAndParseLogLines(rawLines: any[]): LogEntry[] {
     if (parsed) results.push(parsed)
   }
   return results
+}
+
+// Formats human-readable short run identifier from raw run_id
+export function formatShortRunId(runId?: string | null): string {
+  if (!runId) return ''
+  // Handle sync_YYMMDD_HHMMSS_xxxx -> HHMMSS_xxxx (unique time + entropy)
+  const syncMatch = runId.match(/^sync_\d{6}_(.+)$/)
+  if (syncMatch) {
+    return syncMatch[1]
+  }
+  if (runId.startsWith('dedupe-')) {
+    return runId.replace('dedupe-', 'd-')
+  }
+  if (runId.length > 14) {
+    return runId.slice(-8)
+  }
+  return runId
+}
+
+// Formats distinctive execution badge: prefers RC job_id (e.g. "job:#589")
+// or unique run ID suffix (e.g. "run:210220_fd33")
+export function formatRunBadge(entry?: { run_id?: string; job_id?: string | number } | null): string {
+  if (!entry) return ''
+  if (entry.job_id) {
+    return `job:#${entry.job_id}`
+  }
+  if (entry.run_id) {
+    return `run:${formatShortRunId(entry.run_id)}`
+  }
+  return ''
 }
 
 

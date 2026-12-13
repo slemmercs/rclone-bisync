@@ -10,6 +10,7 @@ import { useHelpStore } from '../../stores/help'
 import { useSettingsStore } from '../../stores/settings'
 import { useQueueStore } from '../../stores/queue'
 import { useBandwidthStore } from '../../stores/bandwidth'
+import { useReviewStore } from '../../stores/review'
 import { formatSpeed } from '../../composables/useFormatters'
 
 const props = defineProps<{
@@ -31,6 +32,7 @@ const helpStore = useHelpStore()
 const settingsStore = useSettingsStore()
 const queueStore = useQueueStore()
 const bandwidthStore = useBandwidthStore()
+const reviewStore = useReviewStore()
 
 const bandwidthPopoverRef = ref<InstanceType<typeof BandwidthPopover> | null>(null)
 
@@ -85,25 +87,60 @@ async function handleRunSync() {
     console.error('Failed to run sync:', err)
   }
 }
+
+const hasSafetyAlert = computed(() => {
+  return telemetryStore.hasReview || fsmStore.pendingReview || reviewStore.hasActiveReview || telemetryStore.hasPendingDeletions
+})
+
+const safetyAlertDetails = computed(() => {
+  const isResync = reviewStore.session?.condition === 'RESYNC_BASELINE' || telemetryStore.pendingDeletions?.condition === 'RESYNC_BASELINE'
+  if (isResync) {
+    return {
+      tab: 'resync' as const,
+      label: 'Resync Review',
+      badgeClass: 'bg-cyan-950 border-cyan-600 text-cyan-300 hover:bg-cyan-900',
+      icon: 'pi pi-shield',
+      title: 'Resync baseline review barrier active'
+    }
+  }
+  const hasDeletions = telemetryStore.hasPendingDeletions
+  const hasConflicts = telemetryStore.hasReview || fsmStore.pendingReview || reviewStore.pendingConflictsCount > 0
+  if (hasConflicts && hasDeletions) {
+    const total = (reviewStore.pendingConflictsCount || 1) + (telemetryStore.pendingDeletions?.total_count || 0)
+    return {
+      tab: 'conflicts' as const,
+      label: `Safety Review (${total})`,
+      badgeClass: 'bg-amber-950 border-amber-600 text-amber-300 hover:bg-amber-900',
+      icon: 'pi pi-exclamation-triangle',
+      title: 'Active conflicts and pending deletions require review'
+    }
+  }
+  if (hasDeletions) {
+    return {
+      tab: 'deletions' as const,
+      label: `Review Deletions (${telemetryStore.pendingDeletions?.total_count || 0})`,
+      badgeClass: 'bg-rose-950 border-rose-600 text-rose-300 hover:bg-rose-900',
+      icon: 'pi pi-shield',
+      title: 'Inspect and authorize pending mass deletions'
+    }
+  }
+  return {
+    tab: 'conflicts' as const,
+    label: 'Review Required',
+    badgeClass: 'bg-amber-950 border-amber-600 text-amber-300 hover:bg-amber-900',
+    icon: 'pi pi-exclamation-triangle',
+    title: 'Open Safety & Conflict Review Modal'
+  }
+})
+
+function handleOpenSafetyReview() {
+  reviewStore.openModal(undefined, safetyAlertDetails.value.tab)
+  emit('openReview')
+}
 </script>
 
 <template>
   <div class="flex items-center gap-3">
-    <!-- Log Dock Toggle Button -->
-    <button
-      type="button"
-      @click="logsStore.toggleDock()"
-      class="flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-mono transition-colors cursor-pointer"
-      :class="logsStore.isDockOpen ? 'bg-electric-950/80 border-electric-500 text-electric-300' : 'bg-carbon-850 hover:bg-carbon-800 border-carbon-700 text-carbon-300'"
-      title="Toggle Bisync Log Dock"
-    >
-      <i class="pi pi-terminal text-xs"></i>
-      <span>Logs</span>
-      <span class="px-1 py-0.2 rounded bg-carbon-900 border border-carbon-700 text-[10px] text-carbon-400">
-        {{ logsStore.logs.length }}
-      </span>
-    </button>
-
     <!-- Execution Queue Manager Pill -->
     <button
       type="button"
@@ -151,6 +188,17 @@ async function handleRunSync() {
       >
         {{ formatSpeed(bandwidthStore.speed) }}
       </span>
+    </button>
+
+    <!-- Log Dock Stream Toggle Button -->
+    <button
+      type="button"
+      @click="logsStore.toggleDock()"
+      class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-carbon-850 hover:bg-carbon-800 border border-carbon-700 text-carbon-300 hover:text-white text-xs font-mono transition-colors cursor-pointer"
+      title="Toggle Streaming Log Dock"
+    >
+      <i class="pi pi-terminal text-xs text-electric-blue"></i>
+      <span>Logs</span>
     </button>
 
     <!-- Help & Diagnostics Drawer Button -->
@@ -253,28 +301,17 @@ async function handleRunSync() {
       </div>
     </div>
 
-    <!-- Review Alert Trigger (if circuit breaker tripped) -->
+    <!-- Unified Safety & Review Alert Trigger -->
     <button
-      v-if="telemetryStore.hasReview || fsmStore.pendingReview"
+      v-if="hasSafetyAlert"
       type="button"
-      @click="$emit('openReview')"
-      class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-950 border border-amber-600 text-amber-300 text-xs font-semibold hover:bg-amber-900 transition-colors animate-pulse cursor-pointer"
-      title="Open Conflict & Circuit Breaker Review Modal"
+      @click="handleOpenSafetyReview"
+      class="flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-semibold transition-colors animate-pulse cursor-pointer"
+      :class="safetyAlertDetails.badgeClass"
+      :title="safetyAlertDetails.title"
     >
-      <i class="pi pi-exclamation-triangle"></i>
-      <span>Review Required</span>
-    </button>
-
-    <!-- Pending Deletions Safety Trigger -->
-    <button
-      v-if="telemetryStore.hasPendingDeletions"
-      type="button"
-      @click="telemetryStore.openDeletionsModal()"
-      class="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-rose-950 border border-rose-600 text-rose-300 text-xs font-semibold hover:bg-rose-900 transition-colors animate-pulse cursor-pointer"
-      title="Inspect and authorize pending mass deletions"
-    >
-      <i class="pi pi-shield"></i>
-      <span>Review Deletions ({{ telemetryStore.pendingDeletions?.total_count || 0 }})</span>
+      <i :class="safetyAlertDetails.icon"></i>
+      <span>{{ safetyAlertDetails.label }}</span>
     </button>
 
     <!-- Sync Action Button -->
@@ -286,9 +323,10 @@ async function handleRunSync() {
       :class="fsmStore.canTrigger
         ? 'bg-electric-600 hover:bg-electric-500 text-white shadow-electric-900/30'
         : 'bg-carbon-800 text-carbon-500 border border-carbon-700'"
+      :title="'Trigger sync for ' + (profilesStore.activeProfile?.name || 'active profile')"
     >
       <i class="pi pi-play text-xs"></i>
-      <span>Sync Now</span>
+      <span class="truncate max-w-[140px] sm:max-w-[200px] xl:max-w-[260px]">Sync: {{ profilesStore.activeProfile?.name || 'Profile' }}</span>
     </button>
 
     <!-- Bandwidth Throttling Popover -->

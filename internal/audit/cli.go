@@ -48,6 +48,18 @@ func RunCLI(action string, dbPath string, localPath string) error {
 			},
 			{
 				profileID: "prof_backup",
+				action:    ActionSyncExecuted,
+				actor:     "scheduler",
+				details: map[string]any{
+					"dry_run":           false,
+					"origin":            "scheduler",
+					"status":            "completed",
+					"transferred_files": 5,
+					"duration_sec":      3.4,
+				},
+			},
+			{
+				profileID: "prof_backup",
 				action:    ActionConfigUpdated,
 				actor:     "admin",
 				details: map[string]any{

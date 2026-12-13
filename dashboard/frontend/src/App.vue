@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import AppHeader from './components/AppHeader.vue'
 import ViewFleet from './views/ViewFleet.vue'
 import ViewTelemetry from './views/ViewTelemetry.vue'
@@ -48,21 +48,17 @@ const profilesStore = useProfilesStore()
 const telemetryStore = useTelemetryStore()
 const queueStore = useQueueStore()
 
-const dockOffsetClass = computed(() => {
-  switch (logsStore.dockHeightPreset) {
-    case 'docked':
-      return 'mb-64'
-    case 'expanded':
-      return 'mb-[26rem]'
-    case 'collapsed':
-    default:
-      return 'mb-12'
-  }
-})
+watch(
+  () => appStore.activeTab,
+  (tab) => {
+    logsStore.autoCollapseForTelemetry(tab === 'telemetry')
+  },
+  { immediate: true }
+)
 
 useKeyboardShortcuts({
   onOpenProfiles: () => {
-    showProfilesModal.value = true
+    profilesStore.openProfileManager('list')
   },
   onOpenRemoteWizard: () => {
     remotesStore.openWizard()
@@ -94,12 +90,19 @@ onUnmounted(() => {
       :activeTab="activeTab"
       @update:activeTab="(tab) => (activeTab = tab)"
       @openReview="showReviewModal = true"
-      @openProfiles="showProfilesModal = true"
+      @openProfiles="profilesStore.openProfileManager('list')"
       @openRemoteWizard="remotesStore.openWizard()"
     />
 
-    <!-- View Workspace Container -->
-    <main class="flex-1 p-6 max-w-7xl w-full mx-auto">
+    <!-- View Workspace Container with Dynamic Log Dock Clearance -->
+    <main
+      class="flex-1 p-6 max-w-7xl w-full mx-auto transition-all duration-200"
+      :class="{
+        'pb-16': logsStore.dockHeightPreset === 'collapsed',
+        'pb-68': logsStore.dockHeightPreset === 'docked',
+        'pb-[26rem]': logsStore.dockHeightPreset === 'expanded',
+      }"
+    >
       <ViewFleet v-if="activeTab === 'fleet'" />
       <ViewTelemetry v-else-if="activeTab === 'telemetry'" />
       <ViewRemotes v-else-if="activeTab === 'remotes'" />
@@ -107,50 +110,21 @@ onUnmounted(() => {
       <ViewAudit v-else-if="activeTab === 'audit'" />
     </main>
 
-    <!-- Cockpit Telemetry Footer with Dynamic Log Dock Clearance -->
-    <footer
-      class="bg-carbon-900 border-t border-carbon-700/80 px-6 py-2.5 text-xs text-carbon-400 flex flex-wrap items-center justify-between gap-4 transition-all duration-200"
-      :class="dockOffsetClass"
-    >
-      <div class="flex items-center gap-3">
-        <span class="flex items-center gap-1.5 font-mono text-[11px]">
-          <span class="w-2 h-2 rounded-full" :class="telemetryStore.isSyncing ? 'bg-electric-400 animate-ping' : 'bg-carbon-600'"></span>
-          {{ telemetryStore.isSyncing ? 'Engine Active' : 'Engine Idle' }}
-        </span>
-        <span v-if="telemetryStore.transferStats" class="font-mono text-carbon-300 text-[11px]">
-          Speed: {{ telemetryStore.transferStats.speed_str || '0 B/s' }} | {{ telemetryStore.transferStats.percentage.toFixed(1) }}%
-        </span>
-        <span class="text-carbon-600 select-none">•</span>
-        <button
-          type="button"
-          @click="queueStore.openModal()"
-          class="flex items-center gap-1.5 font-mono text-[11px] text-carbon-400 hover:text-carbon-200 cursor-pointer transition-colors"
-          title="Open Execution Queue Manager"
-        >
-          <span class="w-1.5 h-1.5 rounded-full" :class="queueStore.isPaused ? 'bg-amber-400' : (queueStore.runningCount > 0 ? 'bg-electric-400 animate-pulse' : 'bg-carbon-600')"></span>
-          <span>Queue: {{ queueStore.runningCount }} active, {{ queueStore.queuedCount }} queued{{ queueStore.isPaused ? ' (paused)' : '' }}</span>
-        </button>
-
-      </div>
-
-      <div class="flex items-center gap-4 text-[11px] font-mono text-carbon-500">
-        <span>FSM Storage Control Plane</span>
-        <span>•</span>
-        <span>PrimeVue v4 + Tailwind</span>
-      </div>
-    </footer>
-
-    <!-- Pinned Streaming Log Dock -->
+    <!-- Pinned Streaming Log Dock (Unified Bottom Bar) -->
     <LogDock />
 
     <!-- Interactive Modals -->
     <ConflictReviewModal
       :visible="showReviewModal || reviewStore.modalOpen"
+      :initial-tab="reviewStore.activeTab"
       @update:visible="(val) => { showReviewModal = val; reviewStore.modalOpen = val }"
     />
     <ProfileManagerModal
-      v-model:visible="showProfilesModal"
-      @open-remote-wizard="showProfilesModal = false; remotesStore.openWizard()"
+      :visible="showProfilesModal || profilesStore.profileManagerOpen"
+      :initial-tab="profilesStore.profileManagerTab"
+      :initial-profile="profilesStore.editingProfile"
+      @update:visible="(val) => { showProfilesModal = val; if (!val) profilesStore.closeProfileManager() }"
+      @open-remote-wizard="showProfilesModal = false; profilesStore.closeProfileManager(); remotesStore.openWizard()"
     />
     <ModalDaemonLogs />
     <HelpDrawer />

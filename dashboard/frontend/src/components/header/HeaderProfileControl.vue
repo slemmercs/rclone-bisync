@@ -40,7 +40,7 @@ function onProfileChange(event: Event) {
         class="text-carbon-400 hover:text-electric-blue text-xs p-1 ml-1 cursor-pointer transition-colors"
         title="Open Sync Profiles Manager"
       >
-        <i class="pi pi-cog text-xs"></i>
+        <i class="pi pi-sliders-h text-xs"></i>
       </button>
     </div>
 

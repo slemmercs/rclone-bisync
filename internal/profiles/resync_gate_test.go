@@ -49,6 +49,16 @@ func TestResyncGate_ConfirmResyncBypasses(t *testing.T) {
 	}
 }
 
+func TestResyncGateError_Error(t *testing.T) {
+	err := &profiles.ResyncGateError{
+		Response: profiles.ResyncGateError{}.Response,
+	}
+	err.Response.Msg = "resync preview required"
+	if err.Error() != "resync preview required" {
+		t.Fatalf("unexpected error message: %s", err.Error())
+	}
+}
+
 func TestResyncGate_UnconfirmedDowngradesToDryRun(t *testing.T) {
 	svc := profiles.NewService(nil, nil, nil)
 	opts := profiles.SyncOptions{

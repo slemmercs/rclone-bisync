@@ -18,7 +18,9 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
 	"github.com/slemmercs/rclone-bisync/internal/core/lock"
 	"github.com/slemmercs/rclone-bisync/internal/core/logger"
+	"github.com/slemmercs/rclone-bisync/internal/core/security"
 	"github.com/slemmercs/rclone-bisync/internal/core/state"
+	"github.com/slemmercs/rclone-bisync/internal/engine"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 )
 
@@ -847,5 +849,57 @@ func TestSyncRunner_TransferredFilesDaemonLogFallback(t *testing.T) {
 	}
 	if f1["object"] != "fallback/item1.txt" || f1["action"] != "COPIED" {
 		t.Fatalf("unexpected fallback file1: %+v", f1)
+	}
+}
+
+func TestSyncRunner_HandleResyncPreviewOutcome(t *testing.T) {
+	tmpDir := t.TempDir()
+	logPath := filepath.Join(tmpDir, "bisync.log")
+	pendingFile := filepath.Join(tmpDir, "pending.json")
+
+	cfg := &config.Config{
+		BaseDir:              tmpDir,
+		LogFile:              logPath,
+		PendingDeletionsFile: pendingFile,
+		ProfileID:            "test_prof",
+		ProfileName:          "Test Profile",
+	}
+	r := NewSyncRunner(cfg)
+	r.Tickets = security.NewTicketManager(15 * time.Minute)
+	r.FSM = engine.NewSyncFSM("test_prof", engine.StateRunning)
+
+	// Case 1: Zero-Delta
+	r.handleResyncPreviewOutcome("run_zd", "test_prof", nil)
+	data, err := os.ReadFile(pendingFile)
+	if err != nil {
+		t.Fatalf("failed to read pending file: %v", err)
+	}
+	var res map[string]any
+	if err := json.Unmarshal(data, &res); err != nil {
+		t.Fatalf("failed to unmarshal JSON: %v", err)
+	}
+	if res["zero_delta"] != true || res["total_count"] != float64(0) {
+		t.Fatalf("expected zero_delta true, got: %+v", res)
+	}
+
+	// Case 2: With Diffs
+	diffOps := []models.SyncFileOp{
+		{Path: "diff1.txt", Action: "COPIED"},
+		{Path: "diff2.txt", Action: "DELETED"},
+	}
+	r.handleResyncPreviewOutcome("run_diff", "test_prof", diffOps)
+	data2, err := os.ReadFile(pendingFile)
+	if err != nil {
+		t.Fatalf("failed to read pending file: %v", err)
+	}
+	var res2 map[string]any
+	if err := json.Unmarshal(data2, &res2); err != nil {
+		t.Fatalf("failed to unmarshal JSON: %v", err)
+	}
+	if res2["zero_delta"] != false || res2["total_count"] != float64(2) {
+		t.Fatalf("expected zero_delta false and total 2, got: %+v", res2)
+	}
+	if r.FSM.Current() != engine.StateReviewRequired {
+		t.Fatalf("expected FSM state REVIEW_REQUIRED, got %v", r.FSM.Current())
 	}
 }

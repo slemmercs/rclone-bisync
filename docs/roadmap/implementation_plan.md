@@ -1,36 +1,28 @@
-# Implementation Plan: Portable Configuration Bundle & Architecture Alignment
+# Implementation Plan: Cockpit UI/UX Polish & Ergonomics (v1.1.0)
 
 ## Proposed Changes
 
-Author the comprehensive technical design specification for the **Portable Configuration Bundle & Host Migration** system, register it within the design registry, update the strategic roadmap and tactical backlog, and correct the legacy diagram annotation in the architecture overview.
+Refine the Bisync Hub Vue 3 cockpit and Go profile-hydration layer for `v1.1.0` to decongest the top header into a deliberate two-tier bar, merge the floating status footer into the pinned `LogDock` with auto-collapse on the Telemetry tab, streamline `FleetProfileCard` with direct profile editing and audit-hydrated `Last Run` metrics, group destructive sync operations under a `More Actions ▾` menu, and unify `ConflictReviewModal` and `ModalPendingDeletions` into a single 3-tab **Safety & Conflict Review** modal.
 
 ### Affected Components & Packages
 
-- `docs/design/portable_configuration_bundle_design_specification.md`: Concrete design specification covering multi-artifact inventory (`bisync.env`, `rc-secrets.env`, `profiles.json`, `profiles_history.json`, remote metadata), wire format schemas, Argon2id/AES-256-GCM encryption, redacted vs. encrypted export modes, 4-stage atomic transactional import, base path remapping, and UI/CLI contracts.
-- `docs/design/README.md`: Register the new design specification in the Master Specifications Registry and Domain Groupings.
-- `docs/architecture/ARCHITECTURE_OVERVIEW.md`: Correct line 57 diagram node from `rclone rcd --rc-no-auth / loopback` to `rclone rcd --rc-user/--rc-pass / loopback`.
-- `docs/roadmap/ROADMAP.md`: Add "Portable Configuration Bundle & Host Migration" to Horizon 1 (v1.1.0 Storage Expansion & Homelab Packaging) alongside containerization.
-- `docs/roadmap/backlog.md`: Add prioritized engineering backlog item with SP estimate, scope, and design references.
-
-### Technical Strategy & Data Flow
-
-- Dual export modes:
-  - Sanitized Mode (`mode=sanitized`): Credential redaction via `security.RedactSecrets` for safe sharing, version control, and template export.
-  - Encrypted Mode (`mode=encrypted`): Argon2id + AES-256-GCM symmetric encryption for complete disaster recovery preserving credentials and tokens.
-- 4-Stage Transactional Import Pipeline:
-  - Stage 1: Integrity & Decryption Gate (SHA-256 manifest and AES-GCM verification).
-  - Stage 2: Dry-run Conflict Analysis & Base Path Remapping preview.
-  - Stage 3: Automatic pre-import safety snapshot (`.bhub` backup).
-  - Stage 4: Atomic POSIX file writes and Rclone RC API config updates.
-
-### Safety & Error Handling
-
-- Follow POSIX advisory locking and atomic `.tmp.<pid>` rename invariants per ADR-015 and ADR-016.
-- Strict path confinement and credential sanitization before export serialization.
+- `dashboard/frontend/src/components/AppHeader.vue`: Convert header into an explicit two-tier layout (Row 1: Brand/Daemon/MCP status + Navigation tabs; Row 2: Active Profile badge/selector + Action toolbar).
+- `dashboard/frontend/src/components/header/HeaderProfileControl.vue`: Update profile manager trigger icon to `pi-sliders-h` (`title="Open Sync Profiles Manager"`).
+- `dashboard/frontend/src/components/header/HeaderActionToolbar.vue`: Remove redundant `Logs` button, consolidate review alerts into a single pulsing `Safety Review` button, and dynamically label primary sync button `Sync: <Profile Name>`.
+- `dashboard/frontend/src/App.vue`: Eliminate floating status `<footer>`, clean up bottom clearance padding on `<main>`, and forward direct profile edit events to `ProfileManagerModal`.
+- `dashboard/frontend/src/stores/logs.ts`: Add `isAutoCollapsed` state and `autoCollapseForTelemetry(isTelemetryTab: boolean)`.
+- `dashboard/frontend/src/components/LogDock.vue`: Merge engine activity, speed, and queue counters into the left side of the bottom bar, and position `Live Sync Log Dock` and window controls on the right.
+- `dashboard/frontend/src/components/fleet/FleetKpiRibbon.vue`: Rename `Active Workloads` KPI card to `Enabled Profiles`.
+- `dashboard/frontend/src/components/fleet/FleetProfileCard.vue`: Make card body clickable for profile selection, right-align action buttons, add `[✎ Edit]` button opening `ProfileManagerModal` in edit mode, and format `Last Run` as relative time + duration (`3m ago (16.3s)`).
+- `internal/server/handlers_profiles.go`: Add `hydrateProfilesFromAudit` to hydrate `LastSync` and `LastDurationSec` from `SYNC_EXECUTED` audit records if nil.
+- `dashboard/frontend/src/views/ViewTelemetry.vue`: Group `Resync (Baseline)` and `Force Sync` into a `More Actions ▾` split dropdown with 1-line explanations, and auto-collapse `LogDock` on entry.
+- `dashboard/frontend/src/components/ConflictReviewModal.vue`: Consolidate `ConflictReviewModal` and `ModalPendingDeletions` into a unified 3-tab modal (`Conflicts (N)`, `Pending Deletions (N)`, `Resync Diff Preview (N)`) with multi-select checkboxes and action buttons.
 
 ## Verification Plan
 
-- Full automated validation via `./scripts/check.sh all`.
-- Verification of markdown links, front matter, and diagram syntax.
+- Go backend tests: `go test -v -count=1 ./internal/server/... -run TestHandleListProfiles`
+- Frontend build & type check: `npm --prefix dashboard/frontend run build`
+- Full pre-flight quality check: `./scripts/check.sh all`
+
 
 

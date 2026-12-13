@@ -17,25 +17,24 @@ defineEmits<{
 </script>
 
 <template>
-  <header class="bg-carbon-900 border-b border-carbon-700 px-6 py-3 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-50 shadow-md">
-    <!-- Brand & Control Plane Identity -->
-    <HeaderBrandStatus />
+  <header class="bg-carbon-900 border-b border-carbon-700 px-6 py-2.5 flex flex-col gap-2 sticky top-0 z-50 shadow-md">
+    <!-- Tier 1: Brand & Control Plane Identity + Navigation Tabs -->
+    <div class="flex items-center justify-between gap-4 flex-wrap">
+      <HeaderBrandStatus />
 
-    <!-- Navigation Tabs -->
-    <HeaderNavigation
-      :active-tab="activeTab"
-      @update:active-tab="$emit('update:activeTab', $event)"
-    />
+      <HeaderNavigation
+        :active-tab="activeTab"
+        @update:active-tab="$emit('update:activeTab', $event)"
+      />
+    </div>
 
-    <!-- Profile Selector, FSM Badge & Action Center -->
-    <div class="flex items-center gap-3">
-      <!-- Profile Picker & FSM State Badge -->
+    <!-- Tier 2: Profile Selector, FSM Badge + Action Toolbar -->
+    <div class="border-t border-carbon-800/80 pt-2 flex items-center justify-between gap-3 flex-wrap">
       <HeaderProfileControl
         @open-profiles="$emit('openProfiles')"
         @open-review="$emit('openReview')"
       />
 
-      <!-- Action Center & Utility Toolbar -->
       <HeaderActionToolbar
         :active-tab="activeTab"
         @open-review="$emit('openReview')"
@@ -45,3 +44,4 @@ defineEmits<{
     </div>
   </header>
 </template>
+

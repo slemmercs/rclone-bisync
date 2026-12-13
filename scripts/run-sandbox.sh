@@ -419,6 +419,13 @@ echo "🔐 Seeding and verifying cryptographic audit ledger in: $SANDBOX_DIR/aud
 "$BIN_PATH" audit seed --env-file "$SANDBOX_DIR/bisync.env"
 "$BIN_PATH" audit verify --env-file "$SANDBOX_DIR/bisync.env"
 
+# 10b. Initialize baseline bisync cache for prof_backup so live sync executes cleanly
+rclone bisync "$SANDBOX_DIR/local/projects" "backup_remote:" \
+    --config "$SANDBOX_DIR/rclone.conf" \
+    --cache-dir "$SANDBOX_DIR/cache" \
+    --resync \
+    --check-access >/dev/null 2>&1 || true
+
 # 11. Handle dry-run mode
 if [[ "$DRY_RUN" == "true" ]]; then
     echo ""
@@ -430,7 +437,7 @@ if [[ "$DRY_RUN" == "true" ]]; then
     echo "  - Rollback snapshots seeded in profiles_history.json: prof_sandbox (v1)"
     echo "  - Review session seeded: rev-sandbox-2026 (3 conflicts, 2 deletions)"
     echo "  - Dedupe duplicates seeded: report.txt, hash_match_file.bin"
-    echo "  - Cryptographic audit chain: 5 blocks verified in audit.db"
+    echo "  - Cryptographic audit chain: 6 blocks verified in audit.db"
     echo "=================================================================="
     exit 0
 fi

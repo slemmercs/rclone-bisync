@@ -1,7 +1,8 @@
 <script setup lang="ts">
 defineProps<{
   totalProfiles: number
-  activeWorkloads: number
+  enabledProfiles?: number
+  activeWorkloads?: number
   engineState: string
   pendingReview: boolean
 }>()
@@ -20,11 +21,11 @@ defineProps<{
       </div>
     </div>
 
-    <!-- Active Workloads KPI -->
+    <!-- Enabled Profiles KPI -->
     <div class="bg-carbon-900 border border-carbon-700 rounded-lg p-3.5 flex items-center justify-between shadow-sm">
       <div>
-        <span class="text-xs uppercase tracking-wider text-carbon-400 font-mono">Active Workloads</span>
-        <p class="text-2xl font-bold text-emerald-400 mt-1">{{ activeWorkloads }}</p>
+        <span class="text-xs uppercase tracking-wider text-carbon-400 font-mono">Enabled Profiles</span>
+        <p class="text-2xl font-bold text-emerald-400 mt-1">{{ enabledProfiles ?? activeWorkloads ?? 0 }}</p>
       </div>
       <div class="h-10 w-10 rounded-md bg-emerald-950/40 border border-emerald-600/40 flex items-center justify-center text-emerald-400">
         <i class="pi pi-check-circle text-lg"></i>

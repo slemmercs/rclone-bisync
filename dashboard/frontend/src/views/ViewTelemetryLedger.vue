@@ -162,15 +162,15 @@
                 [{{ cluster.entry.profile_name || cluster.entry.profile_id }}]
               </button>
 
-              <!-- Run ID Badge (opens daemon modal) -->
+              <!-- Run / Job ID Badge (opens daemon modal) -->
               <button
-                v-if="cluster.entry.run_id"
+                v-if="cluster.entry.job_id || cluster.entry.run_id"
                 type="button"
                 @click.stop="logsStore.openDaemonModal(cluster.entry)"
                 class="px-1.5 py-0.5 rounded bg-carbon-elevated text-slate-300 hover:text-electric-blue hover:border-electric-blue/50 font-mono text-[9px] border border-carbon-border shrink-0 transition-colors cursor-pointer"
-                :title="'View daemon logs for run: ' + cluster.entry.run_id"
+                :title="'View daemon logs for ' + (cluster.entry.job_id ? 'job #' + cluster.entry.job_id : '') + (cluster.entry.run_id ? ' (' + cluster.entry.run_id + ')' : '')"
               >
-                run:{{ cluster.entry.run_id.length > 8 ? cluster.entry.run_id.substring(0, 8) : cluster.entry.run_id }}
+                {{ formatRunBadge(cluster.entry) }}
               </button>
 
               <!-- Audit Action Badge -->
@@ -297,7 +297,7 @@ import { useAppStore } from '../stores/app'
 import { useToastNotification } from '../composables/useToastNotification'
 import { useLogClipboardExport, getAuditActionBadgeClass } from '../composables/useLogFilteringAndExport'
 import type { LogEntry } from '../types/logs'
-import { getEntryPath } from '../utils/logClustering'
+import { getEntryPath, formatRunBadge } from '../utils/logClustering'
 
 const logsStore = useLogsStore()
 const profilesStore = useProfilesStore()

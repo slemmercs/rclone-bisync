@@ -18,6 +18,7 @@ export const useLogsStore = defineStore('logs', () => {
   const loading = ref<boolean>(false)
   const error = ref<string | null>(null)
   const dockHeightPreset = ref<DockHeightPreset>('collapsed')
+  const isAutoCollapsed = ref<boolean>(false)
 
   // Timeline Ledger state
   const rawBisyncLogs = ref<LogEntry[]>([])
@@ -60,10 +61,22 @@ export const useLogsStore = defineStore('logs', () => {
   })
 
   function toggleDock(preset?: DockHeightPreset) {
+    isAutoCollapsed.value = false
     if (preset) {
       dockHeightPreset.value = preset
     } else {
       dockHeightPreset.value = dockHeightPreset.value === 'collapsed' ? 'docked' : 'collapsed'
+    }
+  }
+
+  function autoCollapseForTelemetry(isTelemetryTab: boolean) {
+    if (isTelemetryTab) {
+      if (dockHeightPreset.value !== 'collapsed') {
+        dockHeightPreset.value = 'collapsed'
+        isAutoCollapsed.value = true
+      }
+    } else if (isAutoCollapsed.value) {
+      isAutoCollapsed.value = false
     }
   }
 
@@ -222,8 +235,10 @@ export const useLogsStore = defineStore('logs', () => {
     error,
     dockHeightPreset,
     isDockOpen,
+    isAutoCollapsed,
     filteredLogs,
     toggleDock,
+    autoCollapseForTelemetry,
     fetchLogs,
     fetchAuditLogs,
     // Timeline ledger

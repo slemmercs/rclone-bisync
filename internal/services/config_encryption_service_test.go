@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
@@ -427,5 +428,31 @@ func TestConfigEncryptionService_RestartDaemon(t *testing.T) {
 	}
 	if !clientQuitCalled {
 		t.Errorf("expected client.Quit to be invoked when PIDs mismatch (sandbox/container scenario)")
+	}
+}
+
+func TestConfigEncryptionService_DefaultCommandRunner(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	// Successful execution
+	out, err := DefaultCommandRunner(ctx, "echo", nil, "hello-encryption")
+	if err != nil {
+		t.Fatalf("expected echo to succeed, got: %v", err)
+	}
+	if out != "hello-encryption" {
+		t.Fatalf("expected 'hello-encryption', got '%s'", out)
+	}
+
+	// Failed execution (nonexistent binary)
+	_, err = DefaultCommandRunner(ctx, "nonexistent-rclone-bin-xyz-1234", nil)
+	if err == nil {
+		t.Fatal("expected error for nonexistent binary")
+	}
+
+	// Failed command with stderr output
+	_, err = DefaultCommandRunner(ctx, "sh", nil, "-c", "echo 'failed message' >&2; exit 1")
+	if err == nil || !strings.Contains(err.Error(), "failed message") {
+		t.Fatalf("expected stderr output in error message, got: %v", err)
 	}
 }

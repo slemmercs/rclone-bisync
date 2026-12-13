@@ -19,6 +19,9 @@ export const useProfilesStore = defineStore('profiles', () => {
   const error = ref<string | null>(null)
   const integrityModalOpen = ref<boolean>(false)
   const integrityTargetProfileId = ref<string | null>(null)
+  const profileManagerOpen = ref<boolean>(false)
+  const profileManagerTab = ref<'list' | 'create' | 'edit' | 'history'>('list')
+  const editingProfile = ref<Profile | null>(null)
 
   const activeProfile = computed<Profile | null>(() => {
     if (!selectedProfileId.value && profiles.value.length > 0) {
@@ -200,6 +203,17 @@ export const useProfilesStore = defineStore('profiles', () => {
     return api.post<FilterSimulationResponse>(`/api/profiles/${encodeURIComponent(pId)}/filters/simulate`, req)
   }
 
+  function openProfileManager(tab: 'list' | 'create' | 'edit' | 'history' = 'list', profile: Profile | null = null) {
+    profileManagerTab.value = tab
+    editingProfile.value = profile
+    profileManagerOpen.value = true
+  }
+
+  function closeProfileManager() {
+    profileManagerOpen.value = false
+    editingProfile.value = null
+  }
+
   return {
     profiles,
     history,
@@ -208,6 +222,11 @@ export const useProfilesStore = defineStore('profiles', () => {
     error,
     integrityModalOpen,
     integrityTargetProfileId,
+    profileManagerOpen,
+    profileManagerTab,
+    editingProfile,
+    openProfileManager,
+    closeProfileManager,
     activeProfile,
     enabledProfiles,
     archivedProfiles,
