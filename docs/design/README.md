@@ -25,6 +25,7 @@ While **[Architecture Decision Records (ADRs)](../architecture/adr/README.md)** 
 | **[Rclone RC Integration Framework](rclone-rc-framework.md)** | Architecture & Remote | [ADR-002](../architecture/adr/ADR-002-Rclone-As-Source-Of-Truth.md), [ADR-015](../architecture/adr/ADR-015-Rclone-RCD-Supervision-And-Atomic-Secret-Lifecycle.md), [ADR-017](../architecture/adr/ADR-017-Virtual-Remote-Overlay-Topology-And-Incompatibility-Guards.md) | `Shipped` | Process supervision, HTTP connection pooling, retry policies, async job tracking (`job/status`), remote operations, and virtual remote topologies. |
 | **[System Integration Architecture Specification](system_integration_architecture_specification.md)** | System Architecture | Cross-Cutting | `Shipped` | End-to-end component coordination across Runner, Compiler, Audit, Heuristics, and Remote Auth subsystems. |
 | **[Operational Visibility & Queued Uploads](operational_visibility_and_queued_upload_specification.md)** | Storage & Operations | [ADR-002](../architecture/adr/ADR-002-Rclone-As-Source-Of-Truth.md), [ADR-018](../architecture/adr/ADR-018-Non-Blocking-Upload-Dock-And-Explorer-Out-Of-Band-IO.md) | `Shipped` | Remote cloud links, asynchronous upload dock queuing, and non-blocking background transfer monitoring. |
+| **[Portable Configuration Bundle](portable_configuration_bundle_design_specification.md)** | Configuration & Disaster Recovery | [ADR-002](../architecture/adr/ADR-002-Rclone-As-Source-Of-Truth.md), [ADR-005](../architecture/adr/ADR-005-Local-First-Architecture.md), [ADR-015](../architecture/adr/ADR-015-Rclone-RCD-Supervision-And-Atomic-Secret-Lifecycle.md), [ADR-016](../architecture/adr/ADR-016-Configuration-Snapshots-And-One-Click-Rollback.md) | `Draft` | Multi-artifact `.bhub` bundle, Argon2id + AES-256-GCM encryption, sanitized blueprint vs. encrypted backup, 4-stage atomic import, and base path remapping. |
 | **[Remote Mount Manager & Pooled Storage Engine](remote_mount_manager.md)** | Storage & Mounts | [ADR-002](../architecture/adr/ADR-002-Rclone-As-Source-Of-Truth.md) | `Draft` | On-demand VFS streaming mounts via Rclone RC (`mount/mount`), multi-cloud storage pooling, and mount lifecycle management. |
 
 ---
@@ -44,6 +45,7 @@ While **[Architecture Decision Records (ADRs)](../architecture/adr/README.md)** 
 ### 3. Execution Engine & Configuration
 - **[bisync_operational_flags.md](bisync_operational_flags.md)**: 3-tier operational flags hierarchy, security allowlisting, and cloud provider presets.
 - **[profile-manager.md](profile-manager.md)**: Profile lifecycle, multi-tenant isolation, cron scheduling, and runtime context.
+- **[portable_configuration_bundle_design_specification.md](portable_configuration_bundle_design_specification.md)**: Unified `.bhub` bundle format, Argon2id/AES-256-GCM encryption, sanitized blueprints, and 4-stage atomic import pipeline.
 - **[system_integration_architecture_specification.md](system_integration_architecture_specification.md)**: Subsystem orchestration and cross-domain data contracts.
 
 ### 4. Telemetry, Security & Audit

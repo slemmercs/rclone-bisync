@@ -54,7 +54,7 @@ flowchart TB
         end
 
         subgraph RcloneProcess ["Supervised Child Process"]
-            RcloneRCD["Rclone Daemon\n(rclone rcd --rc-no-auth / loopback)"]
+            RcloneRCD["Rclone Daemon\n(rclone rcd --rc-user/--rc-pass / loopback)"]
         end
     end
 
