@@ -594,6 +594,8 @@ export interface PendingDeletionsData {
   total_count: number
   source: string
   target_action: string
+  condition?: string
+  error_type?: string
   message?: string
   files: string[]
   timestamp?: number

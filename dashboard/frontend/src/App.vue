@@ -116,6 +116,7 @@ onUnmounted(() => {
     <!-- Interactive Modals -->
     <ConflictReviewModal
       :visible="showReviewModal || reviewStore.modalOpen"
+      :initial-tab="reviewStore.activeTab"
       @update:visible="(val) => { showReviewModal = val; reviewStore.modalOpen = val }"
     />
     <ProfileManagerModal
