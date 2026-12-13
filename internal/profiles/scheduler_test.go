@@ -923,6 +923,13 @@ func TestScheduler_ClearQueue(t *testing.T) {
 		t.Fatalf("expected 2 jobs queued, got %d", sched.GetQueueLength())
 	}
 
+	queued := sched.GetQueuedProfileIDs()
+	if len(queued) != 2 {
+		t.Fatalf("unexpected queued profile IDs count: %v", queued)
+	}
+
+	_ = sched.GetActiveSignature()
+
 	// Clear queue
 	cleared := sched.ClearQueue()
 	if cleared != 2 {

@@ -1757,3 +1757,25 @@ func TestHTTPAccessLogLevel(t *testing.T) {
 		t.Fatalf("expected /api/nonexistent_endpoint to be logged at Warn, got %+v", errorRecord)
 	}
 }
+
+func TestServer_FormatMajorMinorVersion_And_Writer(t *testing.T) {
+	s := &Server{Version: "v1.2.3"}
+	if got := s.FormatMajorMinorVersion(); got != "v1.2" {
+		t.Fatalf("expected v1.2, got %s", got)
+	}
+
+	rec := httptest.NewRecorder()
+	sw := &statusRecordingWriter{ResponseWriter: rec}
+	if sw.Status() != http.StatusOK {
+		t.Fatalf("expected 200, got %d", sw.Status())
+	}
+	sw.WriteHeader(http.StatusAccepted)
+	if sw.Status() != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d", sw.Status())
+	}
+	sw.Flush()
+	n, err := sw.Write([]byte("ok"))
+	if err != nil || n != 2 {
+		t.Fatalf("unexpected write result: %d, %v", n, err)
+	}
+}

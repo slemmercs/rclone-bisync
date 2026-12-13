@@ -258,3 +258,30 @@ func TestValidateRemote_IncompatibilityGuards(t *testing.T) {
 		t.Errorf("unexpected error message: %v", err)
 	}
 }
+
+func TestService_QueueMethods(t *testing.T) {
+	// Nil service / scheduler safe handling
+	var nilSvc *Service
+	if nilSvc.IsQueuePaused() {
+		t.Fatal("expected false for nil service IsQueuePaused")
+	}
+	if err := nilSvc.CancelQueuedJob("prof-1"); err == nil {
+		t.Fatal("expected error for nil service CancelQueuedJob")
+	}
+	if n := nilSvc.ClearQueue(); n != 0 {
+		t.Fatalf("expected 0 for nil service ClearQueue, got %d", n)
+	}
+
+	tmpDir := t.TempDir()
+	store, _ := NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
+	sched := NewScheduler(store, nil)
+	svc := NewService(store, nil, sched)
+
+	if svc.IsQueuePaused() {
+		t.Fatal("expected false for running scheduler")
+	}
+	sched.PauseDispatcher()
+	if !svc.IsQueuePaused() {
+		t.Fatal("expected true after pausing dispatcher")
+	}
+}
