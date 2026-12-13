@@ -25,6 +25,15 @@ All historical releases, delivered epics, and version changelogs (from initial a
 
 👉 **[View All Delivered Releases on GitHub](https://github.com/slemmercs/rclone-bisync/releases)**
 
+### Production Milestone: v1.1.0 Cockpit UI/UX Polish & Review Cockpit
+- **Two-Tier Header & Dynamic Profile Sync Control**: Clear hierarchical separation between primary navigation tabs and active profile context, dynamic `Sync: <Profile Name>` button with responsive truncation, and streamlined quick-actions.
+- **Unified 3-Tab Safety & Conflict Review Modal**: Consolidated sync conflicts, pending deletions (`--max-delete`), and resync baseline diff previews into a single high-efficiency cockpit (`ConflictReviewModal.vue`) with multi-select batch resolution, path search, and single-click execution.
+- **Unified Safety Alert Routing**: Consolidated ambiguous multi-badge header alerts into a single prioritized review trigger navigating directly into the active review tab.
+- **Fleet Overview Ergonomics & Audit Fallback Hydration**: Enabled profiles KPI ribbon, whole-card selection, right-aligned action buttons, humanized relative run durations (`Last Run: 3m ago (16.3s)`), direct `[✎ Edit]` routing into `ProfileManagerModal`, and backend `hydrateProfilesFromAudit` fallback for uninitialized profile states.
+- **Destructive Sync Action Protection**: Isolated `Resync (Baseline)` and `Force Sync` operations under a `More Actions ▾` split dropdown with guidance descriptions and click-outside dismissal.
+- **Distinctive Run & Job Ledger Badges**: Replaced static prefix truncation with `formatRunBadge` and `formatShortRunId`, prioritizing RC `job_id` or unique time/entropy identifiers.
+- **Automated Sandbox Baseline Initialization**: Pre-initialized bisync baseline cache in `run-sandbox.sh` and seeded secondary profile executions to ensure zero-error initial test runs.
+
 ### Production Milestone: v1.0.0 General Availability (GA)
 - **Control-Plane Safety Gates & `--resync` Diff Barrier (`#100`)**: Service-layer baseline dry-run verification gate (`internal/profiles/resync_gate.go`) with automated downgrade, cryptographically signed TTL confirmation tickets (`internal/core/security/ticket.go`), `--confirm-resync` CLI flag, zero-delta fast-tracking, and candidate extraction into `RESYNC_BASELINE` review sessions.
 - **Post-Sync Deep Integrity Verification Engine (`#100`)**: Background asynchronous parity auditing (`operations/check` and `cryptcheck`), cryptographic audit ledger events (`INTEGRITY_VERIFIED` / `INTEGRITY_DRIFT_DETECTED`), and interactive verification modal (`ModalIntegrityVerify.vue`).
