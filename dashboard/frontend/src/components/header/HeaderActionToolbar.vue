@@ -326,7 +326,7 @@ function handleOpenSafetyReview() {
       :title="'Trigger sync for ' + (profilesStore.activeProfile?.name || 'active profile')"
     >
       <i class="pi pi-play text-xs"></i>
-      <span class="truncate max-w-[140px]">Sync: {{ profilesStore.activeProfile?.name || 'Profile' }}</span>
+      <span class="truncate max-w-[140px] sm:max-w-[200px] xl:max-w-[260px]">Sync: {{ profilesStore.activeProfile?.name || 'Profile' }}</span>
     </button>
 
     <!-- Bandwidth Throttling Popover -->
