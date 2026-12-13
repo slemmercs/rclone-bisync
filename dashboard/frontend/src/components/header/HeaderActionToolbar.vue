@@ -89,21 +89,6 @@ async function handleRunSync() {
 
 <template>
   <div class="flex items-center gap-3">
-    <!-- Log Dock Toggle Button -->
-    <button
-      type="button"
-      @click="logsStore.toggleDock()"
-      class="flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-mono transition-colors cursor-pointer"
-      :class="logsStore.isDockOpen ? 'bg-electric-950/80 border-electric-500 text-electric-300' : 'bg-carbon-850 hover:bg-carbon-800 border-carbon-700 text-carbon-300'"
-      title="Toggle Bisync Log Dock"
-    >
-      <i class="pi pi-terminal text-xs"></i>
-      <span>Logs</span>
-      <span class="px-1 py-0.2 rounded bg-carbon-900 border border-carbon-700 text-[10px] text-carbon-400">
-        {{ logsStore.logs.length }}
-      </span>
-    </button>
-
     <!-- Execution Queue Manager Pill -->
     <button
       type="button"
@@ -286,9 +271,10 @@ async function handleRunSync() {
       :class="fsmStore.canTrigger
         ? 'bg-electric-600 hover:bg-electric-500 text-white shadow-electric-900/30'
         : 'bg-carbon-800 text-carbon-500 border border-carbon-700'"
+      :title="'Trigger sync for ' + (profilesStore.activeProfile?.name || 'active profile')"
     >
       <i class="pi pi-play text-xs"></i>
-      <span>Sync Now</span>
+      <span class="truncate max-w-[140px]">Sync: {{ profilesStore.activeProfile?.name || 'Profile' }}</span>
     </button>
 
     <!-- Bandwidth Throttling Popover -->
