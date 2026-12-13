@@ -118,7 +118,7 @@ func TestLoadConfigSuccess(t *testing.T) {
 	if cfg.ReviewBackupTTLHours != 48.0 {
 		t.Errorf("expected default 48.0 review backup TTL hours, got %f", cfg.ReviewBackupTTLHours)
 	}
-	if cfg.GlobalDefaults.MaxDelete != 50 || !cfg.GlobalDefaults.CanaryValidation || cfg.GlobalDefaults.ConflictResolve != "newer" {
+	if cfg.GlobalDefaults.MaxDelete != 50 || !cfg.GlobalDefaults.CanaryValidation || cfg.GlobalDefaults.ConflictResolve != "newer" || !cfg.GlobalDefaults.LockExplorerRemote {
 		t.Errorf("expected canonical global defaults, got: %+v", cfg.GlobalDefaults)
 	}
 }
@@ -249,5 +249,32 @@ func TestLoadConfig_MCPDefaultsAndOverrides(t *testing.T) {
 	}
 	if cfg2.MCPPort != 9090 {
 		t.Errorf("expected MCPPort 9090, got %d", cfg2.MCPPort)
+	}
+}
+
+func TestLoadConfig_LockExplorerRemote(t *testing.T) {
+	tmpDir := t.TempDir()
+	os.Setenv("RC_PASS", "testpass")
+	defer os.Unsetenv("RC_PASS")
+
+	// 1. Defaults to true when unset
+	cfg1, err := LoadConfig(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadConfig failed: %v", err)
+	}
+	if !cfg1.GlobalDefaults.LockExplorerRemote {
+		t.Errorf("expected LockExplorerRemote true by default, got false")
+	}
+
+	// 2. Explicitly override to false via env
+	os.Setenv("GLOBAL_LOCK_EXPLORER_REMOTE", "false")
+	defer os.Unsetenv("GLOBAL_LOCK_EXPLORER_REMOTE")
+
+	cfg2, err := LoadConfig(tmpDir)
+	if err != nil {
+		t.Fatalf("LoadConfig failed: %v", err)
+	}
+	if cfg2.GlobalDefaults.LockExplorerRemote {
+		t.Errorf("expected LockExplorerRemote false when overridden, got true")
 	}
 }
