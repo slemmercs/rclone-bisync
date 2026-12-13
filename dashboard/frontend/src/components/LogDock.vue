@@ -225,15 +225,15 @@
             {{ log.profile_name || log.profile_id }}
           </span>
 
-          <!-- Run ID Button -->
+          <!-- Run / Job ID Button -->
           <button
-            v-if="log.run_id"
+            v-if="log.job_id || log.run_id"
             type="button"
             @click.stop="logsStore.openDaemonModal(log)"
             class="text-[9px] px-1.5 py-0.2 rounded bg-carbon-800 hover:bg-indigo-950 text-electric-400 hover:text-white border border-carbon-700 hover:border-indigo-600 shrink-0 transition-colors cursor-pointer"
-            :title="'Open correlated daemon logs for run ' + log.run_id"
+            :title="'Open correlated daemon logs for ' + (log.job_id ? 'job #' + log.job_id : '') + (log.run_id ? ' (' + log.run_id + ')' : '')"
           >
-            run:{{ log.run_id.length > 8 ? log.run_id.substring(0, 8) : log.run_id }}
+            {{ formatRunBadge(log) }}
           </button>
 
           <!-- Clickable File Path Chip -->
@@ -276,7 +276,7 @@ import { useQueueStore } from '../stores/queue'
 import { useToastNotification } from '../composables/useToastNotification'
 import { useLogClipboardExport, getActionBadgeClass } from '../composables/useLogFilteringAndExport'
 import type { LogEntry } from '../types/logs'
-import { getEntryPath } from '../utils/logClustering'
+import { getEntryPath, formatRunBadge } from '../utils/logClustering'
 
 const logsStore = useLogsStore()
 const explorerStore = useExplorerStore()
