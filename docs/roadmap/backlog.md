@@ -58,7 +58,21 @@ This backlog maintains the tactical, prioritized engineering queue for **Bisync 
 
 ---
 
-### 5. Native Browser Notifications
+### 5. Portable Configuration Bundle & Host Migration
+- **Estimate**: 6–8h | 5 SP
+- **Priority**: Planned (v1.1)
+- **Objective**: Full-fleet portable configuration export/import for disaster recovery, host migrations, and Docker container stacks (#99).
+- **Scope & Architecture**:
+  - Packaging engine compiling `bisync.env`, `rc-secrets.env`, `profiles.json`, `profiles_history.json`, and Rclone remote metadata into a unified `.bhub` envelope.
+  - Dual export modes: Sanitized Blueprint (`security.RedactSecrets`) vs. Encrypted Full Backup (`Argon2id` + `AES-256-GCM`).
+  - 4-stage transactional import engine with pre-flight dry-run path remapping, pre-import safety snapshots, and atomic Rclone RC remote replay.
+  - Dedicated Cockpit UI (*Settings* $\rightarrow$ *Portability & Backup*) and CLI commands (`rclone-bisync config export/import`).
+- **Key Files**: `internal/services/portability_service.go`, `internal/models/portability.go`, `internal/server/handlers_portability.go`, `cmd/config.go`, `dashboard/frontend/src/views/SettingsPortabilityTab.vue`.
+- **Design Reference**: [`docs/design/portable_configuration_bundle_design_specification.md`](../design/portable_configuration_bundle_design_specification.md)
+
+---
+
+### 6. Native Browser Notifications
 - **Estimate**: 3–4h | 2 SP
 - **Priority**: Minor UI (v1.1)
 - **Objective**: HTML5 Web Notification API alerting operator when safety barriers trigger (`TOO_MANY_DELETES`), sync jobs fail, or conflict reviews are pending.

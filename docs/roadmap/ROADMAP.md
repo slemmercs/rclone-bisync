@@ -69,6 +69,13 @@ The immediate focus following the production `v1.0.0` GA release centers on cont
 #### 4. Opt-In OpenTelemetry Observability (OTel/OTLP)
 - Export sync run durations, transferred byte counts, lock contention wait periods, error rates, and daemon health metrics directly over standard OTLP (gRPC / HTTP) to Prometheus OTel receivers, OpenTelemetry Collectors, or Grafana Tempo/Mimir.
 
+#### 5. Portable Configuration Bundle & Host Migration
+- Multi-artifact `.bhub` bundle packaging `bisync.env`, `rc-secrets.env`, `profiles.json`, `profiles_history.json`, and remote topology definitions with SHA-256 manifests.
+- Dual security export modes: Sanitized Blueprint (safe for sharing, credentials scrubbed) vs. Encrypted Full Backup (Argon2id + AES-256-GCM passphrase protection).
+- 4-stage transactional import engine with pre-flight dry-run path remapping, pre-import safety snapshots, and atomic Rclone RC remote replay.
+- Dedicated Cockpit UI (*Settings* $\rightarrow$ *Portability & Backup*) and CLI commands (`rclone-bisync config export/import`).
+- Refer to [`docs/design/portable_configuration_bundle_design_specification.md`](../design/portable_configuration_bundle_design_specification.md).
+
 ---
 
 ### Horizon 2: Advanced Notifications & Real-Time Alerts
