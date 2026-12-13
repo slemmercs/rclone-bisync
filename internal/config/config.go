@@ -265,12 +265,13 @@ func LoadConfig(searchDirs ...string) (*Config, error) {
 		WatchdogTimeoutSec: getEnvInt("WATCHDOG_TIMEOUT", 5),
 
 		GlobalDefaults: GlobalDefaults{
-			MaxDelete:        getEnvInt("GLOBAL_MAX_DELETE", 50),
-			CanaryValidation: getEnvBool("GLOBAL_CANARY_VALIDATION", true),
-			ConflictResolve:  getEnv("GLOBAL_CONFLICT_RESOLVE", "newer"),
-			CompareMode:      getEnv("GLOBAL_COMPARE_MODE", "size,modtime"),
-			RemoveEmptyDirs:  getEnvBool("GLOBAL_REMOVE_EMPTY_DIRS", true),
-			CreateEmptyDirs:  getEnvBool("GLOBAL_CREATE_EMPTY_DIRS", true),
+			MaxDelete:          getEnvInt("GLOBAL_MAX_DELETE", 50),
+			CanaryValidation:   getEnvBool("GLOBAL_CANARY_VALIDATION", true),
+			ConflictResolve:    getEnv("GLOBAL_CONFLICT_RESOLVE", "newer"),
+			CompareMode:        getEnv("GLOBAL_COMPARE_MODE", "size,modtime"),
+			RemoveEmptyDirs:    getEnvBool("GLOBAL_REMOVE_EMPTY_DIRS", true),
+			CreateEmptyDirs:    getEnvBool("GLOBAL_CREATE_EMPTY_DIRS", true),
+			LockExplorerRemote: getEnvBool("GLOBAL_LOCK_EXPLORER_REMOTE", true),
 		},
 
 		Features: features,

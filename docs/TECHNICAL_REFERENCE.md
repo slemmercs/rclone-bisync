@@ -33,7 +33,7 @@ These defaults are inherited by all synchronization profiles unless explicitly o
 | `compare_mode` | String | `size,modtime` | **File divergence comparison strategy**. Options: `size,modtime` (fastest, standard), `size,modtime,checksum` (recommended for critical integrity), `checksum` (hash only), `modtime` (timestamp only). |
 | `remove_empty_dirs` | Boolean | `true` | When enabled, bisync cleans up empty directory structures left behind after file migrations or deletions. |
 | `create_empty_dirs` | Boolean | `true` | When enabled, bisync replicates empty directories from source to destination replicas. |
-| `lock_explorer_remote` | Boolean | `false` | When enabled, prevents arbitrary remote path browsing in the dual-pane file explorer, locking users to configured profile roots. |
+| `lock_explorer_remote` | Boolean | `true` | When enabled, prevents arbitrary remote path browsing in the dual-pane file explorer, locking users to configured profile roots. |
 | `custom_flags` | String | `""` | Pass-through CLI flags appended to every Rclone bisync execution (e.g. `--fast-list`, `--checkers 8`). |
 | `default_local_path` | String | `~/sync` | Suggested default base directory when creating new local replica endpoints. |
 | `default_remote_path` | String | `""` | Suggested default remote prefix/bucket for new profiles. |
