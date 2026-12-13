@@ -1,44 +1,31 @@
-# Implementation Plan: Control-Plane Safety Gates & Integrity Suite (Issue #100)
+# Implementation Plan: Production General Availability (v1.0.0 GA) Release
 
 ## Proposed Changes
 
-Implement a service-layer enforced safety gate for `--resync` operations, an asynchronous post-sync deep integrity verification engine (`operations/check` / `cryptcheck`), and an interactive filter & exclude rule simulator across the Go domain layer, REST API, MCP AI Agent server, CLI (`--confirm-resync`), and Vue 3 Cockpit SPA.
+Transition Bisync Hub from pre-release beta to official production **v1.0.0 General Availability (GA)**.
+
+This milestone consolidates the core safety control plane, WAL-resilient conflict and mass-deletion review workflows, local filesystem jail confinement, service-layer `--resync` safety gate, post-sync deep integrity checking (`operations/check`), interactive filter simulation, embedded Vue 3 Cockpit SPA, and the complete suite of 21 Architecture Decision Records (ADR-001 through ADR-021).
 
 ### Affected Components & Packages
 
-- `internal/core/security`: Shared `TicketManager` and cryptographically secure TTL ticket authority (with custom duration support).
-- `internal/mcp`: Alias confirmation ticket types to `internal/core/security` maintaining 100% backward compatibility.
-- `internal/models`: Add `internal/models/integrity.go` defining DTOs for resync gates, integrity verification, and filter simulation.
-- `internal/audit`: Add `INTEGRITY_VERIFIED` and `INTEGRITY_DRIFT_DETECTED` to audit taxonomy.
-- `internal/core/client`: Add `TriggerIntegrityCheck` for `POST /operations/check?_async=true` with `crypt` remote detection.
-- `internal/profiles`: Add `SafetySettings.DeepVerifyAfterSync`, `SyncOptions.ConfirmationToken`, `SyncOptions.ConfirmResync`, and `resync_gate.go` in `ProfileService`.
-- `internal/engine/runner`: Parse dry-run resync differences into review candidates and post-sync deep verify triggering.
-- `internal/services`: Add `IntegrityService` (`internal/services/integrity_service.go`) and `FilterSimulatorService` (`internal/services/filter_simulator.go`).
-- `internal/app`: Wire `TicketManager`, `IntegrityService`, and `FilterSimulatorService` into `Container`.
-- `internal/server`: Register integrity verification, filter simulation, and resync preview endpoints; gate unconfirmed resync calls.
-- `internal/mcp`: Add `bisync_verify_integrity` and `bisync_simulate_filters` tools.
-- `main.go`: Add `--confirm-resync` flag to `sync` subcommand.
-- `cmd/gendocs`: Update TypeScript generator if necessary and regenerate frontend AST models (`models.gen.ts`).
-- `dashboard/frontend/src`: Add `FilterSimulatorPanel.vue`, `ModalIntegrityVerify.vue`, and update `ConflictReviewModal.vue`.
+- `docs/roadmap/ROADMAP.md`: Codify v1.0.0 GA delivery, historical changelog synthesis through `v1.0.0-beta.40`, and recalibrate forward horizons for v1.1+.
+- `docs/roadmap/backlog.md`: Mark v1.0 foundational requirements as delivered and align sprint priorities with v1.1 horizons (Container Stack #99, Pure-RC Storage Toolbox #101, Remote Quota Visualization #102).
+- `docs/roadmap/task_plan.md`: Sequential execution plan for v1.0.0 GA documentation preparation and tagging.
 
 ### Technical Strategy & Data Flow
 
-- **Option 4 Architecture**: Domain-level safety enforcement. Any request with `resync=true` (unless `dryRun=true` or authorized via `ConfirmationToken` / `ConfirmResync`) is intercepted by `ProfileService.TriggerSyncWithOptions`.
-- **Zero-Delta vs Diff Review**: When the pre-sync dry-run baseline check produces 0 diffs, issue a 15-minute affirmative confirmation token (`ZeroDelta: true`). When differences are detected, create a `RESYNC_BASELINE` review session so operators can inspect candidate transfers before execution.
-- **Deep Integrity Audit**: Calls `POST /operations/check?_async=true` (passing `"crypt": true` when targeting encrypted remotes) and polls status until completion, appending results to `audit_ledger.db`.
-- **Filter Simulator**: Pure-Go Rclone filter/exclude compiler and evaluator testing against directory listings without modifying the remote.
+- Verify all 8 quality stages (`./scripts/check.sh all`) including Go race tests, AST TypeScript contract verification, Vue 3 type-checking, and LOC constraints.
+- Maintain single-binary zero-runtime-dependency invariant with embedded frontend assets.
+- Ensure full alignment between strategic horizons and active task backlog.
 
 ### Safety & Error Handling
 
-- Strict 400 LOC file length enforcement (`cmd/check`).
-- POSIX flock advisory isolation and atomic writes.
-- All mutating operations audited in SQLite tamper-evident ledger.
-- Local filesystem path containment jails (`filepath.Rel`).
+- Quality checks must execute cleanly with zero warnings or test failures.
+- No unstaged or dirty files left in working tree prior to tagging.
 
 ## Verification Plan
 
-- Unit tests: AAA tests with `httptest.NewServer` for `IntegrityService`, `FilterSimulatorService`, and `resync_gate`.
-- Contract tests: AST model parity verified via `cmd/check -contracts` and `cmd/gendocs`.
-- Frontend tests: `npm run type-check` and `npm run build`.
-- Pre-flight quality gates: `./scripts/check.sh all` (all 8 stages clean).
+- Full automated validation via `./scripts/check.sh all`.
+- Git status audit confirming clean working directory.
+
 

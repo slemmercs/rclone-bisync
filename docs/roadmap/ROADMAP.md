@@ -21,11 +21,21 @@ Bisync Hub exists to be the safest, most transparent, and most resilient way to 
 
 ## Delivered Releases & Milestone History
 
-All historical releases, delivered epics, and version changelogs (from initial architecture port through `v1.0.0-beta.36`) are documented in detail in our official release notes:
+All historical releases, delivered epics, and version changelogs (from initial architecture port through `v1.0.0` GA) are documented in detail in our official release notes:
 
 👉 **[View All Delivered Releases on GitHub](https://github.com/slemmercs/rclone-bisync/releases)**
 
-### Key Recently Delivered Capabilities (beta.28 – beta.36)
+### Production Milestone: v1.0.0 General Availability (GA)
+- **Control-Plane Safety Gates & `--resync` Diff Barrier (`#100`)**: Service-layer baseline dry-run verification gate (`internal/profiles/resync_gate.go`) with automated downgrade, cryptographically signed TTL confirmation tickets (`internal/core/security/ticket.go`), `--confirm-resync` CLI flag, zero-delta fast-tracking, and candidate extraction into `RESYNC_BASELINE` review sessions.
+- **Post-Sync Deep Integrity Verification Engine (`#100`)**: Background asynchronous parity auditing (`operations/check` and `cryptcheck`), cryptographic audit ledger events (`INTEGRITY_VERIFIED` / `INTEGRITY_DRIFT_DETECTED`), and interactive verification modal (`ModalIntegrityVerify.vue`).
+- **Interactive Filter & Exclude Rule Simulator (`#100`)**: Pure-Go Rclone glob-to-regex evaluator testing against live directory listings with canary skipping and safe path confinement, paired with frontend simulation panel (`FilterSimulatorPanel.vue`).
+- **Security Hardening & Trusted Reverse Proxy CIDR Verification**: Reverse proxy trust boundaries (`internal/server/proxy_trust.go`, `TRUSTED_PROXIES`), CSRF protection (`X-Dashboard-Request`), RFC 6761 local address validation, and Go stdlib CVE remediation.
+- **Frontend Decomposition & AST Contract Parity**: Consolidated badge and formatting utilities, AST TypeScript contract generator (`cmd/gendocs/ts_generator.go`), and strict schema synchronization (`cmd/check contracts`).
+- **Per-Profile Review Session Isolation**: Multi-profile review isolation preventing cross-profile sync blocking, and automated remote `.review_backups/` lifecycle pruning.
+- **Single-Binary Vue 3 Cockpit SPA**: Vite 8 + Vue 3 / PrimeVue 4 Cockpit Single-Page Application embedded directly in the static binary (`//go:embed dashboard/frontend/dist/*`) with zero external runtime dependencies.
+- **21 Codified Architecture Decision Records (`ADR-001` through `ADR-021`)**: Complete architectural specifications establishing defense-in-depth security, concurrency control, and crash-resilient atomicity.
+
+### Key Pre-v1.0 Epics (beta.28 – beta.36)
 - **Legacy Frontend Sundown & Default Cockpit SPA (`v1.0.0-beta.36`)**: Promoted Vite 8 + Vue 3 / PrimeVue 4 Cockpit Single-Page Application (SPA) to the default UI served at `GET /` and `GET /cockpit`, retired ~60 legacy files (~5,000 LOC), updated license & template safety validators, and resolved race conditions in deep file path navigation across tabs and dual panes (`applyTargetJump` / #96).
 - **Storage Control Plane FSM Hardening & Queued Upload Dock (`v1.0.0-beta.35`)**: Explicit finite state machine (`SyncFSM`), dynamic Rclone RC flag switcher, FIFO fair scheduler queue (`ModalQueueManager`), non-blocking asynchronous Upload Dock (`ModalUploadDock.vue`, `internal/services/upload_dock.go`), atomic `.env` lifecycle with daemon unlock, and full Vue 3 / PrimeVue 4 rewrite.
 - **Deduplication Workspace Hardening & 2MB RC Protection (`v1.0.0-beta.34`)**: Dedicated dedupe modal isolation, staged candidate drawer (`DedupeStagedDrawer.vue`), strict 2MB RC limit clamping, and `ActionDedupeBatchExecuted` audit taxonomy.
@@ -40,14 +50,24 @@ All historical releases, delivered epics, and version changelogs (from initial a
 
 ## Forward-Looking Horizons
 
-### Horizon 1: Target v1.0.0 General Availability (GA)
+### Horizon 1: v1.1.0 Storage Expansion & Homelab Packaging
 
-The immediate focus leading to the production `v1.0.0` GA milestone centers on homelab production hardening and standards-based observability.
+The immediate focus following the production `v1.0.0` GA release centers on containerized deployment, pure-RC storage virtualization, and standards-based observability:
 
-#### 1. Homelab Production Hardening & Standards Observability (OTel/OTLP) (Active / In-Flight)
-- **Reverse Proxy Header Normalization**: Support for standard proxy headers (`X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Proto`) with configurable trusted CIDR proxy subnets.
-- **Authentication Gateway Support**: Optional HTTP basic authentication or forward-auth middleware integration for secure exposure behind reverse proxies (Traefik, Caddy, Nginx).
-- **Native OpenTelemetry Instrumentation**: Export sync run durations, transferred byte counts, lock contention wait periods, error rates, and daemon health metrics directly over standard OTLP (gRPC / HTTP) to Prometheus OTel receivers, OpenTelemetry Collectors, or Grafana Tempo/Mimir.
+#### 1. Official Multi-Arch Container Stack (Docker / Compose) (#99)
+- Rootless multi-arch container images (`linux/amd64`, `linux/arm64`) with pre-packaged Rclone and Bisync Hub binaries.
+- Production `docker-compose.yml` templates with persistent volume mappings, environment secret injection, and healthcheck probes.
+
+#### 2. Pure-RC Storage Toolbox & Remote VFS Mounts (#101)
+- **Remote Mount Manager**: Supervise background Rclone VFS mount lifecycles directly over Rclone RC (`/mount/*`) on Linux (FUSE) with health keepalive probes and clean unmount handlers (`fusermount -u`).
+- **Storage Virtualization**: Provision stacked multi-cloud topologies (`union` + `chunker` + `crypt`) via Rclone RC `/config/create`.
+
+#### 3. Remote Quota Visualization & Trash Management (#102)
+- Visual storage capacity and usage indicators per cloud remote using `operations/about`.
+- Safe remote trash inspection and purge capabilities guarded by confirmation barriers.
+
+#### 4. Opt-In OpenTelemetry Observability (OTel/OTLP)
+- Export sync run durations, transferred byte counts, lock contention wait periods, error rates, and daemon health metrics directly over standard OTLP (gRPC / HTTP) to Prometheus OTel receivers, OpenTelemetry Collectors, or Grafana Tempo/Mimir.
 
 ---
 
