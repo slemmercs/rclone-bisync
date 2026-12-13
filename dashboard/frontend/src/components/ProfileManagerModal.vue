@@ -10,7 +10,11 @@ import ProfileFormTab from './profiles/ProfileFormTab.vue'
 import ProfileHistoryTab from './profiles/ProfileHistoryTab.vue'
 import ProfileCloneDialog from './profiles/ProfileCloneDialog.vue'
 
-const props = defineProps<{ visible: boolean }>()
+const props = defineProps<{
+  visible: boolean
+  initialTab?: 'list' | 'create' | 'edit' | 'history'
+  initialProfile?: Profile | null
+}>()
 const emit = defineEmits<{ (e: 'update:visible', val: boolean): void; (e: 'open-remote-wizard'): void }>()
 
 const profilesStore = useProfilesStore()
@@ -43,8 +47,17 @@ const normalizedRemotes = computed(() => {
 watch(
   () => props.visible,
   (val) => {
-    if (val && remotesStore.remotes.length === 0) {
-      remotesStore.fetchRemotes()
+    if (val) {
+      if (props.initialTab === 'edit' && props.initialProfile) {
+        openEdit(props.initialProfile)
+      } else if (props.initialTab) {
+        activeTab.value = props.initialTab
+      } else {
+        activeTab.value = 'list'
+      }
+      if (remotesStore.remotes.length === 0) {
+        remotesStore.fetchRemotes()
+      }
     }
   },
   { immediate: true }

@@ -99,6 +99,10 @@ export interface Profile {
     last_run_id?: string
     last_error?: string
     is_syncing?: boolean
+    last_sync?: string
+    last_duration_sec?: number
+    status?: string
+    consecutive_failures?: number
   }
 }
 

@@ -11,8 +11,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/profiles"
+	"github.com/slemmercs/rclone-bisync/internal/services"
 )
 
 func setupTestServerWithProfiles(t *testing.T) (*Server, *profiles.Service) {
@@ -602,5 +604,76 @@ func TestProfiles_ErrorBranchesAndEdgeCases(t *testing.T) {
 	w = doJSONReq(sNil, http.MethodGet, "/api/profiles/prof-valid/history", nil, false)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 on nil ProfileService history, got %d", w.Code)
+	}
+}
+
+func TestHandleListProfiles_HydrationFromAudit(t *testing.T) {
+	s, svc := setupTestServerWithProfiles(t)
+	tmpDir := s.Config.BaseDir
+
+	auditDBPath := filepath.Join(tmpDir, "audit.db")
+	db, err := audit.OpenDB(auditDBPath)
+	if err != nil {
+		t.Fatalf("failed to open audit db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	auditSvc := services.NewAuditService(db, nil)
+	s.AuditService = auditSvc
+
+	prof := &profiles.Profile{
+		ID:        "prof-audit-hydrate",
+		Name:      "Hydration Test Profile",
+		Remote:    "local",
+		LocalPath: filepath.Join(tmpDir, "local_audit"),
+		Schedule:  "manual",
+		Enabled:   true,
+	}
+	if _, err := svc.Create(context.Background(), prof); err != nil {
+		t.Fatalf("failed to create profile: %v", err)
+	}
+
+	// Verify initially State.LastSync is nil
+	pCheck, _ := svc.Get("prof-audit-hydrate")
+	if pCheck.State.LastSync != nil {
+		t.Fatal("expected LastSync to be nil initially")
+	}
+
+	// Record a SYNC_EXECUTED event in the audit ledger
+	_, err = auditSvc.RecordEvent("prof-audit-hydrate", audit.ActionSyncExecuted, "test", map[string]any{
+		"duration_sec": 14.5,
+		"files":        3,
+	})
+	if err != nil {
+		t.Fatalf("failed to record audit event: %v", err)
+	}
+
+	// GET /api/profiles
+	w := doJSONReq(s, http.MethodGet, "/api/profiles", nil, false)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	var listResp struct {
+		Status   string             `json:"status"`
+		Profiles []profiles.Profile `json:"profiles"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("failed to unmarshal: %v", err)
+	}
+
+	var found *profiles.Profile
+	for i := range listResp.Profiles {
+		if listResp.Profiles[i].ID == "prof-audit-hydrate" {
+			found = &listResp.Profiles[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatal("expected to find hydrated profile in list")
+	}
+	if found.State.LastSync == nil {
+		t.Fatal("expected LastSync to be hydrated from audit ledger")
+	}
+	if found.State.LastDurationSec != 14.5 {
+		t.Fatalf("expected LastDurationSec to be 14.5, got %v", found.State.LastDurationSec)
 	}
 }

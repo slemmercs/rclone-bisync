@@ -15,7 +15,7 @@ Implement the v1.1.0 Cockpit UI/UX Polish across the Vue 3 frontend and Go profi
     - `dashboard/frontend/src/components/LogDock.vue`
   - **Verification**: `npm --prefix dashboard/frontend run build && go test -count=1 ./internal/server/...`
 
-- [ ] Task 2: Fleet KPI Label, Audit-Hydrated Last Run, & Direct Card Edit
+- [x] Task 2: Fleet KPI Label, Audit-Hydrated Last Run, & Direct Card Edit
   - **Scope**:
     - `internal/server/handlers_profiles.go`
     - `internal/server/handlers_profiles_test.go`
@@ -40,6 +40,7 @@ Implement the v1.1.0 Cockpit UI/UX Polish across the Vue 3 frontend and Go profi
 
 ## Status Updates
 
+- 2026-12-13: Completed Task 2. Implemented `hydrateProfilesFromAudit` in `internal/server/handlers_profiles.go` (verified by unit test `TestHandleListProfiles_HydrationFromAudit`), updated `FleetKpiRibbon.vue` to label "Enabled Profiles", enhanced `FleetProfileCard.vue` with relative time + duration formatting for Last Run, whole-card selection, right-aligned action buttons, and direct `[✎ Edit]` integration routed via `profilesStore` to `ProfileManagerModal.vue`. Verified via frontend build and Go test suite.
 - 2026-12-13: Completed Task 1. Converted `AppHeader.vue` to two-tier layout, replaced duplicate profile cog with `pi-sliders-h`, removed redundant `Logs` toggle button, added dynamic `Sync: <Profile Name>` label, integrated engine status telemetry into `LogDock.vue` header, eliminated duplicate `<footer>` from `App.vue`, and added auto-collapse on the telemetry tab. Verified via frontend build and backend tests.
 - 2026-12-13: Initialized task plan from implementation_plan.md for Cockpit UI/UX Polish (v1.1.0).
 

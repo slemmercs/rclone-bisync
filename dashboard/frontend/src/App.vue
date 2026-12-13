@@ -58,7 +58,7 @@ watch(
 
 useKeyboardShortcuts({
   onOpenProfiles: () => {
-    showProfilesModal.value = true
+    profilesStore.openProfileManager('list')
   },
   onOpenRemoteWizard: () => {
     remotesStore.openWizard()
@@ -90,7 +90,7 @@ onUnmounted(() => {
       :activeTab="activeTab"
       @update:activeTab="(tab) => (activeTab = tab)"
       @openReview="showReviewModal = true"
-      @openProfiles="showProfilesModal = true"
+      @openProfiles="profilesStore.openProfileManager('list')"
       @openRemoteWizard="remotesStore.openWizard()"
     />
 
@@ -119,8 +119,11 @@ onUnmounted(() => {
       @update:visible="(val) => { showReviewModal = val; reviewStore.modalOpen = val }"
     />
     <ProfileManagerModal
-      v-model:visible="showProfilesModal"
-      @open-remote-wizard="showProfilesModal = false; remotesStore.openWizard()"
+      :visible="showProfilesModal || profilesStore.profileManagerOpen"
+      :initial-tab="profilesStore.profileManagerTab"
+      :initial-profile="profilesStore.editingProfile"
+      @update:visible="(val) => { showProfilesModal = val; if (!val) profilesStore.closeProfileManager() }"
+      @open-remote-wizard="showProfilesModal = false; profilesStore.closeProfileManager(); remotesStore.openWizard()"
     />
     <ModalDaemonLogs />
     <HelpDrawer />
