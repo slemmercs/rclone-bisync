@@ -37,7 +37,7 @@ Decompose the 8 near-ceiling production Go backend files below 350 LOC (Issue #1
   - **Scope**: `internal/services/filter_glob.go`, `filter_rules.go`, `filter_simulator.go`, `filter_simulator_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/services/... -run "TestFilter|Fuzz"` and `wc -l internal/services/filter_*.go`
 
-- [ ] Task 9: Decompose `internal/core/client/client.go` (#144)
+- [x] Task 9: Decompose `internal/core/client/client.go` (#144)
   - **Scope**: `internal/core/client/client.go`, `client_http.go`, `client_health.go`, `client_options.go`
   - **Verification**: `go test -v -count=1 -race ./internal/core/client/...` and `wc -l internal/core/client/client*.go`
 
