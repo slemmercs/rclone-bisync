@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestAtomicWriteAndRead(t *testing.T) {
@@ -119,6 +120,68 @@ func TestRateLimitBackoffLifecycle(t *testing.T) {
 		t.Fatal("expected rate limit to be inactive after clearing")
 	}
 }
+func TestRateLimitBackoffExpirationAndAutoCleanup(t *testing.T) {
+	tmpDir, err := os.MkdirTemp("", "ratelimit-exp-*")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	flagPath := filepath.Join(tmpDir, "rate_limit_exp.flag")
+
+	// Set 1-second TTL
+	if err := SetRateLimitBackoff(flagPath, 1); err != nil {
+		t.Fatalf("SetRateLimitBackoff failed: %v", err)
+	}
+
+	if !IsRateLimitActive(flagPath) {
+		t.Fatal("expected rate limit backoff to be active immediately")
+	}
+
+	// Sleep 1.2s to expire
+	time.Sleep(1200 * time.Millisecond)
+
+	// IsRateLimitActive should return false AND automatically delete the expired flag file
+	if IsRateLimitActive(flagPath) {
+		t.Fatal("expected rate limit backoff to be inactive after TTL")
+	}
+
+	if _, err := os.Stat(flagPath); !os.IsNotExist(err) {
+		t.Fatalf("expected flag file to be cleaned up on expiration, got err: %v", err)
+	}
+}
+
+func TestWriteJSONAtomic_ConcurrentGoroutines(t *testing.T) {
+	tmpDir, err := os.MkdirTemp("", "atomic-concurrent-*")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	destFile := filepath.Join(tmpDir, "state.json")
+
+	const workers = 20
+	errCh := make(chan error, workers)
+
+	for i := 0; i < workers; i++ {
+		go func(id int) {
+			payload := map[string]int{"worker": id}
+			errCh <- WriteJSONAtomic(destFile, payload)
+		}(i)
+	}
+
+	for i := 0; i < workers; i++ {
+		if err := <-errCh; err != nil {
+			t.Errorf("concurrent WriteJSONAtomic failed: %v", err)
+		}
+	}
+
+	var readData map[string]int
+	if err := ReadJSONFile(destFile, &readData); err != nil {
+		t.Fatalf("failed to read written file: %v", err)
+	}
+}
+
 
 func TestNotificationStateLifecycle(t *testing.T) {
 	tmpDir, err := os.MkdirTemp("", "notif-test-*")

@@ -3,11 +3,16 @@ package state
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"time"
 )
 
-// WriteJSONAtomic writes data serialized as JSON atomically using a .tmp file and rename.
+// maxStateFileBytes limits JSON state file reads to 16 MiB to prevent memory exhaustion.
+const maxStateFileBytes = 16 * 1024 * 1024
+
+// WriteJSONAtomic writes data serialized as JSON atomically using a unique temp file and rename.
 func WriteJSONAtomic(filename string, data interface{}) error {
 	dir := filepath.Dir(filename)
 	if err := os.MkdirAll(dir, 0750); err != nil {
@@ -19,32 +24,63 @@ func WriteJSONAtomic(filename string, data interface{}) error {
 		return fmt.Errorf("failed to marshal JSON: %w", err)
 	}
 
-	tmpFile := fmt.Sprintf("%s.tmp.%d", filename, os.Getpid())
-	if err := os.WriteFile(tmpFile, bytes, 0600); err != nil {
+	// Create unique temporary file in the same directory to avoid PID-collision races
+	tmpFile, err := os.CreateTemp(dir, filepath.Base(filename)+".tmp.*")
+	if err != nil {
+		return fmt.Errorf("failed to create tmp file: %w", err)
+	}
+	tmpName := tmpFile.Name()
+
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	if err := tmpFile.Chmod(0600); err != nil {
+		_ = tmpFile.Close()
+		return fmt.Errorf("failed to chmod tmp file: %w", err)
+	}
+
+	if _, err := tmpFile.Write(bytes); err != nil {
+		_ = tmpFile.Close()
 		return fmt.Errorf("failed to write tmp file: %w", err)
 	}
 
-	// Sync to disk if possible
-	// #nosec G304 - flushing state tmp file
-	if f, err := os.Open(filepath.Clean(tmpFile)); err == nil {
-		_ = f.Sync()
-		_ = f.Close()
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		return fmt.Errorf("failed to sync tmp file: %w", err)
 	}
 
-	if err := os.Rename(tmpFile, filename); err != nil {
-		_ = os.Remove(tmpFile)
+	if err := tmpFile.Close(); err != nil {
+		return fmt.Errorf("failed to close tmp file: %w", err)
+	}
+
+	if err := os.Rename(tmpName, filename); err != nil {
 		return fmt.Errorf("failed to atomic rename state file: %w", err)
 	}
 
+	cleanup = false
 	return nil
 }
 
-// ReadJSONFile reads and parses a JSON file into target interface.
+// ReadJSONFile reads and parses a JSON file into target interface, capped at maxStateFileBytes.
 func ReadJSONFile(filename string, target interface{}) error {
 	// #nosec G304 - reading configured state json file
-	data, err := os.ReadFile(filepath.Clean(filename))
+	f, err := os.Open(filepath.Clean(filename))
 	if err != nil {
 		return err
+	}
+	defer f.Close()
+
+	limited := io.LimitReader(f, maxStateFileBytes+1)
+	data, err := io.ReadAll(limited)
+	if err != nil {
+		return err
+	}
+	if len(data) > maxStateFileBytes {
+		return fmt.Errorf("state file %s exceeds maximum size of %d bytes", filename, maxStateFileBytes)
 	}
 	return json.Unmarshal(data, target)
 }
@@ -141,27 +177,68 @@ func WriteNotificationState(path string, s NotificationState) error {
 	return WriteJSONAtomic(path, s)
 }
 
-// IsRateLimitActive checks if rate limit backoff is currently active.
+// RateLimitData represents the structured content of a rate limit backoff state file.
+type RateLimitData struct {
+	Timestamp int64  `json:"timestamp"`
+	PID       int    `json:"pid"`
+	TTL       int    `json:"ttl"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+// IsRateLimitActive checks if rate limit backoff is currently active, unlinking stale flag files if expired.
 func IsRateLimitActive(path string) bool {
 	if path == "" {
 		return false
 	}
-	info, err := os.Stat(path)
-	if os.IsNotExist(err) || err != nil {
+	if _, err := os.Stat(path); os.IsNotExist(err) || err != nil {
 		return false
 	}
-	_ = info
-	return true
+
+	var data RateLimitData
+	if err := ReadJSONFile(path, &data); err != nil {
+		// If unreadable or corrupted, do not consider active
+		_ = os.Remove(path)
+		return false
+	}
+
+	now := time.Now()
+	if data.ExpiresAt != "" {
+		exp, err := time.Parse(time.RFC3339, data.ExpiresAt)
+		if err == nil {
+			if now.After(exp) {
+				_ = os.Remove(path)
+				return false
+			}
+			return true
+		}
+	}
+
+	// Fallback to timestamp + ttl calculation if expires_at missing/unparseable
+	if data.TTL > 0 && data.Timestamp > 0 {
+		exp := time.Unix(data.Timestamp, 0).Add(time.Duration(data.TTL) * time.Second)
+		if now.After(exp) {
+			_ = os.Remove(path)
+			return false
+		}
+		return true
+	}
+
+	// If no valid expiration info, consider expired and clean up
+	_ = os.Remove(path)
+	return false
 }
 
-// SetRateLimitBackoff creates the rate limit backoff flag file.
+// SetRateLimitBackoff creates the rate limit backoff flag file with real timestamp and expiration.
 func SetRateLimitBackoff(path string, ttlSeconds int) error {
 	if path == "" {
 		return nil
 	}
-	data := map[string]interface{}{
-		"timestamp": os.Getpid(), // simple token
-		"ttl":       ttlSeconds,
+	now := time.Now()
+	data := RateLimitData{
+		Timestamp: now.Unix(),
+		PID:       os.Getpid(),
+		TTL:       ttlSeconds,
+		ExpiresAt: now.Add(time.Duration(ttlSeconds) * time.Second).Format(time.RFC3339),
 	}
 	return WriteJSONAtomic(path, data)
 }

@@ -55,6 +55,30 @@ func (tm *TicketManager) TTL() time.Duration {
 	return tm.ttl
 }
 
+// cloneParams performs a deep copy of a string-to-string parameter map.
+func cloneParams(params map[string]string) map[string]string {
+	if params == nil {
+		return nil
+	}
+	cloned := make(map[string]string, len(params))
+	for k, v := range params {
+		cloned[k] = v
+	}
+	return cloned
+}
+
+// cloneTicket returns a copy of a Ticket with isolated heap memory for maps.
+func cloneTicket(t Ticket) Ticket {
+	return Ticket{
+		ID:        t.ID,
+		Action:    t.Action,
+		Target:    t.Target,
+		Params:    cloneParams(t.Params),
+		CreatedAt: t.CreatedAt,
+		ExpiresAt: t.ExpiresAt,
+	}
+}
+
 // CreateTicket issues a new confirmation ticket for an action and target with default TTL.
 func (tm *TicketManager) CreateTicket(action, target string, params map[string]string) Ticket {
 	return tm.CreateTicketWithTTL(action, target, params, tm.ttl)
@@ -82,13 +106,13 @@ func (tm *TicketManager) CreateTicketWithTTL(action, target string, params map[s
 		ID:        id,
 		Action:    action,
 		Target:    target,
-		Params:    params,
+		Params:    cloneParams(params),
 		CreatedAt: now,
 		ExpiresAt: now.Add(customTTL),
 	}
 
 	tm.tickets[id] = ticket
-	return ticket
+	return cloneTicket(ticket)
 }
 
 // ValidateTicket checks whether a ticket is valid without consuming it.
@@ -121,7 +145,7 @@ func (tm *TicketManager) ValidateTicket(ticketID, action, target string, expecte
 		}
 	}
 
-	res := ticket
+	res := cloneTicket(ticket)
 	return &res, nil
 }
 
@@ -157,7 +181,7 @@ func (tm *TicketManager) ConsumeTicket(ticketID, action, target string, expected
 	}
 
 	delete(tm.tickets, ticketID)
-	res := ticket
+	res := cloneTicket(ticket)
 	return &res, nil
 }
 
