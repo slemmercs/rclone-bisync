@@ -789,6 +789,10 @@ export interface FilterSimulationResponse {
   included_count: number
   excluded_count: number
   skipped_count: number
+  truncated?: boolean
+  partial?: boolean
+  scope_note?: string
+  warnings?: string[]
   error?: string
 }
 

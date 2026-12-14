@@ -33,7 +33,7 @@ Decompose the 8 near-ceiling production Go backend files below 350 LOC (Issue #1
   - **Scope**: `internal/services/remote_wizard_*.go`, `internal/audit/taxonomy.go`
   - **Verification**: `go test -v -count=1 -race ./internal/services/... -run TestRemoteWizard`
 
-- [ ] Task 8: Decompose `internal/services/filter_simulator.go` & Fix Glob/Walk Bugs (#144, #150)
+- [x] Task 8: Decompose `internal/services/filter_simulator.go` & Fix Glob/Walk Bugs (#144, #150)
   - **Scope**: `internal/services/filter_glob.go`, `filter_rules.go`, `filter_simulator.go`, `filter_simulator_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/services/... -run "TestFilter|Fuzz"` and `wc -l internal/services/filter_*.go`
 
