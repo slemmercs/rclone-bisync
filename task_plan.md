@@ -9,7 +9,7 @@ Implement verified fixes for issues #158, #155, #157, #154, #156, and #153, adhe
   - **Scope**: `internal/core/lock/lock.go`, `lock_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/core/lock/...`
 
-- [ ] Task 2: Harden `internal/core/classifier` & `BackendCommand` (#155)
+- [x] Task 2: Harden `internal/core/classifier` & `BackendCommand` (#155)
   - **Scope**: `internal/core/classifier/classifier.go`, `internal/core/client/backend.go`, `classifier_test.go`, `backend_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/core/classifier/... ./internal/core/client/... -run "TestClassify|TestBackendCommand"`
 
