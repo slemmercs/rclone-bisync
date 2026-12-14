@@ -21,7 +21,7 @@ Implement verified fixes for issues #158, #155, #157, #154, #156, and #153, adhe
   - **Scope**: `internal/config/env.go`, `env_writer.go`, `env_migrator.go`, `secrets.go`, `config.go`, `dto.go`, `config_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/config/...`
 
-- [ ] Task 5: Make Rclone RC Client Safe (#156)
+- [x] Task 5: Make Rclone RC Client Safe (#156)
   - **Scope**: `internal/core/client/*.go`, `internal/core/client/*_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/core/client/...`
 

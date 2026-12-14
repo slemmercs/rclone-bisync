@@ -1,17 +1,17 @@
 package client
 
 import (
-	"bytes"
-	"context"
-	"crypto/rand"
-	"encoding/binary"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
-	"strconv"
-	"strings"
-	"time"
+"bytes"
+"context"
+"crypto/rand"
+"encoding/binary"
+"encoding/json"
+"fmt"
+"io"
+"net/http"
+"strconv"
+"strings"
+"time"
 )
 
 // DefaultMaxResponseBody defines the maximum response size (16MB) to read from RC server.
@@ -34,6 +34,29 @@ type RCError struct {
 
 func (e *RCError) Error() string {
 	return fmt.Sprintf("rc %s error (HTTP %d): %s", e.Endpoint, e.Status, e.Message)
+}
+
+// ExtractRCError extracts and truncates the error field from a response body in a secret-safe manner,
+// preventing request payload reflection.
+func ExtractRCError(endpoint string, status int, body []byte) *RCError {
+	var errResp struct {
+		Error string `json:"error"`
+	}
+	errMsg := ""
+	if jsonErr := json.Unmarshal(body, &errResp); jsonErr == nil && errResp.Error != "" {
+		errMsg = errResp.Error
+	} else {
+		errMsg = string(body)
+	}
+	const maxErrLen = 256
+	if len(errMsg) > maxErrLen {
+		errMsg = errMsg[:maxErrLen] + "...[truncated]"
+	}
+	return &RCError{
+		Status:   status,
+		Endpoint: endpoint,
+		Message:  errMsg,
+	}
 }
 
 func backoffWithJitter(attempt int, baseDelay time.Duration) time.Duration {

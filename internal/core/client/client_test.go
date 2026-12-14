@@ -1365,3 +1365,54 @@ func TestObscure(t *testing.T) {
 		}
 	})
 }
+
+func TestExtractRCError_SecretSafety(t *testing.T) {
+	// Simulated response where rclone reflects request input including passwords
+	rawBody := []byte(`{
+		"error": "failed to unlock configuration with provided password",
+		"input": {
+			"configPassword": "super_secret_password_123",
+			"clear": "my_clear_pass"
+		}
+	}`)
+
+	rcErr := ExtractRCError("config/unlock", http.StatusUnauthorized, rawBody)
+	if rcErr == nil {
+		t.Fatal("expected non-nil RCError")
+	}
+
+	errStr := rcErr.Error()
+	if strings.Contains(errStr, "super_secret_password_123") {
+		t.Errorf("expected secret password to NOT be present in error, got: %s", errStr)
+	}
+	if strings.Contains(errStr, "my_clear_pass") {
+		t.Errorf("expected clear pass to NOT be present in error, got: %s", errStr)
+	}
+	if !strings.Contains(errStr, "failed to unlock configuration") {
+		t.Errorf("expected clean error message to be preserved, got: %s", errStr)
+	}
+}
+
+func TestValidateDestructivePath(t *testing.T) {
+	cases := []struct {
+		fs     string
+		remote string
+		valid  bool
+	}{
+		{"gdrive:", "folder/sub", true},
+		{"gdrive:", "", false},
+		{"gdrive:", ".", false},
+		{"gdrive:", "folder/../escape", false},
+		{"gdrive:", "folder/../../etc/passwd", false},
+		{"-injected-flag", "valid/path", false},
+	}
+
+	for _, c := range cases {
+		err := ValidateDestructivePath(c.fs, c.remote)
+		if c.valid && err != nil {
+			t.Errorf("expected valid path for fs=%q, remote=%q, got error: %v", c.fs, c.remote, err)
+		} else if !c.valid && err == nil {
+			t.Errorf("expected invalid path for fs=%q, remote=%q, got nil error", c.fs, c.remote)
+		}
+	}
+}

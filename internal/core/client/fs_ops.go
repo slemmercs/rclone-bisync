@@ -46,6 +46,27 @@ func NormalizeFs(remote string) string {
 	}
 	return clean + ":"
 }
+// ValidateDestructivePath verifies that a remote and path do not attempt path traversal
+// or broad destructive wipes (such as empty or root paths).
+func ValidateDestructivePath(fs, remote string) error {
+	cleanRemote := strings.Trim(strings.TrimSpace(remote), "/")
+	if cleanRemote == "" || cleanRemote == "." {
+		return fmt.Errorf("destructive operation on empty or root remote path is forbidden")
+	}
+	if strings.Contains(cleanRemote, "..") {
+		for _, seg := range strings.Split(cleanRemote, "/") {
+			if seg == ".." {
+				return fmt.Errorf("path traversal (..) is forbidden in remote path %q", remote)
+			}
+		}
+	}
+	cleanFs := strings.TrimSpace(fs)
+	if strings.HasPrefix(cleanFs, "-") {
+		return fmt.Errorf("invalid fs identifier %q: leading hyphens forbidden", fs)
+	}
+	return nil
+}
+
 
 // ListDirectory queries /operations/list to explore contents non-recursively.
 func (c *RcloneClient) ListDirectory(ctx context.Context, remote, path string) DirectoryListing {
