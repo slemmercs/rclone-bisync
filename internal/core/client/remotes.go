@@ -171,7 +171,12 @@ func (c *RcloneClient) UpdateRemoteConfig(ctx context.Context, remoteName string
 		"name":       cleanName,
 		"parameters": parameters,
 	}
-	resp, body, err := c.post(ctx, "config/update", payload, 10*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    10 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "config/update", payload, policy)
 	if err != nil {
 		return err
 	}
@@ -249,7 +254,12 @@ func (c *RcloneClient) CreateRemote(ctx context.Context, name, remoteType string
 		payload["opt"] = opt
 	}
 
-	resp, body, err := c.post(ctx, "config/create", payload, 15*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    15 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "config/create", payload, policy)
 	if err != nil {
 		return err
 	}
@@ -270,7 +280,12 @@ func (c *RcloneClient) DeleteRemote(ctx context.Context, name string) error {
 		"name": cleanName,
 	}
 
-	resp, body, err := c.post(ctx, "config/delete", payload, 10*time.Second)
+	deletePolicy := CallPolicy{
+		Idempotent: false,
+		Timeout:    10 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "config/delete", payload, deletePolicy)
 	if err != nil {
 		return err
 	}

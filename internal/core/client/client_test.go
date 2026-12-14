@@ -906,6 +906,57 @@ func TestPostWithRetry429And503(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error on cancelled context, got nil")
 	}
+
+	// Test mutating call (Idempotent: false) does NOT retry on 503 or 429
+	mutatingAttempts := 0
+	mutatingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mutatingAttempts++
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error": "temporarily unavailable"}`))
+	}))
+	defer mutatingServer.Close()
+
+	cMutating := NewRcloneClient(mutatingServer.URL, "user", "pass")
+	cMutating.BaseDelay = 2 * time.Millisecond
+	cMutating.MaxRetries = 3
+
+	nonIdempotentPolicy := CallPolicy{
+		Idempotent: false,
+		Timeout:    2 * time.Second,
+		UseGrace:   false,
+	}
+	respMutating, _, errMutating := cMutating.postWithPolicy(context.Background(), "/test-mutating", nil, nonIdempotentPolicy)
+	if errMutating != nil {
+		t.Fatalf("unexpected transport error: %v", errMutating)
+	}
+	if respMutating.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 Service Unavailable, got %d", respMutating.StatusCode)
+	}
+	if mutatingAttempts != 1 {
+		t.Fatalf("expected exactly 1 attempt for mutating request, got %d", mutatingAttempts)
+	}
+
+	// Test default and explicit MaxBody response bounding
+	largePayload := strings.Repeat("A", 1000)
+	bodyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(largePayload))
+	}))
+	defer bodyServer.Close()
+
+	cBody := NewRcloneClient(bodyServer.URL, "user", "pass")
+	boundedPolicy := CallPolicy{
+		Idempotent: true,
+		Timeout:    2 * time.Second,
+		MaxBody:    100,
+	}
+	_, boundedBytes, errBounded := cBody.postWithPolicy(context.Background(), "/test-body", nil, boundedPolicy)
+	if errBounded != nil {
+		t.Fatalf("unexpected error reading bounded body: %v", errBounded)
+	}
+	if len(boundedBytes) != 100 {
+		t.Fatalf("expected bounded bytes length 100, got %d", len(boundedBytes))
+	}
 }
 
 func TestWaitForHealthyAndReconnectGrace(t *testing.T) {
@@ -967,6 +1018,28 @@ func TestQuit(t *testing.T) {
 	}
 	if !quitReceived {
 		t.Fatal("expected server to receive /core/quit")
+	}
+
+	// Test Quit treating connection drop/reset as success
+	dropServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/core/quit" {
+			// Hijack the connection and close it immediately to simulate rclone process death
+			hj, ok := w.(http.Hijacker)
+			if ok {
+				conn, _, _ := hj.Hijack()
+				if conn != nil {
+					_ = conn.Close()
+					return
+				}
+			}
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer dropServer.Close()
+
+	cDrop := NewRcloneClient(dropServer.URL, "user", "pass")
+	if err := cDrop.Quit(context.Background()); err != nil {
+		t.Fatalf("expected Quit with connection drop to succeed, got error: %v", err)
 	}
 }
 

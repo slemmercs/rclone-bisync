@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -75,7 +76,31 @@ func (c *RcloneClient) GetCoreStats(ctx context.Context) ([]byte, error) {
 }
 
 // Quit sends POST /core/quit to shut down the rclone daemon (triggering supervisor or systemd restart).
+// It executes as a non-idempotent call with no grace retries and treats connection drops after send as success.
 func (c *RcloneClient) Quit(ctx context.Context) error {
-	_, _, err := c.post(ctx, "core/quit", nil, 2*time.Second)
-	return err
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    2 * time.Second,
+		UseGrace:   false,
+	}
+	resp, _, err := c.postWithPolicy(ctx, "core/quit", nil, policy)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		// When rclone terminates on core/quit, it immediately closes socket connections.
+		// Connection drop/reset/EOF after dispatch is treated as successful daemon exit.
+		errStr := err.Error()
+		if strings.Contains(errStr, "EOF") ||
+			strings.Contains(errStr, "connection reset") ||
+			strings.Contains(errStr, "broken pipe") ||
+			strings.Contains(errStr, "closed") {
+			return nil
+		}
+		return err
+	}
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("core/quit failed with HTTP status %d", resp.StatusCode)
+	}
+	return nil
 }

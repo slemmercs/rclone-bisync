@@ -41,7 +41,7 @@ Decompose the 8 near-ceiling production Go backend files below 350 LOC (Issue #1
   - **Scope**: `internal/core/client/client.go`, `client_http.go`, `client_health.go`, `client_options.go`
   - **Verification**: `go test -v -count=1 -race ./internal/core/client/...` and `wc -l internal/core/client/client*.go`
 
-- [ ] Task 10: Fix RC Client Retry Policies, Mutating Retries & Unbounded Calls (#151)
+- [x] Task 10: Fix RC Client Retry Policies, Mutating Retries & Unbounded Calls (#151)
   - **Scope**: `internal/core/client/*`
   - **Verification**: `go test -v -count=1 -race ./internal/core/client/...`
 

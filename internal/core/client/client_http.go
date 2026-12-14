@@ -14,6 +14,9 @@ import (
 	"time"
 )
 
+// DefaultMaxResponseBody defines the maximum response size (16MB) to read from RC server.
+const DefaultMaxResponseBody int64 = 16 * 1024 * 1024
+
 // CallPolicy specifies execution rules for RC HTTP requests.
 type CallPolicy struct {
 	Idempotent bool
@@ -148,6 +151,9 @@ func (c *RcloneClient) postWithPolicy(ctx context.Context, endpoint string, payl
 			if ctx.Err() != nil {
 				return nil, nil, ctx.Err()
 			}
+			if !policy.Idempotent {
+				return nil, nil, err
+			}
 			grace := c.getReconnectGracePeriod()
 			if policy.UseGrace && grace > 0 && c.now().Sub(startTime) < grace {
 				sleepDur := backoffWithJitter(attempt, baseDelay)
@@ -166,24 +172,25 @@ func (c *RcloneClient) postWithPolicy(ctx context.Context, endpoint string, payl
 			return nil, nil, err
 		}
 
-		var reader io.Reader = resp.Body
-		if policy.MaxBody > 0 {
-			reader = io.LimitReader(resp.Body, policy.MaxBody)
+		maxBody := policy.MaxBody
+		if maxBody <= 0 {
+			maxBody = DefaultMaxResponseBody
 		}
+		reader := io.LimitReader(resp.Body, maxBody)
 		respBytes, readErr := io.ReadAll(reader)
 		_ = resp.Body.Close()
 		cancel()
 
 		if readErr != nil {
 			lastErr = fmt.Errorf("failed to read response: %w", readErr)
-			if attempt < maxAttempts-1 {
+			if policy.Idempotent && attempt < maxAttempts-1 {
 				_ = c.sleep(ctx, backoffWithJitter(attempt, baseDelay))
 				continue
 			}
 			return resp, nil, lastErr
 		}
 
-		if (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) && attempt < maxAttempts-1 {
+		if policy.Idempotent && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) && attempt < maxAttempts-1 {
 			lastResp = resp
 			lastBytes = respBytes
 			sleepDur := backoffWithJitter(attempt, baseDelay)
