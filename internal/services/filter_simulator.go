@@ -125,30 +125,14 @@ func (s *FilterSimulatorService) simulateLocal(
 	compiled []*CompiledRule,
 	resp *models.FilterSimulationResponse,
 ) {
-	baseAbs, err := filepath.Abs(localPath)
-	if err != nil {
+	baseDir, cleanTarget, ok := IsLocalPathJailed(localPath, cleanSub)
+	if !ok {
 		resp.Status = "error"
-		resp.Error = "invalid local path"
+		resp.Error = "sub_path escapes local path confinement"
 		return
 	}
-	realBase, err := filepath.EvalSymlinks(baseAbs)
-	if err == nil {
-		baseAbs = realBase
-	}
-	baseClean := filepath.Clean(baseAbs)
+	baseClean := filepath.Clean(baseDir)
 	basePrefix := baseClean + string(filepath.Separator)
-	cleanTarget := baseClean
-	if cleanSub != "" {
-		cleanTarget = filepath.Clean(filepath.Join(baseClean, cleanSub))
-		if realTarget, err := filepath.EvalSymlinks(cleanTarget); err == nil {
-			cleanTarget = realTarget
-		}
-		if !strings.HasPrefix(cleanTarget, basePrefix) && cleanTarget != baseClean {
-			resp.Status = "error"
-			resp.Error = "sub_path escapes local path confinement"
-			return
-		}
-	}
 
 	if fi, sErr := os.Stat(cleanTarget); sErr == nil && fi.IsDir() {
 		_ = filepath.Walk(cleanTarget, func(path string, info os.FileInfo, err error) error {
