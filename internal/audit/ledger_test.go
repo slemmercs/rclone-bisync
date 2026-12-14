@@ -1,9 +1,11 @@
 package audit
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/core/security"
 )
@@ -284,5 +286,80 @@ func TestVerifyLedger_Tampering(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "tampered payload") {
 		t.Fatalf("expected tampered payload error, got: %v", err)
+	}
+}
+
+func TestComputeHashV1_CollisionResistance(t *testing.T) {
+	// Tuple: ("a|b", "c") vs ("a", "b|c")
+	hash1 := ComputeHashV1(1, "2026-12-14T00:00:00Z", "prof", "a|b", "c", []byte("{}"), GenesisHash)
+	hash2 := ComputeHashV1(1, "2026-12-14T00:00:00Z", "prof", "a", "b|c", []byte("{}"), GenesisHash)
+
+	if hash1 == hash2 {
+		t.Fatalf("expected hash1 and hash2 to differ, but both were %s", hash1)
+	}
+}
+
+func TestVerifyLedger_BackwardCompatibility(t *testing.T) {
+	dbPath := setupTestDB(t)
+	db, err := OpenDB(dbPath)
+	if err != nil {
+		t.Fatalf("failed to open test db: %v", err)
+	}
+	defer db.Close()
+
+	// Insert a legacy v0 row directly with ComputeHash
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	v0Hash := ComputeHash(1, now, "prof_legacy", ActionSyncExecuted, "admin", []byte("{}"), GenesisHash)
+
+	_, err = db.Exec(
+		`INSERT INTO audit_logs (seq_id, timestamp, profile_id, action, actor, details, prev_hash, hash, hash_version)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+		1, now, "prof_legacy", string(ActionSyncExecuted), "admin", "{}", GenesisHash, v0Hash,
+	)
+	if err != nil {
+		t.Fatalf("failed to insert legacy record: %v", err)
+	}
+
+	// Append a new v1 row
+	rec2, err := Append(db, "prof_v1", ActionSyncExecuted, "admin", map[string]any{"v": 2})
+	if err != nil {
+		t.Fatalf("failed to append v1 record: %v", err)
+	}
+	if rec2.HashVersion != 1 {
+		t.Fatalf("expected hash version 1, got %d", rec2.HashVersion)
+	}
+
+	// Verify ledger across mixed legacy and v1 rows
+	valid, count, err := VerifyLedger(db)
+	if err != nil || !valid {
+		t.Fatalf("expected mixed ledger to verify successfully: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("expected count 2, got %d", count)
+	}
+}
+
+func TestVerifyLedger_ReturnsErrLedgerTampered(t *testing.T) {
+	dbPath := setupTestDB(t)
+	db, err := OpenDB(dbPath)
+	if err != nil {
+		t.Fatalf("failed to open test db: %v", err)
+	}
+	defer db.Close()
+
+	_, err = Append(db, "test", ActionSyncExecuted, "SYSTEM", map[string]any{"v": 1})
+	if err != nil {
+		t.Fatalf("failed to append 1: %v", err)
+	}
+
+	_, _ = db.Exec("DROP TRIGGER prevent_audit_update")
+	_, _ = db.Exec("UPDATE audit_logs SET details = '{\"tampered\": true}' WHERE seq_id = 1")
+
+	valid, _, err := VerifyLedger(db)
+	if valid {
+		t.Fatal("expected failure on tampered ledger")
+	}
+	if !errors.Is(err, ErrLedgerTampered) {
+		t.Fatalf("expected errors.Is(err, ErrLedgerTampered) to be true, got %v", err)
 	}
 }

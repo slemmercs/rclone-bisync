@@ -47,6 +47,27 @@ func NormalizeFs(remote string) string {
 	return clean + ":"
 }
 
+// ValidateDestructivePath verifies that a remote and path do not attempt path traversal
+// or broad destructive wipes (such as empty or root paths).
+func ValidateDestructivePath(fs, remote string) error {
+	cleanRemote := strings.Trim(strings.TrimSpace(remote), "/")
+	if cleanRemote == "" || cleanRemote == "." {
+		return fmt.Errorf("destructive operation on empty or root remote path is forbidden")
+	}
+	if strings.Contains(cleanRemote, "..") {
+		for _, seg := range strings.Split(cleanRemote, "/") {
+			if seg == ".." {
+				return fmt.Errorf("path traversal (..) is forbidden in remote path %q", remote)
+			}
+		}
+	}
+	cleanFs := strings.TrimSpace(fs)
+	if strings.HasPrefix(cleanFs, "-") {
+		return fmt.Errorf("invalid fs identifier %q: leading hyphens forbidden", fs)
+	}
+	return nil
+}
+
 // ListDirectory queries /operations/list to explore contents non-recursively.
 func (c *RcloneClient) ListDirectory(ctx context.Context, remote, path string) DirectoryListing {
 	fs := NormalizeFs(remote)
@@ -237,7 +258,12 @@ func (c *RcloneClient) CopyFile(ctx context.Context, srcFs, srcRemote, dstFs, ds
 		"dstFs":     NormalizeFs(dstFs),
 		"dstRemote": dstRemote,
 	}
-	resp, body, err := c.post(ctx, "operations/copyfile", payload, 30*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    30 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "operations/copyfile", payload, policy)
 	if err != nil {
 		return false, err
 	}
@@ -258,7 +284,12 @@ func (c *RcloneClient) CopyDir(ctx context.Context, srcFs, dstFs string, exclude
 			"ExcludeRule": excludeRules[0],
 		}
 	}
-	resp, body, err := c.post(ctx, "sync/copy", payload, 120*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    120 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "sync/copy", payload, policy)
 	if err != nil {
 		return false, err
 	}
@@ -275,7 +306,12 @@ func (c *RcloneClient) DeleteFile(ctx context.Context, fs, remote string) (bool,
 		"fs":     cleanFs,
 		"remote": strings.Trim(remote, "/"),
 	}
-	resp, body, err := c.post(ctx, "operations/deletefile", payload, 20*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    20 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "operations/deletefile", payload, policy)
 	if err != nil {
 		return false, err
 	}
@@ -292,7 +328,12 @@ func (c *RcloneClient) PurgeDir(ctx context.Context, fs, remote string) (bool, e
 		"fs":     cleanFs,
 		"remote": strings.Trim(remote, "/"),
 	}
-	resp, body, err := c.post(ctx, "operations/purge", payload, 30*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    30 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "operations/purge", payload, policy)
 	if err != nil {
 		return false, err
 	}
@@ -309,7 +350,12 @@ func (c *RcloneClient) Mkdir(ctx context.Context, fs, remote string) (bool, erro
 		"fs":     cleanFs,
 		"remote": strings.Trim(remote, "/"),
 	}
-	resp, body, err := c.post(ctx, "operations/mkdir", payload, 20*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    20 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "operations/mkdir", payload, policy)
 	if err != nil {
 		return false, err
 	}

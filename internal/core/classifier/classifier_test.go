@@ -6,29 +6,87 @@ import (
 
 func TestClassifyError(t *testing.T) {
 	tests := []struct {
+		name     string
 		msg      string
 		expected string
 	}{
-		{"Fatal: cannot find prior path1 or path2 listings", "NO_LISTINGS"},
-		{"HTTP 429 Too Many Requests: user rate limit exceeded", "RATE_LIMIT"},
-		{"Google drive quota exceeded for user", "RATE_LIMIT"},
-		{"401 Unauthorized", "PERMISSION"},
-		{"Permission Denied: access to remote refused", "PERMISSION"},
-		{"oauth2: cannot fetch token: 400 Bad Request Response: invalid_grant", "PERMISSION"},
-		{"Token expired or revoked by user", "PERMISSION"},
-		{"Prior lock file found on remote path", "STALE_LOCK"},
-		{"Safety abort: too many deletes found in path2", "TOO_MANY_DELETES"},
-		{"RCLONE_TEST missing from local folder", "CHECK_ACCESS_FAILED"},
-		{"Connection timed out after 30 seconds", "NETWORK"},
-		{"TLS handshake error: remote host unreachable", "NETWORK"},
-		{"Some random unexpected error string", "UNKNOWN"},
-		{"", "UNKNOWN"},
+		{"empty", "", "UNKNOWN"},
+		{"whitespace", "   ", "UNKNOWN"},
+		{"unknown error", "Some random unexpected error string", "UNKNOWN"},
+
+		// False positive guards
+		{"false positive block", "file was blocked by filter", "UNKNOWN"},
+		{"false positive migrate", "migration step 401 finished", "UNKNOWN"},
+		{"false positive file401", "processing file401.txt", "UNKNOWN"},
+		{"false positive 14290", "transferred 14290 bytes", "UNKNOWN"},
+		{"false positive clock skew", "system clock skew warning", "UNKNOWN"},
+		{"false positive conflict flag", "--conflict-resolve=newer option provided", "UNKNOWN"},
+
+		// Check access / canary
+		{"canary missing", "RCLONE_TEST missing from local folder", "CHECK_ACCESS_FAILED"},
+		{"checkaccess failed", "checkaccess failed on path", "CHECK_ACCESS_FAILED"},
+
+		// Safety aborts
+		{"too many deletes", "Safety abort: too many deletes found in path2", "TOO_MANY_DELETES"},
+		{"resync required", "Bisync aborted. Must run --resync to recover", "RESYNC_REQUIRED"},
+
+		// Lock and listings
+		{"stale lock found", "Prior lock file found on remote path", "STALE_LOCK"},
+		{"cannot find prior listings", "Fatal: cannot find prior path1 or path2 listings", "NO_LISTINGS"},
+
+		// Daemon errors
+		{"daemon connection refused", "daemon connection refused on localhost:5572", "DAEMON_ERROR"},
+
+		// Rate limits & quotas
+		{"http 429", "HTTP 429 Too Many Requests: user rate limit exceeded", "RATE_LIMIT"},
+		{"google quota exceeded", "Google drive quota exceeded for user", "RATE_LIMIT"},
+		{"storage quota exceeded", "storageQuotaExceeded: user drive full", "RATE_LIMIT"},
+		{"too many requests", "API returned too many requests", "RATE_LIMIT"},
+
+		// Permissions & auth
+		{"http 401", "401 Unauthorized", "PERMISSION"},
+		{"permission denied", "Permission Denied: access to remote refused", "PERMISSION"},
+		{"oauth invalid grant", "oauth2: cannot fetch token: 400 Bad Request Response: invalid_grant", "PERMISSION"},
+		{"token expired", "Token expired or revoked by user", "PERMISSION"},
+		{"access denied", "Access denied by access control list", "PERMISSION"},
+		{"forbidden", "HTTP 403 Forbidden", "PERMISSION"},
+
+		// Network & transport
+		{"connection timeout", "Connection timed out after 30 seconds", "NETWORK"},
+		{"tls handshake", "TLS handshake error: remote host unreachable", "NETWORK"},
+		{"no such host", "dial tcp: lookup rclone.org: no such host", "NETWORK"},
+		{"io timeout", "read tcp: i/o timeout", "NETWORK"},
+		{"unexpected EOF", "unexpected EOF during stream", "NETWORK"},
+		{"context deadline", "context deadline exceeded", "NETWORK"},
+
+		// Disk full
+		{"no space left", "write /tmp/file: no space left on device", "DISK_FULL"},
+
+		// Conflict
+		{"file conflict", "Conflict detected: both path1 and path2 modified", "CONFLICT"},
 	}
 
 	for _, tc := range tests {
-		act := ClassifyError(tc.msg)
-		if act != tc.expected {
-			t.Errorf("msg: %s, expected: %s, got: %s", tc.msg, tc.expected, act)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			act := ClassifyError(tc.msg)
+			if act != tc.expected {
+				t.Errorf("msg: %q, expected: %s, got: %s", tc.msg, tc.expected, act)
+			}
+		})
+	}
+}
+
+func TestClassifyErrorWithReason(t *testing.T) {
+	cat, reason := ClassifyErrorWithReason("Prior lock file found on remote path")
+	if cat != CategoryStaleLock {
+		t.Errorf("expected CategoryStaleLock, got %v", cat)
+	}
+	if reason == "" {
+		t.Error("expected non-empty reason")
+	}
+
+	catEmpty, reasonEmpty := ClassifyErrorWithReason("")
+	if catEmpty != CategoryUnknown || reasonEmpty == "" {
+		t.Errorf("expected CategoryUnknown on empty, got %v, reason: %s", catEmpty, reasonEmpty)
 	}
 }

@@ -952,3 +952,103 @@ func TestScheduler_ClearQueue(t *testing.T) {
 		t.Fatalf("expected 0 on second clear")
 	}
 }
+
+func TestScheduler_StartIdempotency(t *testing.T) {
+	s := NewScheduler(nil, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	if err := s.Start(ctx); err != nil {
+		t.Fatalf("first Start failed: %v", err)
+	}
+
+	firstCtx := s.ctx
+
+	// Second Start should be a no-op and not overwrite s.ctx or s.cancel
+	if err := s.Start(ctx); err != nil {
+		t.Fatalf("second Start failed: %v", err)
+	}
+
+	if s.ctx != firstCtx {
+		t.Errorf("second Start replaced context")
+	}
+
+	s.Stop()
+}
+
+func TestScheduler_SingleErrChDeliveryOnCancelAndStop(t *testing.T) {
+	tmpDir := t.TempDir()
+	store, _ := NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
+	p1 := &Profile{
+		ID:        "prof-deliv-1",
+		Name:      "P1",
+		Remote:    "r1",
+		LocalPath: "/tmp",
+		Enabled:   true,
+		Schedule:  "manual",
+	}
+	p2 := &Profile{
+		ID:        "prof-deliv-2",
+		Name:      "P2",
+		Remote:    "r2",
+		LocalPath: "/tmp",
+		Enabled:   true,
+		Schedule:  "manual",
+	}
+	_ = store.Save(p1, "Init 1")
+	_ = store.Save(p2, "Init 2")
+
+	barrier := make(chan struct{})
+	s := NewScheduler(store, func(ctx context.Context, p *Profile, opts SyncOptions) error {
+		if p.ID == "prof-deliv-1" {
+			<-barrier
+		}
+		return nil
+	}, WithMaxConcurrency(1))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_ = s.Start(ctx)
+
+	// Trigger p1 to occupy concurrency slot
+	go func() {
+		_ = s.TriggerSync(context.Background(), "prof-deliv-1", false)
+	}()
+	time.Sleep(50 * time.Millisecond)
+
+	// Trigger p2 which will be queued behind p1
+	errCh := make(chan error, 1)
+	go func() {
+		err := s.TriggerSync(context.Background(), "prof-deliv-2", false)
+		errCh <- err
+	}()
+
+	// Wait until p2 is queued
+	for i := 0; i < 50; i++ {
+		if s.IsProfileQueued("prof-deliv-2") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if !s.IsProfileQueued("prof-deliv-2") {
+		t.Fatalf("profile was not queued")
+	}
+
+	// Cancel queued job
+	if err := s.CancelQueued("prof-deliv-2"); err != nil {
+		t.Fatalf("CancelQueued failed: %v", err)
+	}
+
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, ErrSyncCancelled) {
+			t.Errorf("expected ErrSyncCancelled, got: %v", err)
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatalf("timed out waiting for cancel error")
+	}
+
+	close(barrier)
+	s.Stop()
+}

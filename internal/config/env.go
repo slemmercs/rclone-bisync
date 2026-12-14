@@ -2,14 +2,108 @@ package config
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
 
-// ParseEnvFile reads a simple .env file and parses its key-value pairs into a map.
-// It supports comments (#), balanced single/double quotes, and ignores missing files.
+var validKeyRegex = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// BlockedProcessEnvKeys lists keys that should never be inherited or loaded into process environment from env files.
+var BlockedProcessEnvKeys = map[string]bool{
+	"PATH":                    true,
+	"LD_PRELOAD":              true,
+	"LD_LIBRARY_PATH":         true,
+	"RCLONE_PASSWORD_COMMAND": true,
+	"IFS":                     true,
+	"SHELL":                   true,
+}
+
+// ValidateKey ensures an environment key follows valid naming conventions.
+func ValidateKey(key string) error {
+	if !validKeyRegex.MatchString(key) {
+		return fmt.Errorf("invalid environment variable key %q: must match ^[A-Za-z_][A-Za-z0-9_]*$", key)
+	}
+	return nil
+}
+
+// ValidateValue ensures an environment value does not contain control characters (newline, carriage return, null byte).
+func ValidateValue(val string) error {
+	if strings.ContainsAny(val, "\n\r\x00") {
+		return fmt.Errorf("environment value contains illegal characters (newline or null byte)")
+	}
+	return nil
+}
+
+// parseEnvLine parses a single line from a .env file, handling comments, 'export ' prefix, and quote unescaping.
+func parseEnvLine(rawLine string) (key string, val string, isKV bool, err error) {
+	trimmed := strings.TrimSpace(rawLine)
+	if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+		return "", "", false, nil
+	}
+
+	trimmed = strings.TrimPrefix(trimmed, "export ")
+	trimmed = strings.TrimSpace(trimmed)
+
+	idx := strings.Index(trimmed, "=")
+	if idx == -1 {
+		return "", "", false, nil
+	}
+
+	k := strings.TrimSpace(trimmed[:idx])
+	v := strings.TrimSpace(trimmed[idx+1:])
+
+	// Handle quotes
+	if len(v) >= 2 {
+		if strings.HasPrefix(v, `'`) && strings.HasSuffix(v, `'`) {
+			// Single quotes: literal content without unescaping
+			v = v[1 : len(v)-1]
+		} else if strings.HasPrefix(v, `"`) && strings.HasSuffix(v, `"`) {
+			// Double quotes: unescape \" and \\
+			inner := v[1 : len(v)-1]
+			var unescaped strings.Builder
+			unescaped.Grow(len(inner))
+			escaped := false
+			for i := 0; i < len(inner); i++ {
+				ch := inner[i]
+				if escaped {
+					switch ch {
+					case '"':
+						unescaped.WriteByte('"')
+					case '\\':
+						unescaped.WriteByte('\\')
+					case 'n':
+						unescaped.WriteByte('\n')
+					case 'r':
+						unescaped.WriteByte('\r')
+					case 't':
+						unescaped.WriteByte('\t')
+					default:
+						unescaped.WriteByte('\\')
+						unescaped.WriteByte(ch)
+					}
+					escaped = false
+				} else if ch == '\\' {
+					escaped = true
+				} else {
+					unescaped.WriteByte(ch)
+				}
+			}
+			if escaped {
+				unescaped.WriteByte('\\')
+			}
+			v = unescaped.String()
+		}
+	}
+
+	return k, v, true, nil
+}
+
+// ParseEnvFile reads a .env file and parses its key-value pairs into a map.
+// It supports comments (#), optional 'export ' prefix, and balanced single/double quotes with unescaping.
 func ParseEnvFile(path string) (map[string]string, error) {
 	// #nosec G304 - reading configured environment file
 	f, err := os.Open(filepath.Clean(path))
@@ -24,39 +118,42 @@ func ParseEnvFile(path string) (map[string]string, error) {
 	envMap := make(map[string]string)
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+		k, v, isKV, err := parseEnvLine(scanner.Text())
+		if err != nil {
+			return nil, err
 		}
-		idx := strings.Index(line, "=")
-		if idx == -1 {
-			continue
-		}
-		key := strings.TrimSpace(line[:idx])
-		val := strings.TrimSpace(line[idx+1:])
-
-		// Strip balanced matching quotes only
-		if len(val) >= 2 {
-			if (strings.HasPrefix(val, `"`) && strings.HasSuffix(val, `"`)) ||
-				(strings.HasPrefix(val, `'`) && strings.HasSuffix(val, `'`)) {
-				val = val[1 : len(val)-1]
-			}
-		}
-
-		if key != "" {
-			envMap[key] = val
+		if isKV && k != "" {
+			envMap[k] = v
 		}
 	}
 	return envMap, scanner.Err()
 }
 
-// LoadEnvFile reads a simple .env file and sets values into the environment if not already set.
+// LoadEnvFile reads a .env file and sets values into the environment if not already set,
+// while skipping dangerous or blocked process environment variables.
 func LoadEnvFile(path string) error {
-	envMap, err := ParseEnvFile(path)
+	cleanPath := filepath.Clean(path)
+	fi, err := os.Stat(cleanPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+
+	// Warn if file permissions are overly permissive (group or world readable)
+	if perm := fi.Mode().Perm(); perm&0077 != 0 {
+		fmt.Fprintf(os.Stderr, "WARNING: env file %s has permissive permissions %04o (expected 0600)\n", cleanPath, perm)
+	}
+
+	envMap, err := ParseEnvFile(cleanPath)
 	if err != nil {
 		return err
 	}
 	for key, val := range envMap {
+		if BlockedProcessEnvKeys[key] {
+			continue
+		}
 		if current := os.Getenv(key); current == "" {
 			_ = os.Setenv(key, val)
 		}

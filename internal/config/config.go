@@ -92,6 +92,34 @@ type Config struct {
 	TrustedProxies []string
 }
 
+// Clone returns a deep copy of the Config struct, ensuring slice and map fields are isolated.
+func (c *Config) Clone() *Config {
+	if c == nil {
+		return nil
+	}
+	cp := *c
+
+	if c.RcloneCommonArgs != nil {
+		cp.RcloneCommonArgs = make([]string, len(c.RcloneCommonArgs))
+		copy(cp.RcloneCommonArgs, c.RcloneCommonArgs)
+	}
+	if c.FilesToCleanup != nil {
+		cp.FilesToCleanup = make([]string, len(c.FilesToCleanup))
+		copy(cp.FilesToCleanup, c.FilesToCleanup)
+	}
+	if c.TrustedProxies != nil {
+		cp.TrustedProxies = make([]string, len(c.TrustedProxies))
+		copy(cp.TrustedProxies, c.TrustedProxies)
+	}
+	if c.Features != nil {
+		cp.Features = make(map[string]bool, len(c.Features))
+		for k, v := range c.Features {
+			cp.Features[k] = v
+		}
+	}
+	return &cp
+}
+
 // LoadConfig discovers configuration files and loads runtime settings.
 func LoadConfig(searchDirs ...string) (*Config, error) {
 	home, _ := os.UserHomeDir()

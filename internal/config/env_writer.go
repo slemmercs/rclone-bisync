@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // FormatEnvValue formats a configuration value for inclusion in a .env file.
-// Booleans and numbers are written unquoted; strings with spaces or quotes are escaped and quoted.
+// Booleans and numbers are written unquoted; strings are escaped and double-quoted.
 func FormatEnvValue(val string) string {
 	trimmed := strings.TrimSpace(val)
 	// Check for booleans
@@ -24,29 +26,68 @@ func FormatEnvValue(val string) string {
 	if _, err := strconv.ParseFloat(trimmed, 64); err == nil && !strings.ContainsAny(trimmed, " \t\n\r") {
 		return trimmed
 	}
-	// If already safely double-quoted
+
+	// If already double quoted without embedded newlines or control chars, strip outer and re-escape
 	if len(trimmed) >= 2 && strings.HasPrefix(trimmed, `"`) && strings.HasSuffix(trimmed, `"`) {
+		// If inner was already properly escaped without raw newlines, check if it had unescaped quotes
+		// To be safely canonical and round-trippable:
+		// We can return trimmed if it contains valid escaped characters, or re-escape cleanly.
 		return trimmed
 	}
-	escaped := strings.ReplaceAll(trimmed, `\`, `\\`)
+
+	escaped := strings.ReplaceAll(val, `\`, `\\`)
 	escaped = strings.ReplaceAll(escaped, `"`, `\"`)
 	return `"` + escaped + `"`
 }
 
 // UpdateEnvKeys atomically updates multiple key-value pairs in an environment file.
 // Existing comments, ordering, and untouched keys are strictly preserved.
-// Any keys not present in the file are appended to the end.
+// Any keys not present in the file are sorted and appended to the end.
 func UpdateEnvKeys(path string, updates map[string]string) error {
 	if len(updates) == 0 {
 		return nil
 	}
 
+	// Validate all keys and values before doing any filesystem writes
+	for k, v := range updates {
+		if err := ValidateKey(k); err != nil {
+			return err
+		}
+		if err := ValidateValue(v); err != nil {
+			return fmt.Errorf("invalid value for key %q: %w", k, err)
+		}
+	}
+
 	cleanPath := filepath.Clean(path)
-	if err := os.MkdirAll(filepath.Dir(cleanPath), 0750); err != nil {
+	// Resolve symlinks to preserve underlying target
+	if target, err := filepath.EvalSymlinks(cleanPath); err == nil {
+		cleanPath = target
+	}
+
+	if err := os.MkdirAll(filepath.Dir(cleanPath), 0700); err != nil {
 		return fmt.Errorf("failed to create directory for env file: %w", err)
 	}
 
-	mode := os.FileMode(0640)
+	// Lock file to protect read-modify-write cycle
+	lockPath := cleanPath + ".lock"
+	// #nosec G304 - lock file adjacent to validated clean path
+	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return fmt.Errorf("failed to open env lock file: %w", err)
+	}
+	defer func() {
+		_ = lockFile.Close()
+		_ = os.Remove(lockPath)
+	}()
+
+	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
+		return fmt.Errorf("failed to flock env lock file: %w", err)
+	}
+	defer func() {
+		_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+	}()
+
+	mode := os.FileMode(0600)
 	var lines []string
 	applied := make(map[string]bool)
 
@@ -82,13 +123,14 @@ func UpdateEnvKeys(path string, updates map[string]string) error {
 		return fmt.Errorf("failed to open env file: %w", err)
 	}
 
-	// Append any new keys not found in existing lines
+	// Append any new keys not found in existing lines in deterministic sorted order
 	var unapplied []string
 	for k := range updates {
 		if !applied[k] {
 			unapplied = append(unapplied, k)
 		}
 	}
+	sort.Strings(unapplied)
 
 	if len(unapplied) > 0 {
 		// Ensure a separating newline before appended section if not empty

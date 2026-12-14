@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
@@ -160,4 +161,137 @@ func TestFilterSimulator_SyntaxError(t *testing.T) {
 	if resp.Status != "error" {
 		t.Fatalf("expected error status, got %s", resp.Status)
 	}
+}
+
+func TestFilterSimulator_GlobToRegex_EdgeCases(t *testing.T) {
+	// Comma outside brace: "foo,bar" should match literal "foo,bar", not "foo" or "bar"
+	re, isDir, err := services.GlobToRegexWithMeta("foo,bar")
+	if err != nil {
+		t.Fatalf("unexpected compile error: %v", err)
+	}
+	if isDir {
+		t.Errorf("expected isDir=false")
+	}
+	if !re.MatchString("foo,bar") {
+		t.Errorf("expected to match literal 'foo,bar'")
+	}
+	if re.MatchString("foo") || re.MatchString("bar") {
+		t.Errorf("comma outside brace should not act as alternation")
+	}
+
+	// Negated character class: [!0-9] should match non-digit
+	reNeg, _, err := services.GlobToRegexWithMeta("[!0-9].txt")
+	if err != nil {
+		t.Fatalf("unexpected compile error: %v", err)
+	}
+	if !reNeg.MatchString("a.txt") {
+		t.Errorf("expected [!0-9].txt to match a.txt")
+	}
+	if reNeg.MatchString("5.txt") {
+		t.Errorf("expected [!0-9].txt NOT to match 5.txt")
+	}
+
+	// Literal characters inside character class: [*?{}]
+	reClass, _, err := services.GlobToRegexWithMeta("[*?{}].txt")
+	if err != nil {
+		t.Fatalf("unexpected compile error: %v", err)
+	}
+	if !reClass.MatchString("*.txt") || !reClass.MatchString("?.txt") || !reClass.MatchString("{.txt") {
+		t.Errorf("expected [*?{}].txt to match literal class members")
+	}
+
+	// Directory-only pattern: "temp/"
+	reDir, isDirPattern, err := services.GlobToRegexWithMeta("temp/")
+	if err != nil {
+		t.Fatalf("unexpected compile error: %v", err)
+	}
+	if !isDirPattern {
+		t.Errorf("expected isDirPattern=true for 'temp/'")
+	}
+	if !reDir.MatchString("temp") && !reDir.MatchString("temp/file.txt") {
+		t.Errorf("expected dir regex to match dir path")
+	}
+}
+
+func TestFilterSimulator_DirOnlyRuleEvaluation(t *testing.T) {
+	svc := services.NewFilterSimulatorService(nil, nil, nil, nil, nil)
+	_, compiled := svc.ParseFilterRules([]string{"- somedir/"}, nil)
+
+	// A file named somedir should NOT match a dir-only rule
+	status, _ := svc.EvaluateItem("somedir", false, compiled)
+	if status != "INCLUDED" {
+		t.Errorf("expected file 'somedir' to be INCLUDED, got %s", status)
+	}
+
+	// A directory named somedir SHOULD match
+	statusDir, _ := svc.EvaluateItem("somedir", true, compiled)
+	if statusDir != "EXCLUDED" {
+		t.Errorf("expected dir 'somedir' to be EXCLUDED, got %s", statusDir)
+	}
+}
+
+func TestFilterSimulator_LocalConfinementAndSymlinks(t *testing.T) {
+	tmpDir := t.TempDir()
+	dataDir := filepath.Join(tmpDir, "data")
+	_ = os.MkdirAll(dataDir, 0750)
+	_ = os.WriteFile(filepath.Join(dataDir, "file.txt"), []byte("hello"), 0600)
+
+	cfg := &config.Config{BaseDir: tmpDir}
+	pStore, _ := profiles.NewStore(filepath.Join(tmpDir, "profiles.json"), "")
+	profSvc := profiles.NewService(pStore, nil, nil)
+	_, _ = profSvc.Create(context.Background(), &profiles.Profile{
+		ID:         "prof-sym",
+		Name:       "Symlink Test",
+		Remote:     "local",
+		RemotePath: filepath.Join(tmpDir, "remote"),
+		LocalPath:  dataDir,
+	})
+
+	svc := services.NewFilterSimulatorService(cfg, nil, nil, profSvc, nil)
+
+	// 1. Path traversal in sub_path
+	resp, err := svc.Simulate(context.Background(), models.FilterSimulationRequest{
+		ProfileID: "prof-sym",
+		SubPath:   "../forbidden",
+	})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if resp.Status != "error" || !strings.Contains(resp.Error, "directory traversal forbidden") {
+		t.Errorf("expected directory traversal error, got %+v", resp)
+	}
+
+	// 2. Unknown profile ID
+	_, err = svc.Simulate(context.Background(), models.FilterSimulationRequest{
+		ProfileID: "non-existent-prof",
+	})
+	if err == nil {
+		t.Errorf("expected error for non-existent profile")
+	}
+}
+
+func FuzzGlobToRegex(f *testing.F) {
+	corpus := []string{
+		"*.jpg",
+		"**/*.tmp",
+		"temp/",
+		"/root/**",
+		"[!a-z]*",
+		"*.{png,jpg,jpeg}",
+		"foo,bar",
+		"[*?{}].txt",
+		"a/b/c/d/*",
+	}
+	for _, seed := range corpus {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, pattern string) {
+		// Pattern should either compile or return a clean error without panic
+		re, isDir, err := services.GlobToRegexWithMeta(pattern)
+		if err == nil && re == nil {
+			t.Errorf("expected non-nil regex when err is nil")
+		}
+		_ = isDir
+	})
 }

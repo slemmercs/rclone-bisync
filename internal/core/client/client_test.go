@@ -906,6 +906,57 @@ func TestPostWithRetry429And503(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error on cancelled context, got nil")
 	}
+
+	// Test mutating call (Idempotent: false) does NOT retry on 503 or 429
+	mutatingAttempts := 0
+	mutatingServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mutatingAttempts++
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error": "temporarily unavailable"}`))
+	}))
+	defer mutatingServer.Close()
+
+	cMutating := NewRcloneClient(mutatingServer.URL, "user", "pass")
+	cMutating.BaseDelay = 2 * time.Millisecond
+	cMutating.MaxRetries = 3
+
+	nonIdempotentPolicy := CallPolicy{
+		Idempotent: false,
+		Timeout:    2 * time.Second,
+		UseGrace:   false,
+	}
+	respMutating, _, errMutating := cMutating.postWithPolicy(context.Background(), "/test-mutating", nil, nonIdempotentPolicy)
+	if errMutating != nil {
+		t.Fatalf("unexpected transport error: %v", errMutating)
+	}
+	if respMutating.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 Service Unavailable, got %d", respMutating.StatusCode)
+	}
+	if mutatingAttempts != 1 {
+		t.Fatalf("expected exactly 1 attempt for mutating request, got %d", mutatingAttempts)
+	}
+
+	// Test default and explicit MaxBody response bounding
+	largePayload := strings.Repeat("A", 1000)
+	bodyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(largePayload))
+	}))
+	defer bodyServer.Close()
+
+	cBody := NewRcloneClient(bodyServer.URL, "user", "pass")
+	boundedPolicy := CallPolicy{
+		Idempotent: true,
+		Timeout:    2 * time.Second,
+		MaxBody:    100,
+	}
+	_, boundedBytes, errBounded := cBody.postWithPolicy(context.Background(), "/test-body", nil, boundedPolicy)
+	if errBounded != nil {
+		t.Fatalf("unexpected error reading bounded body: %v", errBounded)
+	}
+	if len(boundedBytes) != 100 {
+		t.Fatalf("expected bounded bytes length 100, got %d", len(boundedBytes))
+	}
 }
 
 func TestWaitForHealthyAndReconnectGrace(t *testing.T) {
@@ -967,6 +1018,28 @@ func TestQuit(t *testing.T) {
 	}
 	if !quitReceived {
 		t.Fatal("expected server to receive /core/quit")
+	}
+
+	// Test Quit treating connection drop/reset as success
+	dropServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/core/quit" {
+			// Hijack the connection and close it immediately to simulate rclone process death
+			hj, ok := w.(http.Hijacker)
+			if ok {
+				conn, _, _ := hj.Hijack()
+				if conn != nil {
+					_ = conn.Close()
+					return
+				}
+			}
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer dropServer.Close()
+
+	cDrop := NewRcloneClient(dropServer.URL, "user", "pass")
+	if err := cDrop.Quit(context.Background()); err != nil {
+		t.Fatalf("expected Quit with connection drop to succeed, got error: %v", err)
 	}
 }
 
@@ -1291,4 +1364,55 @@ func TestObscure(t *testing.T) {
 			t.Fatal("expected error, got nil")
 		}
 	})
+}
+
+func TestExtractRCError_SecretSafety(t *testing.T) {
+	// Simulated response where rclone reflects request input including passwords
+	rawBody := []byte(`{
+		"error": "failed to unlock configuration with provided password",
+		"input": {
+			"configPassword": "super_secret_password_123",
+			"clear": "my_clear_pass"
+		}
+	}`)
+
+	rcErr := ExtractRCError("config/unlock", http.StatusUnauthorized, rawBody)
+	if rcErr == nil {
+		t.Fatal("expected non-nil RCError")
+	}
+
+	errStr := rcErr.Error()
+	if strings.Contains(errStr, "super_secret_password_123") {
+		t.Errorf("expected secret password to NOT be present in error, got: %s", errStr)
+	}
+	if strings.Contains(errStr, "my_clear_pass") {
+		t.Errorf("expected clear pass to NOT be present in error, got: %s", errStr)
+	}
+	if !strings.Contains(errStr, "failed to unlock configuration") {
+		t.Errorf("expected clean error message to be preserved, got: %s", errStr)
+	}
+}
+
+func TestValidateDestructivePath(t *testing.T) {
+	cases := []struct {
+		fs     string
+		remote string
+		valid  bool
+	}{
+		{"gdrive:", "folder/sub", true},
+		{"gdrive:", "", false},
+		{"gdrive:", ".", false},
+		{"gdrive:", "folder/../escape", false},
+		{"gdrive:", "folder/../../etc/passwd", false},
+		{"-injected-flag", "valid/path", false},
+	}
+
+	for _, c := range cases {
+		err := ValidateDestructivePath(c.fs, c.remote)
+		if c.valid && err != nil {
+			t.Errorf("expected valid path for fs=%q, remote=%q, got error: %v", c.fs, c.remote, err)
+		} else if !c.valid && err == nil {
+			t.Errorf("expected invalid path for fs=%q, remote=%q, got nil error", c.fs, c.remote)
+		}
+	}
 }

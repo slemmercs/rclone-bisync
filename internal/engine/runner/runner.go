@@ -4,14 +4,13 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"strings"
+	"sync"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/classifier"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
-	"github.com/slemmercs/rclone-bisync/internal/core/compiler"
 	"github.com/slemmercs/rclone-bisync/internal/core/lock"
 	"github.com/slemmercs/rclone-bisync/internal/core/logger"
 	"github.com/slemmercs/rclone-bisync/internal/core/notifier"
@@ -34,6 +33,7 @@ type IntegrityVerifier interface {
 
 // SyncRunner coordinates bidirectional synchronization runs.
 type SyncRunner struct {
+	mu        sync.Mutex
 	Config    *config.Config
 	LockMgr   *lock.LockManager
 	Client    *client.RcloneClient
@@ -141,6 +141,13 @@ func (r *SyncRunner) RunWithError(
 	runID string,
 	noNotify bool,
 ) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.Client == nil {
+		return false, fmt.Errorf("runner client is not initialized")
+	}
+
 	if runID == "" {
 		var randBytes [2]byte
 		_, _ = rand.Read(randBytes[:])
@@ -148,207 +155,63 @@ func (r *SyncRunner) RunWithError(
 	}
 
 	startTime := time.Now()
+	r.prepareRun(runID)
 
-	// Acquire lock
-	profID := "default"
-	profName := ""
+	releaseLock, err := r.acquireLockStage(runID, origin, startTime)
+	if err != nil {
+		return false, err
+	}
+	defer releaseLock()
+
+	if err := r.preflightStage(runID, origin, force, startTime); err != nil {
+		return false, err
+	}
+
+	var notificationState state.NotificationState
 	if r.Config != nil {
-		if r.Config.ProfileID != "" {
-			profID = r.Config.ProfileID
-		}
-		profName = r.Config.ProfileName
+		notificationState = state.LoadNotificationState(r.Config.NotificationStateFile)
 	}
 
-	if r.FSM == nil {
-		r.FSM = engine.NewSyncFSM(profID, engine.StateIdle)
-	} else if r.FSM.Current() == engine.StateCompleted || r.FSM.Current() == engine.StateAborted {
-		_ = r.FSM.Reset()
-	}
-
-	_, _ = r.FSM.Transition(engine.StateQueued, runID, "sync dispatched", "")
-
-	locked, err := r.LockMgr.Acquire()
-	if err != nil || !locked {
-		if r.FSM != nil {
-			_, _ = r.FSM.Transition(engine.StateAborted, runID, "lock acquisition failed: another sync process is already running", "LOCK_CONTENTION")
-		}
-		if r.Logger != nil {
-			_ = r.Logger.RecordSyncRun(models.BisyncLogEntry{
-				Time:        time.Now().Format(time.RFC3339),
-				Level:       "warn",
-				Type:        "sync",
-				ProfileID:   profID,
-				ProfileName: profName,
-				Msg:         r.formatLogMsg("Sync skipped: another sync process is already running or lock acquisition failed"),
-				RunID:       runID,
-				Origin:      origin,
-				Status:      "ABORTED",
-				Action:      "SYNC_ABORTED",
-				ErrorType:   "LOCK_CONTENTION",
-				DurationSec: 0,
-				StartTime:   startTime.Format(time.RFC3339),
-				EndTime:     time.Now().Format(time.RFC3339),
-			})
-		}
-		// Non-mutating aborts are recorded in execution logs, skipping immutable audit ledger.
-		return false, fmt.Errorf("lock acquisition failed: another sync process is already running")
-	}
-	defer r.LockMgr.Release()
-
-	// Rate limit backoff check
-	if !force && state.IsRateLimitActive(r.Config.RateLimitBackoffFile) {
-		if r.FSM != nil {
-			_, _ = r.FSM.Transition(engine.StateAborted, runID, "rate limit backoff is active", "RATE_LIMIT_BACKOFF")
-		}
-		if r.Logger != nil {
-			_ = r.Logger.RecordSyncRun(models.BisyncLogEntry{
-				Time:        time.Now().Format(time.RFC3339),
-				Level:       "warn",
-				Type:        "sync",
-				ProfileID:   profID,
-				ProfileName: profName,
-				Msg:         r.formatLogMsg("Sync skipped: rate limit backoff is active (use --force to override)"),
-				RunID:       runID,
-				Origin:      origin,
-				Status:      "ABORTED",
-				Action:      "SYNC_ABORTED",
-				ErrorType:   "RATE_LIMIT_BACKOFF",
-				DurationSec: 0,
-				StartTime:   startTime.Format(time.RFC3339),
-				EndTime:     time.Now().Format(time.RFC3339),
-			})
-		}
-		// Non-mutating aborts are recorded in execution logs, skipping immutable audit ledger.
-		return false, fmt.Errorf("rate limit backoff is active (use --force to override)")
-	}
-
-	notificationState := state.LoadNotificationState(r.Config.NotificationStateFile)
-
-	// Propagate debug verbose flag to rclone command options if DebugMode is active
-	commonArgs := r.Config.RcloneCommonArgs
-	if r.Config.DebugMode {
-		if r.Logger != nil {
-			r.Logger.SetDebug(true)
-			r.Logger.Debug("Debug logging enabled for sync run", "run_id", runID, "origin", origin)
-		}
-		hasVerbose := false
-		for _, a := range commonArgs {
-			if a == "--verbose" || a == "-v" || a == "-vv" {
-				hasVerbose = true
-				break
-			}
-		}
-		if !hasVerbose {
-			commonArgs = append(append([]string{}, commonArgs...), "--verbose")
-		}
-	}
-
-	// Compile bisync payload
-	params, err := compiler.CompileBisyncPayload(
-		commonArgs,
-		r.Config.LocalPath,
-		r.Config.RemotePath,
-		resync,
-		force,
-		dryRun,
-	)
+	jobID, err := r.dispatchStage(ctx, runID, origin, resync, force, dryRun, noNotify, startTime, notificationState)
 	if err != nil {
-		if r.FSM != nil {
-			_, _ = r.FSM.Transition(engine.StateAborted, runID, fmt.Sprintf("configuration/canary check failed: %v", err), "CANARY_GUARD")
-		}
-		if r.Logger != nil {
-			_ = r.Logger.RecordSyncRun(models.BisyncLogEntry{
-				Time:        time.Now().Format(time.RFC3339),
-				Level:       "error",
-				Type:        "sync",
-				ProfileID:   profID,
-				ProfileName: profName,
-				Msg:         r.formatLogMsg(fmt.Sprintf("Sync aborted: %v", err)),
-				RunID:       runID,
-				Origin:      origin,
-				Status:      "ABORTED",
-				Action:      "SYNC_ABORTED",
-				ErrorType:   "CANARY_GUARD",
-				DurationSec: 0,
-				StartTime:   startTime.Format(time.RFC3339),
-				EndTime:     time.Now().Format(time.RFC3339),
-			})
-		}
-		// Non-mutating aborts are recorded in execution logs, skipping immutable audit ledger.
-		if !noNotify {
-			_ = r.Notifier.SendDesktop(r.notificationTitle("Sync Aborted - Canary Safety Guard"), err.Error(), "critical")
-		}
-		return false, fmt.Errorf("configuration/canary check failed: %w", err)
+		return false, err
 	}
 
-	jobID, err := r.Client.TriggerBisync(ctx, params, fmt.Sprintf("bisync-%s", runID))
-	if err != nil {
-		errStr := err.Error()
-		errType := classifier.ClassifyError(errStr)
-		if r.FSM != nil {
-			_, _ = r.FSM.Transition(engine.StateAborted, runID, fmt.Sprintf("sync dispatch failed [%s]: %s", errType, errStr), errType)
+	jobPollInit := 1.0
+	jobPollMax := 10.0
+	jobPollMult := 1.5
+	jobTimeout := 3600
+	if r.Config != nil {
+		if r.Config.JobPollInitialSleepSec > 0 {
+			jobPollInit = r.Config.JobPollInitialSleepSec
 		}
-		if r.Logger != nil {
-			_ = r.Logger.RecordSyncRun(models.BisyncLogEntry{
-				Time:        time.Now().Format(time.RFC3339),
-				Level:       "error",
-				Type:        "sync",
-				ProfileID:   profID,
-				ProfileName: profName,
-				Msg:         r.formatLogMsg(fmt.Sprintf("Sync dispatch failed [%s]: %s", errType, errStr)),
-				RunID:       runID,
-				Origin:      origin,
-				Status:      "FAULT",
-				Action:      "SYNC_FAILED",
-				ErrorType:   errType,
-				DurationSec: time.Since(startTime).Seconds(),
-				StartTime:   startTime.Format(time.RFC3339),
-				EndTime:     time.Now().Format(time.RFC3339),
-			})
+		if r.Config.JobPollMaxSleepSec > 0 {
+			jobPollMax = r.Config.JobPollMaxSleepSec
 		}
-		// Non-mutating aborts are recorded in execution logs, skipping immutable audit ledger.
-		if !noNotify && r.Notifier.ShouldNotifyError(errType, notificationState.LastErrorType, notificationState.LastErrorTimestamp) {
-			_ = r.Notifier.SendDesktop(r.notificationTitle(fmt.Sprintf("Sync Dispatch Error - %s", errType)), errStr, "critical")
+		if r.Config.JobPollBackoffMultiplier > 0 {
+			jobPollMult = r.Config.JobPollBackoffMultiplier
 		}
-		return false, fmt.Errorf("sync dispatch failed [%s]: %s", errType, errStr)
-	}
-
-	if r.FSM != nil {
-		_, _ = r.FSM.Transition(engine.StateRunning, runID, fmt.Sprintf("sync started (job ID %d)", jobID), "")
-	}
-
-	if r.Logger != nil {
-		action := "Sync"
-		if dryRun {
-			action = "Dry run"
-		} else if resync {
-			action = "Resync"
+		if r.Config.JobTimeoutSeconds > 0 {
+			jobTimeout = r.Config.JobTimeoutSeconds
 		}
-		_ = r.Logger.RecordSyncRun(models.BisyncLogEntry{
-			Time:        time.Now().Format(time.RFC3339),
-			Level:       "info",
-			Type:        "sync",
-			ProfileID:   profID,
-			ProfileName: profName,
-			Msg:         r.formatLogMsg(fmt.Sprintf("%s started (job ID %d)", action, jobID)),
-			RunID:       runID,
-			JobID:       jobID,
-			Origin:      origin,
-			Status:      "RUNNING",
-			Action:      "SYNC_STARTED",
-			StartTime:   startTime.Format(time.RFC3339),
-		})
 	}
 
 	monitorRes := r.Client.MonitorJob(
 		ctx,
 		jobID,
-		time.Duration(r.Config.JobPollInitialSleepSec)*time.Second,
-		time.Duration(r.Config.JobPollMaxSleepSec)*time.Second,
-		r.Config.JobPollBackoffMultiplier,
+		time.Duration(jobPollInit*float64(time.Second)),
+		time.Duration(jobPollMax*float64(time.Second)),
+		jobPollMult,
 		3,
-		time.Duration(r.Config.JobTimeoutSeconds)*time.Second,
+		time.Duration(jobTimeout)*time.Second,
 	)
+
+	// Cancellation / timeout cleanup: ensure running job is stopped before releaseLock defer runs
+	if !monitorRes.Success && (ctx.Err() != nil || monitorRes.ErrorType == "JOB_TIMEOUT") {
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_ = r.Client.StopJob(stopCtx, jobID)
+		cancel()
+	}
 
 	duration := time.Since(startTime).Seconds()
 
@@ -362,38 +225,4 @@ func (r *SyncRunner) RunWithError(
 		errType = classifier.ClassifyError(monitorRes.ErrorMessage)
 	}
 	return false, fmt.Errorf("sync execution failed [%s]: %s", errType, monitorRes.ErrorMessage)
-}
-
-// profileLabel returns the friendly ProfileName if available, else ProfileID if not "default", else "".
-func (r *SyncRunner) profileLabel() string {
-	if r.Config == nil {
-		return ""
-	}
-	name := strings.TrimSpace(r.Config.ProfileName)
-	if name != "" && !strings.EqualFold(name, "default") {
-		return name
-	}
-	id := strings.TrimSpace(r.Config.ProfileID)
-	if id != "" && !strings.EqualFold(id, "default") {
-		return id
-	}
-	return ""
-}
-
-// formatLogMsg prepends [<ProfileLabel>] to msg if a profile label is available.
-func (r *SyncRunner) formatLogMsg(msg string) string {
-	label := r.profileLabel()
-	if label != "" {
-		return fmt.Sprintf("[%s] %s", label, msg)
-	}
-	return msg
-}
-
-// notificationTitle prefixes the notification title with [<ProfileName>] if available.
-func (r *SyncRunner) notificationTitle(base string) string {
-	label := r.profileLabel()
-	if label != "" {
-		return fmt.Sprintf("[%s] %s", label, base)
-	}
-	return base
 }

@@ -20,7 +20,12 @@ func (c *RcloneClient) MoveFile(ctx context.Context, srcFs, srcRemote, dstFs, ds
 		"dstRemote": strings.Trim(strings.TrimSpace(dstRemote), "/"),
 	}
 
-	resp, body, err := c.post(ctx, "operations/movefile", payload, 60*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    60 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "operations/movefile", payload, policy)
 	if err != nil {
 		return fmt.Errorf("movefile request failed: %w", err)
 	}
@@ -37,7 +42,12 @@ func (c *RcloneClient) MoveDir(ctx context.Context, srcFs, dstFs string) error {
 		"dstFs": NormalizeFs(dstFs),
 	}
 
-	resp, body, err := c.post(ctx, "operations/movedir", payload, 120*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    120 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "operations/movedir", payload, policy)
 	if err != nil {
 		return fmt.Errorf("movedir request failed: %w", err)
 	}
@@ -54,7 +64,12 @@ func (c *RcloneClient) Purge(ctx context.Context, fs, remote string) error {
 		"remote": strings.Trim(strings.TrimSpace(remote), "/"),
 	}
 
-	resp, body, err := c.post(ctx, "operations/purge", payload, 60*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    60 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "operations/purge", payload, policy)
 	if err != nil {
 		return fmt.Errorf("purge request failed: %w", err)
 	}

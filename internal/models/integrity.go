@@ -82,5 +82,9 @@ type FilterSimulationResponse struct {
 	IncludedCount int                  `json:"included_count"`
 	ExcludedCount int                  `json:"excluded_count"`
 	SkippedCount  int                  `json:"skipped_count"`
+	Truncated     bool                 `json:"truncated,omitempty"`
+	Partial       bool                 `json:"partial,omitempty"`
+	ScopeNote     string               `json:"scope_note,omitempty"`
+	Warnings      []string             `json:"warnings,omitempty"`
 	Error         string               `json:"error,omitempty"`
 }

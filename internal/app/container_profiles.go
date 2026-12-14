@@ -1,0 +1,53 @@
+package app
+
+import (
+	"context"
+
+	"github.com/slemmercs/rclone-bisync/internal/config"
+	"github.com/slemmercs/rclone-bisync/internal/profiles"
+	"github.com/slemmercs/rclone-bisync/internal/services"
+)
+
+// initProfilesSubsystem initializes ProfileStore, ProfileScheduler, ProfileService, and UploadDock.
+func (c *Container) initProfilesSubsystem(cfg *config.Config) {
+	if cfg == nil || cfg.ProfilesFile == "" {
+		return
+	}
+
+	profStore, err := profiles.NewStore(cfg.ProfilesFile, cfg.ProfilesHistoryFile)
+	if err != nil {
+		c.RecordDegradedSubsystem("profiles", err.Error())
+		return
+	}
+
+	if _, bootErr := profStore.BootstrapDefault(cfg.LocalPath, cfg.RemotePath); bootErr != nil {
+		c.RecordDegradedSubsystem("profiles_bootstrap", bootErr.Error())
+	}
+
+	c.ProfileStore = profStore
+	if c.ProfileExecutor == nil {
+		c.ProfileExecutor = func(ctx context.Context, p *profiles.Profile, opts profiles.SyncOptions) error {
+			exec := NewProfileExecutorWithVerifier(cfg, c.Client, c.Logger, c.AuditService, c.IntegrityService, c.TicketManager)
+			return exec(ctx, p, opts)
+		}
+	}
+	var schedOpts []profiles.SchedulerOption
+	if c.Client != nil {
+		schedOpts = append(schedOpts, profiles.WithEngineClient(c.Client))
+	}
+	schedOpts = append(schedOpts, profiles.WithFleetFlags(func() string {
+		if c.Config != nil {
+			return c.Config.GlobalDefaults.CustomFlags
+		}
+		return ""
+	}))
+	c.ProfileScheduler = profiles.NewScheduler(profStore, c.ProfileExecutor, schedOpts...)
+	c.ProfileService = profiles.NewService(profStore, c.Client, c.ProfileScheduler)
+	if c.TicketManager != nil {
+		c.ProfileService.SetTicketManager(c.TicketManager)
+	}
+
+	if c.UploadDock == nil && c.ProfileService != nil {
+		c.UploadDock = services.NewUploadDock(c.ProfileService)
+	}
+}

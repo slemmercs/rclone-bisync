@@ -6,10 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // FormatSecretValue formats a secret value for inclusion in a .env file,
-// escaping internal quotes and slashes and enclosing in double quotes.
+// escaping internal quotes, slashes, and backticks and enclosing in double quotes.
 func FormatSecretValue(val string) string {
 	escaped := strings.ReplaceAll(val, `\`, `\\`)
 	escaped = strings.ReplaceAll(escaped, `"`, `\"`)
@@ -19,10 +20,41 @@ func FormatSecretValue(val string) string {
 // UpdateSecret atomically sets or updates a key-value pair in a .env file.
 // The file is created with 0600 permissions if it does not exist.
 func UpdateSecret(path, key, value string) error {
+	if err := ValidateKey(key); err != nil {
+		return err
+	}
+	if err := ValidateValue(value); err != nil {
+		return fmt.Errorf("invalid secret value for key %q: %w", key, err)
+	}
+
 	cleanPath := filepath.Clean(path)
+	// Resolve symlinks to preserve underlying target
+	if target, err := filepath.EvalSymlinks(cleanPath); err == nil {
+		cleanPath = target
+	}
+
 	if err := os.MkdirAll(filepath.Dir(cleanPath), 0700); err != nil {
 		return fmt.Errorf("failed to create directory: %w", err)
 	}
+
+	// Lock file to protect read-modify-write cycle
+	lockPath := cleanPath + ".lock"
+	// #nosec G304 - lock file adjacent to validated clean path
+	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return fmt.Errorf("failed to open secrets lock file: %w", err)
+	}
+	defer func() {
+		_ = lockFile.Close()
+		_ = os.Remove(lockPath)
+	}()
+
+	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
+		return fmt.Errorf("failed to flock secrets lock file: %w", err)
+	}
+	defer func() {
+		_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+	}()
 
 	formattedLine := fmt.Sprintf("%s=%s", key, FormatSecretValue(value))
 
@@ -67,6 +99,30 @@ func UpdateSecret(path, key, value string) error {
 // RemoveSecret atomically removes a key from a .env file.
 func RemoveSecret(path, key string) error {
 	cleanPath := filepath.Clean(path)
+	// Resolve symlinks
+	if target, err := filepath.EvalSymlinks(cleanPath); err == nil {
+		cleanPath = target
+	}
+
+	// Lock file to protect read-modify-write cycle
+	lockPath := cleanPath + ".lock"
+	// #nosec G304 - lock file adjacent to validated clean path
+	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return fmt.Errorf("failed to open secrets lock file: %w", err)
+	}
+	defer func() {
+		_ = lockFile.Close()
+		_ = os.Remove(lockPath)
+	}()
+
+	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
+		return fmt.Errorf("failed to flock secrets lock file: %w", err)
+	}
+	defer func() {
+		_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+	}()
+
 	// #nosec G304 - reading configured secrets file
 	f, err := os.Open(cleanPath)
 	if err != nil {
@@ -77,6 +133,7 @@ func RemoveSecret(path, key string) error {
 	}
 
 	var lines []string
+	keyFound := false
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		rawLine := scanner.Text()
@@ -87,6 +144,7 @@ func RemoveSecret(path, key string) error {
 			lineKey = strings.TrimPrefix(lineKey, "export ")
 			lineKey = strings.TrimSpace(lineKey)
 			if lineKey == key {
+				keyFound = true
 				continue // remove key
 			}
 		}
@@ -95,6 +153,11 @@ func RemoveSecret(path, key string) error {
 	_ = f.Close()
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("failed to scan secrets file: %w", err)
+	}
+
+	if !keyFound {
+		// Key wasn't present, no need to rewrite file
+		return nil
 	}
 
 	return writeSecretLinesAtomically(cleanPath, lines)

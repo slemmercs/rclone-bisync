@@ -171,7 +171,12 @@ func (c *RcloneClient) UpdateRemoteConfig(ctx context.Context, remoteName string
 		"name":       cleanName,
 		"parameters": parameters,
 	}
-	resp, body, err := c.post(ctx, "config/update", payload, 10*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    10 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "config/update", payload, policy)
 	if err != nil {
 		return err
 	}
@@ -249,7 +254,12 @@ func (c *RcloneClient) CreateRemote(ctx context.Context, name, remoteType string
 		payload["opt"] = opt
 	}
 
-	resp, body, err := c.post(ctx, "config/create", payload, 15*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    15 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "config/create", payload, policy)
 	if err != nil {
 		return err
 	}
@@ -270,7 +280,12 @@ func (c *RcloneClient) DeleteRemote(ctx context.Context, name string) error {
 		"name": cleanName,
 	}
 
-	resp, body, err := c.post(ctx, "config/delete", payload, 10*time.Second)
+	deletePolicy := CallPolicy{
+		Idempotent: false,
+		Timeout:    10 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "config/delete", payload, deletePolicy)
 	if err != nil {
 		return err
 	}
@@ -300,4 +315,20 @@ func (c *RcloneClient) Obscure(ctx context.Context, clear string) (string, error
 		return "", fmt.Errorf("failed to unmarshal obscure response: %w", err)
 	}
 	return res.Obscured, nil
+}
+
+// DumpConfig returns all remote configurations via /config/dump.
+func (c *RcloneClient) DumpConfig(ctx context.Context) (map[string]map[string]any, error) {
+	resp, body, err := c.post(ctx, "config/dump", nil, 10*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("config/dump failed (HTTP %d): %s", resp.StatusCode, string(body))
+	}
+	var dump map[string]map[string]any
+	if err := json.Unmarshal(body, &dump); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal config/dump response: %w", err)
+	}
+	return dump, nil
 }
