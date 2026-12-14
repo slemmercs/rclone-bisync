@@ -127,6 +127,9 @@ func (c *Container) initOverlayAndIntegrityServices(cfg *config.Config) {
 	if c.RemoteWizardService.Hasher == nil {
 		c.RemoteWizardService.SetHasherService(c.HasherService)
 	}
+	if c.RemoteWizardService.Audit == nil && c.AuditService != nil {
+		c.RemoteWizardService.SetAuditService(c.AuditService)
+	}
 
 	if c.DedupeService == nil {
 		c.DedupeService = services.NewDedupeService(cfg, c.ExplorerService, c.AuditService, c.ProfileService)

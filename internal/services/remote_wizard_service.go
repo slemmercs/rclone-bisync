@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
 	"github.com/slemmercs/rclone-bisync/internal/core/logger"
@@ -23,10 +24,14 @@ type RemoteWizardService struct {
 	Telemetry *TelemetryService
 	Crypt     *CryptService
 	Hasher    *HasherService
+	Audit     *AuditService
 
 	mu           sync.RWMutex
 	catalogCache *models.ProviderCatalogResponse
 	catalogTTL   time.Time
+
+	opMu     sync.Mutex
+	inFlight map[string]*sync.Mutex
 }
 
 // NewRemoteWizardService instantiates a new RemoteWizardService.
@@ -43,7 +48,13 @@ func NewRemoteWizardService(
 		Logger:    log,
 		Profiles:  profSvc,
 		Telemetry: telemetrySvc,
+		inFlight:  make(map[string]*sync.Mutex),
 	}
+}
+
+// SetAuditService sets the optional AuditService for logging remote mutations.
+func (s *RemoteWizardService) SetAuditService(auditSvc *AuditService) {
+	s.Audit = auditSvc
 }
 
 // SetCryptService sets the optional CryptService for auto-wrapping encrypted remotes.
@@ -54,6 +65,25 @@ func (s *RemoteWizardService) SetCryptService(cryptSvc *CryptService) {
 // SetHasherService sets the optional HasherService for auto-wrapping hasher-accelerated remotes.
 func (s *RemoteWizardService) SetHasherService(hasherSvc *HasherService) {
 	s.Hasher = hasherSvc
+}
+
+// lockRemote acquires an in-process per-remote serialization mutex and returns an unlock func.
+func (s *RemoteWizardService) lockRemote(cleanName string) func() {
+	s.opMu.Lock()
+	if s.inFlight == nil {
+		s.inFlight = make(map[string]*sync.Mutex)
+	}
+	rmu, ok := s.inFlight[cleanName]
+	if !ok {
+		rmu = &sync.Mutex{}
+		s.inFlight[cleanName] = rmu
+	}
+	s.opMu.Unlock()
+
+	rmu.Lock()
+	return func() {
+		rmu.Unlock()
+	}
 }
 
 // GetProvidersCatalog queries and categorizes all Rclone backend providers (with 5m caching).
@@ -116,7 +146,7 @@ func (s *RemoteWizardService) GetProvidersCatalog(ctx context.Context, forceRefr
 	return resp, nil
 }
 
-// DeleteRemote removes a remote via /config/delete, guarding against deletion if active profiles depend on it.
+// DeleteRemote removes a remote via /config/delete, guarding against deletion if active profiles or dependent overlays depend on it.
 func (s *RemoteWizardService) DeleteRemote(ctx context.Context, name string, force bool, actor string) error {
 	if s.Client == nil {
 		return fmt.Errorf("rclone client not configured")
@@ -126,6 +156,9 @@ func (s *RemoteWizardService) DeleteRemote(ctx context.Context, name string, for
 	if cleanName == "" {
 		return fmt.Errorf("remote name cannot be empty")
 	}
+
+	unlock := s.lockRemote(cleanName)
+	defer unlock()
 
 	if s.Profiles != nil {
 		profs := s.Profiles.List(false)
@@ -141,6 +174,11 @@ func (s *RemoteWizardService) DeleteRemote(ctx context.Context, name string, for
 		}
 	}
 
+	overlays, err := s.findDependentOverlays(ctx, cleanName)
+	if err == nil && len(overlays) > 0 && !force {
+		return fmt.Errorf("cannot delete remote %q: referenced by dependent overlay(s): %s (use force=true to override)", cleanName, strings.Join(overlays, ", "))
+	}
+
 	if err := s.Client.DeleteRemote(ctx, cleanName); err != nil {
 		return fmt.Errorf("failed to delete remote %q: %w", cleanName, err)
 	}
@@ -151,6 +189,13 @@ func (s *RemoteWizardService) DeleteRemote(ctx context.Context, name string, for
 
 	if s.Logger != nil {
 		s.Logger.Info("[remotes] Remote %q deleted by %s (force: %t)", cleanName, actor, force)
+	}
+
+	if s.Audit != nil {
+		_, _ = s.Audit.RecordEvent("", audit.ActionRemoteDeleted, actor, map[string]any{
+			"remote": cleanName,
+			"force":  force,
+		})
 	}
 
 	return nil

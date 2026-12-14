@@ -48,7 +48,11 @@ func (s *RemoteWizardService) applyCryptOverlay(
 	}
 	cryptRes, cryptErr := s.Crypt.WrapRemoteInCrypt(ctx, cryptReq, actor)
 	if cryptErr != nil {
-		res.Message = fmt.Sprintf("Base remote %q created, but crypt overlay failed: %v", cleanName, cryptErr)
+		res.Success = false
+		res.Message = fmt.Sprintf("Base remote %q created, but crypt overlay failed: %v (rolling back base remote)", cleanName, cryptErr)
+		if delErr := s.Client.DeleteRemote(ctx, cleanName); delErr != nil {
+			res.Message += fmt.Sprintf(" (rollback failed: %v)", delErr)
+		}
 		return targetRemote, subpath, cryptErr
 	}
 	targetRemote = cryptRes.RemoteName
@@ -99,11 +103,75 @@ func (s *RemoteWizardService) applyHasherOverlay(
 	}
 	hasherRes, hasherErr := s.Hasher.WrapRemoteInHasher(ctx, hasherReq, actor)
 	if hasherErr != nil {
-		res.Message = fmt.Sprintf("Base remote %q created, but hasher overlay failed: %v", cleanName, hasherErr)
+		res.Success = false
+		res.Message = fmt.Sprintf("Base remote %q created, but hasher overlay failed: %v (rolling back created remotes)", cleanName, hasherErr)
+		if targetRemoteForProfile != cleanName {
+			_ = s.Client.DeleteRemote(ctx, targetRemoteForProfile)
+		}
+		if delErr := s.Client.DeleteRemote(ctx, cleanName); delErr != nil {
+			res.Message += fmt.Sprintf(" (rollback failed: %v)", delErr)
+		}
 		return targetRemote, subpath, hasherErr
 	}
 	targetRemote = hasherRes.RemoteName
 	subpath = ""
 	res.Message = fmt.Sprintf("Remote %q and overlay %q created successfully", cleanName, hasherRes.RemoteName)
 	return targetRemote, subpath, nil
+}
+
+// findDependentOverlays scans configured remotes and returns names of overlays targeting targetRemote.
+func (s *RemoteWizardService) findDependentOverlays(ctx context.Context, targetRemote string) ([]string, error) {
+	if s.Client == nil {
+		return nil, fmt.Errorf("rclone client not configured")
+	}
+	cleanTarget := strings.TrimRight(strings.TrimSpace(targetRemote), ":")
+
+	dump, err := s.Client.DumpConfig(ctx)
+	if err != nil {
+		// Fallback: list remotes and inspect individually if config/dump fails
+		remotes, listErr := s.Client.ListRemotes(ctx)
+		if listErr != nil {
+			return nil, fmt.Errorf("failed to inspect dependent remotes: %w", err)
+		}
+		var dependents []string
+		for _, r := range remotes {
+			rClean := strings.TrimRight(r, ":")
+			if rClean == cleanTarget {
+				continue
+			}
+			cfg := s.Client.GetRemoteConfig(ctx, rClean)
+			if cfg == nil {
+				continue
+			}
+			if target, ok := cfg["remote"].(string); ok {
+				if overlayTargetMatches(target, cleanTarget) {
+					dependents = append(dependents, rClean)
+				}
+			}
+		}
+		return dependents, nil
+	}
+
+	var dependents []string
+	for rClean, cfg := range dump {
+		rClean = strings.TrimRight(rClean, ":")
+		if rClean == cleanTarget {
+			continue
+		}
+		if target, ok := cfg["remote"].(string); ok {
+			if overlayTargetMatches(target, cleanTarget) {
+				dependents = append(dependents, rClean)
+			}
+		}
+	}
+	return dependents, nil
+}
+
+// overlayTargetMatches checks if an overlay's remote parameter (e.g. "myremote:path" or "myremote:") targets baseRemote.
+func overlayTargetMatches(targetStr, baseRemote string) bool {
+	targetClean := strings.TrimSpace(targetStr)
+	if idx := strings.Index(targetClean, ":"); idx != -1 {
+		return targetClean[:idx] == baseRemote
+	}
+	return targetClean == baseRemote
 }

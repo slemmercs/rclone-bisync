@@ -29,7 +29,7 @@ Decompose the 8 near-ceiling production Go backend files below 350 LOC (Issue #1
   - **Scope**: `internal/services/remote_wizard_service.go`, `remote_wizard_providers.go`, `remote_wizard_create.go`, `remote_wizard_overlays.go`
   - **Verification**: `go test -v -count=1 -race ./internal/services/... -run TestRemoteWizard` and `wc -l internal/services/remote_wizard*.go`
 
-- [ ] Task 7: Fix Remote Wizard Security, Fail-Closed Overlays & Collision Checks (#149)
+- [x] Task 7: Fix Remote Wizard Security, Fail-Closed Overlays & Collision Checks (#149)
   - **Scope**: `internal/services/remote_wizard_*.go`, `internal/audit/taxonomy.go`
   - **Verification**: `go test -v -count=1 -race ./internal/services/... -run TestRemoteWizard`
 

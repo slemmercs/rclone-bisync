@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
 	"github.com/slemmercs/rclone-bisync/internal/models"
@@ -560,5 +561,181 @@ func TestRemoteWizard_HasherOnlyWrap(t *testing.T) {
 	}
 	if prof.RemotePath != "" {
 		t.Errorf("expected empty RemotePath on hasher profile, got %q", prof.RemotePath)
+	}
+}
+
+func TestRemoteWizard_PathTraversalValidation(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	c := client.NewRcloneClient(server.URL, "", "")
+	svc := NewRemoteWizardService(&config.Config{}, c, nil, nil, nil)
+
+	traversalPaths := []string{
+		"../relative_escape",
+		"../../etc/passwd",
+		"/tmp/../../etc",
+		"sub/../../forbidden",
+	}
+
+	for _, badPath := range traversalPaths {
+		_, err := svc.CreateRemote(context.Background(), models.CreateRemoteBridgeRequest{
+			Name:          "valid_rem",
+			Type:          "s3",
+			CreateProfile: true,
+			LocalPath:     badPath,
+		}, "test")
+		if err == nil || !strings.Contains(err.Error(), "path traversal forbidden") {
+			t.Errorf("expected path traversal rejection for %q, got: %v", badPath, err)
+		}
+	}
+}
+
+func TestRemoteWizard_FailClosedOverlayRollback(t *testing.T) {
+	deletedRemotes := make([]string, 0)
+	createdRemotes := make([]string, 0)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/config/listremotes":
+			_ = json.NewEncoder(w).Encode(map[string][]string{"remotes": createdRemotes})
+		case "/config/create":
+			var req map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			name := req["name"].(string)
+			rType := req["type"].(string)
+			if rType == "crypt" {
+				w.WriteHeader(http.StatusInternalServerError)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "simulated crypt failure"})
+				return
+			}
+			createdRemotes = append(createdRemotes, name+":")
+			w.WriteHeader(http.StatusOK)
+		case "/config/delete":
+			var req map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			name := req["name"].(string)
+			deletedRemotes = append(deletedRemotes, name)
+			w.WriteHeader(http.StatusOK)
+		case "/config/oauthstatus":
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "idle"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	c := client.NewRcloneClient(server.URL, "", "")
+	cryptSvc := NewCryptService(&config.Config{}, c, nil, nil, nil)
+	svc := NewRemoteWizardService(&config.Config{}, c, nil, nil, nil)
+	svc.SetCryptService(cryptSvc)
+
+	res, err := svc.CreateRemote(context.Background(), models.CreateRemoteBridgeRequest{
+		Name:          "rollback_rem",
+		Type:          "s3",
+		RemoteSubpath: "mybucket",
+		EncryptRemote: true,
+		CryptPassword: "password123",
+	}, "test-actor")
+
+	if err != nil {
+		t.Fatalf("unexpected top-level error: %v", err)
+	}
+	if res.Success {
+		t.Fatalf("expected fail-closed res.Success=false, got true")
+	}
+	if !strings.Contains(res.Message, "rolling back") {
+		t.Errorf("expected rollback message, got: %s", res.Message)
+	}
+	if len(deletedRemotes) != 1 || deletedRemotes[0] != "rollback_rem" {
+		t.Errorf("expected rollback deletion of base remote 'rollback_rem', got: %v", deletedRemotes)
+	}
+}
+
+func TestRemoteWizard_AuditLoggingWithSecretRedaction(t *testing.T) {
+	tmpDir := t.TempDir()
+	auditDBPath := filepath.Join(tmpDir, "audit.db")
+	db, err := audit.OpenDB(auditDBPath)
+	if err != nil {
+		t.Fatalf("failed to open audit db: %v", err)
+	}
+	defer db.Close()
+	auditSvc := NewAuditService(db, nil)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/config/listremotes":
+			_ = json.NewEncoder(w).Encode(map[string][]string{"remotes": {}})
+		case "/config/create":
+			w.WriteHeader(http.StatusOK)
+		case "/config/delete":
+			w.WriteHeader(http.StatusOK)
+		case "/config/dump":
+			_ = json.NewEncoder(w).Encode(map[string]map[string]any{})
+		case "/config/oauthstatus":
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "idle"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	c := client.NewRcloneClient(server.URL, "", "")
+	svc := NewRemoteWizardService(&config.Config{}, c, nil, nil, nil)
+	svc.SetAuditService(auditSvc)
+
+	// 1. Test CreateRemote records ActionRemoteCreated with secrets redacted
+	_, err = svc.CreateRemote(context.Background(), models.CreateRemoteBridgeRequest{
+		Name: "secure_remote",
+		Type: "s3",
+		Parameters: map[string]interface{}{
+			"provider":          "AWS",
+			"secret_access_key": "SUPER_SECRET_KEY_12345",
+			"token":             "BEARER_TOKEN_ABCDE",
+			"region":            "us-east-1",
+		},
+	}, "sec-auditor")
+	if err != nil {
+		t.Fatalf("unexpected error creating remote: %v", err)
+	}
+
+	records, _, err := auditSvc.Query(audit.Filter{Limit: 10})
+	if err != nil {
+		t.Fatalf("failed to query audit events: %v", err)
+	}
+	if len(records) != 1 {
+		t.Fatalf("expected 1 audit event, got %d", len(records))
+	}
+	rec := records[0]
+	if rec.Action != audit.ActionRemoteCreated {
+		t.Errorf("expected action %q, got %q", audit.ActionRemoteCreated, rec.Action)
+	}
+	if rec.Actor != "sec-auditor" {
+		t.Errorf("expected actor 'sec-auditor', got %q", rec.Actor)
+	}
+	detailsStr := string(rec.Details)
+	if strings.Contains(detailsStr, "SUPER_SECRET_KEY_12345") || strings.Contains(detailsStr, "BEARER_TOKEN_ABCDE") {
+		t.Errorf("secrets leaked in audit details: %s", detailsStr)
+	}
+	if !strings.Contains(detailsStr, "********") {
+		t.Errorf("expected ******** in audit details: %s", detailsStr)
+	}
+
+	// 2. Test DeleteRemote records ActionRemoteDeleted
+	err = svc.DeleteRemote(context.Background(), "secure_remote", false, "sec-auditor")
+	if err != nil {
+		t.Fatalf("unexpected error deleting remote: %v", err)
+	}
+	records, _, err = auditSvc.Query(audit.Filter{Limit: 10})
+	if err != nil {
+		t.Fatalf("failed to query audit events: %v", err)
+	}
+	if len(records) != 2 {
+		t.Fatalf("expected 2 audit events, got %d", len(records))
+	}
+	delRec := records[0] // newest first
+	if delRec.Action != audit.ActionRemoteDeleted {
+		t.Errorf("expected action %q, got %q", audit.ActionRemoteDeleted, delRec.Action)
 	}
 }
