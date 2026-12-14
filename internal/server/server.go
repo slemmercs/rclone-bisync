@@ -12,6 +12,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/app"
@@ -25,6 +26,7 @@ import (
 )
 
 type Server struct {
+	configMu                sync.RWMutex
 	Container               *app.Container
 	Config                  *config.Config
 	SyncService             *services.SyncService

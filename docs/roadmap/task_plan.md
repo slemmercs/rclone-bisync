@@ -45,7 +45,7 @@ Decompose the 8 near-ceiling production Go backend files below 350 LOC (Issue #1
   - **Scope**: `internal/core/client/*`
   - **Verification**: `go test -v -count=1 -race ./internal/core/client/...`
 
-- [ ] Task 11: Decompose `internal/server/handlers_config.go` (#144)
+- [x] Task 11: Decompose `internal/server/handlers_config.go` (#144)
   - **Scope**: `internal/server/handlers_config.go`, `config_view.go`, `config_update.go`, `config_update_sections.go`
   - **Verification**: `go test -v -count=1 -race ./internal/server/... -run TestConfig` and `wc -l internal/server/*config*.go`
 
