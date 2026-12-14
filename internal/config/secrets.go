@@ -44,10 +44,7 @@ func UpdateSecret(path, key, value string) error {
 	if err != nil {
 		return fmt.Errorf("failed to open secrets lock file: %w", err)
 	}
-	defer func() {
-		_ = lockFile.Close()
-		_ = os.Remove(lockPath)
-	}()
+	defer lockFile.Close()
 
 	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
 		return fmt.Errorf("failed to flock secrets lock file: %w", err)
@@ -65,6 +62,7 @@ func UpdateSecret(path, key, value string) error {
 	f, err := os.Open(cleanPath)
 	if err == nil {
 		scanner := bufio.NewScanner(f)
+		scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 		for scanner.Scan() {
 			rawLine := scanner.Text()
 			trimmed := strings.TrimSpace(rawLine)
@@ -111,10 +109,7 @@ func RemoveSecret(path, key string) error {
 	if err != nil {
 		return fmt.Errorf("failed to open secrets lock file: %w", err)
 	}
-	defer func() {
-		_ = lockFile.Close()
-		_ = os.Remove(lockPath)
-	}()
+	defer lockFile.Close()
 
 	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
 		return fmt.Errorf("failed to flock secrets lock file: %w", err)
@@ -135,6 +130,7 @@ func RemoveSecret(path, key string) error {
 	var lines []string
 	keyFound := false
 	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		rawLine := scanner.Text()
 		trimmed := strings.TrimSpace(rawLine)

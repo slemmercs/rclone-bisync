@@ -42,6 +42,7 @@ func ParseTemplateEntries(templatePath string) ([]TemplateEntry, error) {
 	seenKeys := make(map[string]bool)
 
 	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		rawLine := scanner.Text()
 		trimmed := strings.TrimSpace(rawLine)
@@ -92,6 +93,7 @@ func DetectMissingEntries(deployedPath string, templateEntries []TemplateEntry) 
 	f, err := os.Open(cleanPath)
 	if err == nil {
 		scanner := bufio.NewScanner(f)
+		scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 		for scanner.Scan() {
 			trimmed := strings.TrimSpace(scanner.Text())
 			if !strings.HasPrefix(trimmed, "#") && strings.Contains(trimmed, "=") {
@@ -205,6 +207,7 @@ func MigrateEnvFile(deployedPath, templatePath string, dryRun bool) (*MigrationR
 
 	var outLines []string
 	scanner := bufio.NewScanner(strings.NewReader(string(deployedBytes)))
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		outLines = append(outLines, scanner.Text())
 	}

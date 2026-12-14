@@ -104,14 +104,17 @@ func main() {
 		case "audit":
 			auditCmd := flag.NewFlagSet("audit", flag.ExitOnError)
 			auditEnv := auditCmd.String("env-file", "", "Path to custom bisync.env")
+			force := auditCmd.Bool("force", false, "Force re-seeding even if audit DB is already initialized")
 			var flagArgs []string
 			var subArgs []string
 			for i := 2; i < len(os.Args); i++ {
 				arg := os.Args[i]
-				if arg == "--env-file" && i+1 < len(os.Args) {
+				if (arg == "--env-file" || arg == "-env-file") && i+1 < len(os.Args) {
 					flagArgs = append(flagArgs, arg, os.Args[i+1])
 					i++
-				} else if strings.HasPrefix(arg, "--env-file=") {
+				} else if strings.HasPrefix(arg, "--env-file=") || strings.HasPrefix(arg, "-env-file=") {
+					flagArgs = append(flagArgs, arg)
+				} else if arg == "--force" || arg == "-force" || arg == "-f" {
 					flagArgs = append(flagArgs, arg)
 				} else {
 					subArgs = append(subArgs, arg)
@@ -122,7 +125,7 @@ func main() {
 			if len(subArgs) > 0 {
 				action = subArgs[0]
 			}
-			runAudit(action, *auditEnv)
+			runAudit(action, *auditEnv, *force)
 			return
 		case "migrate-env", "--migrate-env":
 			migCmd := flag.NewFlagSet("migrate-env", flag.ExitOnError)
@@ -342,12 +345,12 @@ func runMCP(transport, host string, port int, readOnly, requireConfirmation bool
 	}
 }
 
-func runAudit(action string, envFile string) {
+func runAudit(action string, envFile string, force bool) {
 	cfg, err := config.LoadConfig(envFile)
 	if err != nil {
 		log.Fatalf("Failed to load configuration: %v", err)
 	}
-	if err := audit.RunCLI(action, cfg.AuditDBPath, cfg.LocalPath); err != nil {
+	if err := audit.RunCLIWithOutput(os.Stdout, action, cfg.AuditDBPath, cfg.LocalPath, force); err != nil {
 		log.Fatalf("Audit command failed: %v", err)
 	}
 }

@@ -194,6 +194,46 @@ func TestCompileExcludeRules(t *testing.T) {
 		t.Fatalf("unexpected rules content: %v", rules)
 	}
 }
+func TestCompileExcludeRules_EqualSyntaxAndMissingValue(t *testing.T) {
+	// Test --exclude=pattern syntax
+	args := []string{
+		"--exclude=node_modules/**",
+		"--exclude=.git/**",
+		"--fast-list",
+	}
+
+	payload, err := CompileBisyncPayload(args, "/tmp/local", "gdrive:", false, false, false)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	filterMap := payload["_filter"].(map[string]interface{})
+	rules := filterMap["ExcludeRule"].([]string)
+	if len(rules) != 2 || rules[0] != "node_modules/**" || rules[1] != ".git/**" {
+		t.Fatalf("unexpected rules: %v", rules)
+	}
+
+	// Test missing value for value-taking flag should not silently swallow next flag
+	argsMissing := []string{
+		"--exclude",
+		"--dry-run",
+	}
+	res, _ := CompileFlagsToParams(argsMissing)
+	if len(res.Errors) == 0 {
+		t.Fatal("expected error for missing --exclude value, got none")
+	}
+
+	// Test missing value for other value-taking flags (e.g. --tpslimit)
+	argsMissingVal := []string{
+		"--tpslimit",
+		"--dry-run",
+	}
+	resVal, _ := CompileFlagsToParams(argsMissingVal)
+	if len(resVal.Errors) == 0 {
+		t.Fatal("expected error for missing --tpslimit value, got none")
+	}
+}
+
 
 func TestCompileVerboseFlags(t *testing.T) {
 	// Test --verbose

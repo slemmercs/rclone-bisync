@@ -130,11 +130,23 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 		arg := argsList[i]
 		if arg == "--exclude" {
 			i++
-			if i < len(argsList) {
+			if i < len(argsList) && !strings.HasPrefix(argsList[i], "-") {
 				pattern := strings.TrimSpace(argsList[i])
 				if pattern != "" {
 					excludeRules = append(excludeRules, pattern)
 				}
+				i++
+			} else {
+				errMsgs = append(errMsgs, "flag --exclude requires a value")
+			}
+			continue
+		}
+		if strings.HasPrefix(arg, "--exclude=") {
+			pattern := strings.TrimSpace(strings.TrimPrefix(arg, "--exclude="))
+			if pattern != "" {
+				excludeRules = append(excludeRules, pattern)
+			} else {
+				errMsgs = append(errMsgs, "flag --exclude requires a non-empty value")
 			}
 			i++
 			continue
@@ -155,6 +167,19 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 			}
 			i++
 			continue
+		}
+
+		// Helper to consume next argument as flag value if not using =
+		consumeValue := func() (string, bool) {
+			if hasEqual {
+				return flagVal, true
+			}
+			if i+1 < len(argsList) && !strings.HasPrefix(argsList[i+1], "-") {
+				i++
+				return argsList[i], true
+			}
+			errMsgs = append(errMsgs, fmt.Sprintf("flag %s requires a value", flagName))
+			return "", false
 		}
 
 		if mapping, found := CLIToRCMap[flagName]; found {
@@ -190,76 +215,52 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 				}
 				backendOptions = append(backendOptions, fmt.Sprintf("%s=%s", mapping.TargetKey, valStr))
 			case TypeBackendStr:
-				val := flagVal
-				if !hasEqual {
-					i++
-					if i < len(argsList) {
-						val = argsList[i]
+				val, ok := consumeValue()
+				if ok {
+					if strings.Contains(val, ",") || strings.Contains(val, " ") {
+						backendOptions = append(backendOptions, fmt.Sprintf("%s=\"%s\"", mapping.TargetKey, val))
+					} else {
+						backendOptions = append(backendOptions, fmt.Sprintf("%s=%s", mapping.TargetKey, val))
 					}
-				}
-				if strings.Contains(val, ",") || strings.Contains(val, " ") {
-					backendOptions = append(backendOptions, fmt.Sprintf("%s=\"%s\"", mapping.TargetKey, val))
-				} else {
-					backendOptions = append(backendOptions, fmt.Sprintf("%s=%s", mapping.TargetKey, val))
 				}
 			case TypeParam:
-				val := flagVal
-				if !hasEqual {
-					i++
-					if i < len(argsList) {
-						val = argsList[i]
-					}
+				val, ok := consumeValue()
+				if ok {
+					bisyncParams[mapping.TargetKey] = val
 				}
-				bisyncParams[mapping.TargetKey] = val
 			case TypeParamMaxDelete:
-				valStr := flagVal
-				if !hasEqual {
-					i++
-					if i < len(argsList) {
-						valStr = argsList[i]
+				valStr, ok := consumeValue()
+				if ok {
+					valStr = strings.TrimSuffix(strings.TrimSpace(valStr), "%")
+					if intVal, err := strconv.Atoi(valStr); err == nil {
+						bisyncParams[mapping.TargetKey] = intVal
+						engineConfig["MaxDelete"] = intVal
+					} else {
+						errMsgs = append(errMsgs, fmt.Sprintf("invalid integer or percentage for %s: %q", flagName, valStr))
 					}
-				}
-				valStr = strings.TrimSuffix(strings.TrimSpace(valStr), "%")
-				if intVal, err := strconv.Atoi(valStr); err == nil {
-					bisyncParams[mapping.TargetKey] = intVal
-					engineConfig["MaxDelete"] = intVal
-				} else {
-					errMsgs = append(errMsgs, fmt.Sprintf("invalid integer or percentage for %s: %q", flagName, valStr))
 				}
 			case TypeConfigStr:
-				val := flagVal
-				if !hasEqual {
-					i++
-					if i < len(argsList) {
-						val = argsList[i]
-					}
+				val, ok := consumeValue()
+				if ok {
+					engineConfig[mapping.TargetKey] = val
 				}
-				engineConfig[mapping.TargetKey] = val
 			case TypeConfigInt:
-				valStr := flagVal
-				if !hasEqual {
-					i++
-					if i < len(argsList) {
-						valStr = argsList[i]
+				valStr, ok := consumeValue()
+				if ok {
+					if intVal, err := strconv.Atoi(valStr); err == nil {
+						engineConfig[mapping.TargetKey] = intVal
+					} else {
+						errMsgs = append(errMsgs, fmt.Sprintf("invalid integer for %s: %q", flagName, valStr))
 					}
-				}
-				if intVal, err := strconv.Atoi(valStr); err == nil {
-					engineConfig[mapping.TargetKey] = intVal
-				} else {
-					errMsgs = append(errMsgs, fmt.Sprintf("invalid integer for %s: %q", flagName, valStr))
 				}
 			case TypeConfigFloat:
-				valStr := flagVal
-				if !hasEqual {
-					i++
-					if i < len(argsList) {
-						valStr = argsList[i]
+				valStr, ok := consumeValue()
+				if ok {
+					if fVal, err := strconv.ParseFloat(valStr, 64); err == nil {
+						engineConfig[mapping.TargetKey] = fVal
+					} else {
+						errMsgs = append(errMsgs, fmt.Sprintf("invalid float for %s: %q", flagName, valStr))
 					}
-				}
-				if fVal, err := strconv.ParseFloat(valStr, 64); err == nil {
-					engineConfig[mapping.TargetKey] = fVal
-				} else {
-					errMsgs = append(errMsgs, fmt.Sprintf("invalid float for %s: %q", flagName, valStr))
 				}
 			}
 		} else {
