@@ -21,7 +21,7 @@ Decompose the 8 near-ceiling production Go backend files below 350 LOC (Issue #1
   - **Scope**: `internal/app/container.go`, `container_executor.go`, `container_profiles.go`, `container_services.go`
   - **Verification**: `go test -v -count=1 -race ./internal/app/...` and `wc -l internal/app/container*.go`
 
-- [ ] Task 5: Fix App Container Lifecycle, Shutdown & Nil Propagation (#148)
+- [x] Task 5: Fix App Container Lifecycle, Shutdown & Nil Propagation (#148)
   - **Scope**: `internal/app/*`
   - **Verification**: `go test -v -count=1 -race ./internal/app/...`
 

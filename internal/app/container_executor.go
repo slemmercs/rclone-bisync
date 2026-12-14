@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"reflect"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
@@ -12,6 +13,20 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/engine/runner"
 	"github.com/slemmercs/rclone-bisync/internal/profiles"
 )
+
+// isNilInterface checks if an interface value is either nil or holds a typed nil pointer.
+func isNilInterface(i interface{}) bool {
+	if i == nil {
+		return true
+	}
+	val := reflect.ValueOf(i)
+	switch val.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Map, reflect.Chan, reflect.Func:
+		return val.IsNil()
+	default:
+		return false
+	}
+}
 
 // DefaultProfileExecutor returns a SyncExecutor wiring profile parameters to SyncRunner.
 func DefaultProfileExecutor(cfg *config.Config) profiles.SyncExecutor {
@@ -72,7 +87,7 @@ func NewProfileExecutorWithVerifier(
 		if tickets != nil {
 			syncRunner.SetTicketManager(tickets)
 		}
-		if verifier != nil {
+		if verifier != nil && !isNilInterface(verifier) {
 			syncRunner.SetIntegrityVerifier(verifier)
 		}
 		origin := opts.Origin

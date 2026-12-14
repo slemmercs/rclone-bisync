@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -44,7 +45,9 @@ type Container struct {
 	IntegrityService        *services.IntegrityService
 	FilterSimulatorService  *services.FilterSimulatorService
 	started                 bool
+	closing                 bool
 	stopped                 bool
+	DegradedSubsystems      map[string]string
 }
 
 // Option configures a Container instance during initialization.
@@ -85,7 +88,8 @@ func NewContainer(cfg *config.Config, opts ...Option) (*Container, error) {
 	}
 
 	c := &Container{
-		Config: cfg,
+		Config:             cfg,
+		DegradedSubsystems: make(map[string]string),
 	}
 
 	for _, opt := range opts {
@@ -133,43 +137,83 @@ func (c *Container) Start(ctx context.Context) error {
 	if c.started {
 		return nil
 	}
-	c.started = true
 	if c.ProfileScheduler != nil {
 		if err := c.ProfileScheduler.Start(ctx); err != nil {
 			return fmt.Errorf("failed to start profile scheduler: %w", err)
 		}
 	}
+	c.started = true
 	return nil
 }
 
 // Close gracefully terminates background workers and releases database connections.
 func (c *Container) Close() error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.stopped {
+		c.mu.Unlock()
 		return nil
 	}
+	c.closing = true
 	c.stopped = true
+	sched := c.ProfileScheduler
+	auditSvc := c.AuditService
+	logSvc := c.Logger
+	c.mu.Unlock()
 
-	if c.ProfileScheduler != nil {
-		c.ProfileScheduler.Stop()
+	if sched != nil {
+		sched.Stop()
 	}
 
 	var errs []error
-	if c.AuditService != nil {
-		if err := c.AuditService.Close(); err != nil {
+	if auditSvc != nil {
+		if err := auditSvc.Close(); err != nil {
 			errs = append(errs, fmt.Errorf("audit service close: %w", err))
 		}
 	}
 
-	if c.Logger != nil {
-		if err := c.Logger.Close(); err != nil {
+	if logSvc != nil {
+		if err := logSvc.Close(); err != nil {
 			errs = append(errs, fmt.Errorf("logger close: %w", err))
 		}
 	}
 
-	if len(errs) > 0 {
-		return fmt.Errorf("container close errors: %v", errs)
+	return errors.Join(errs...)
+}
+
+// IsClosing returns true if the container has initiated shutdown.
+func (c *Container) IsClosing() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closing
+}
+
+// IsStopped returns true if the container has completed or entered stopped state.
+func (c *Container) IsStopped() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.stopped
+}
+
+// GetDegradedSubsystems returns a copy of the degraded subsystems map.
+func (c *Container) GetDegradedSubsystems() map[string]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	result := make(map[string]string, len(c.DegradedSubsystems))
+	for k, v := range c.DegradedSubsystems {
+		result[k] = v
 	}
-	return nil
+	return result
+}
+
+// RecordDegradedSubsystem logs and records a degraded subsystem in a thread-safe manner.
+func (c *Container) RecordDegradedSubsystem(subsystem, reason string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.DegradedSubsystems == nil {
+		c.DegradedSubsystems = make(map[string]string)
+	}
+	c.DegradedSubsystems[subsystem] = reason
+	if c.Logger != nil {
+		c.Logger.Warn(fmt.Sprintf("subsystem degraded: [%s] %s", subsystem, reason))
+	}
 }

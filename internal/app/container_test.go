@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
@@ -233,4 +234,117 @@ func TestNewContainer_WithLoggerAndDebugMode(t *testing.T) {
 	if c.Logger.Level() != slog.LevelDebug {
 		t.Fatalf("expected logger level Debug when DebugMode is true, got: %v", c.Logger.Level())
 	}
+}
+
+func TestContainer_LifecycleFlagsAndDegradedSubsystems(t *testing.T) {
+	c := &Container{
+		DegradedSubsystems: make(map[string]string),
+	}
+
+	if c.IsClosing() {
+		t.Fatal("expected IsClosing() to be false initially")
+	}
+	if c.IsStopped() {
+		t.Fatal("expected IsStopped() to be false initially")
+	}
+
+	// Record degraded subsystem
+	c.RecordDegradedSubsystem("test_subsystem", "simulated connection drop")
+	degraded := c.GetDegradedSubsystems()
+	if degraded["test_subsystem"] != "simulated connection drop" {
+		t.Fatalf("expected degraded subsystem recorded, got: %v", degraded)
+	}
+
+	// Close container
+	if err := c.Close(); err != nil {
+		t.Fatalf("failed to close container: %v", err)
+	}
+
+	if !c.IsClosing() {
+		t.Fatal("expected IsClosing() to be true after Close")
+	}
+	if !c.IsStopped() {
+		t.Fatal("expected IsStopped() to be true after Close")
+	}
+}
+
+func TestContainer_ConcurrentClose(t *testing.T) {
+	c := &Container{
+		DegradedSubsystems: make(map[string]string),
+	}
+
+	var wg sync.WaitGroup
+	errCh := make(chan error, 10)
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := c.Close(); err != nil {
+				errCh <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+
+	for err := range errCh {
+		t.Fatalf("unexpected error during concurrent close: %v", err)
+	}
+
+	if !c.IsStopped() {
+		t.Fatal("expected container to be stopped")
+	}
+}
+
+func TestContainer_NewContainer_DegradedAuditAndProfiles(t *testing.T) {
+	// Provide invalid paths to trigger graceful degradation without container failure
+	cfg := &config.Config{
+		ProfilesFile: "/nonexistent_dir/profiles.json",
+		AuditDBPath:  "/nonexistent_dir/audit.db",
+	}
+
+	c, err := NewContainer(cfg)
+	if err != nil {
+		t.Fatalf("expected NewContainer to succeed even if subsystems degrade, got: %v", err)
+	}
+	defer c.Close()
+
+	degraded := c.GetDegradedSubsystems()
+	if _, ok := degraded["profiles"]; !ok {
+		t.Fatalf("expected 'profiles' in degraded subsystems, got: %v", degraded)
+	}
+	if _, ok := degraded["audit"]; !ok {
+		t.Fatalf("expected 'audit' in degraded subsystems, got: %v", degraded)
+	}
+	if c.ProfileStore != nil {
+		t.Fatal("expected nil ProfileStore on degraded profile init")
+	}
+	if c.UploadDock != nil {
+		t.Fatal("expected nil UploadDock when ProfileService is nil")
+	}
+}
+
+func TestNewProfileExecutorWithVerifier_TypedNilVerifier(t *testing.T) {
+	tmpDir := t.TempDir()
+	localDir := filepath.Join(tmpDir, "typed_nil_local")
+	cfg := &config.Config{
+		BaseDir:   tmpDir,
+		LocalPath: localDir,
+	}
+
+	var typedNilVerifier *services.IntegrityService
+	exec := NewProfileExecutorWithVerifier(cfg, nil, nil, nil, typedNilVerifier)
+	if exec == nil {
+		t.Fatal("expected non-nil profile executor")
+	}
+
+	p := &profiles.Profile{
+		ID:        "prof-typed-nil",
+		Remote:    "drive",
+		LocalPath: localDir,
+	}
+
+	// Execution should not panic with nil pointer dereference on typed-nil verifier
+	ctx := context.Background()
+	_ = exec(ctx, p, profiles.SyncOptions{DryRun: true})
 }

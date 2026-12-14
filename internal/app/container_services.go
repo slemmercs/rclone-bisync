@@ -84,7 +84,10 @@ func (c *Container) initCoreServices(cfg *config.Config) {
 // initAuditAndAuthServices initializes audit, logging, core daemon, config encryption, and auth services.
 func (c *Container) initAuditAndAuthServices(cfg *config.Config) {
 	if c.AuditService == nil && cfg.AuditDBPath != "" {
-		if db, err := audit.OpenDB(cfg.AuditDBPath); err == nil && db != nil {
+		db, err := audit.OpenDB(cfg.AuditDBPath)
+		if err != nil {
+			c.RecordDegradedSubsystem("audit", err.Error())
+		} else if db != nil {
 			c.AuditService = services.NewAuditService(db, c.Logger)
 			c.AuditService.DBPath = cfg.AuditDBPath
 		}
