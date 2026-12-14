@@ -1,13 +1,14 @@
 package lock
 
 import (
-	"os"
-	"path/filepath"
-	"strconv"
-	"testing"
-	"time"
+"errors"
+"os"
+"path/filepath"
+"strconv"
+"testing"
+"time"
 
-	"golang.org/x/sys/unix"
+"golang.org/x/sys/unix"
 )
 
 func TestLockManagerAcquireRelease(t *testing.T) {
@@ -37,7 +38,13 @@ func TestLockManagerAcquireRelease(t *testing.T) {
 		t.Fatalf("expected PID %d, got %s", os.Getpid(), string(data))
 	}
 
-	// Second acquire should fail while held
+	// Calling Acquire again on the same instance returns ErrLockAlreadyHeld
+	acqAgain, errAgain := lm.Acquire()
+	if !errors.Is(errAgain, ErrLockAlreadyHeld) {
+		t.Fatalf("expected ErrLockAlreadyHeld on double acquire, got acq=%v, err=%v", acqAgain, errAgain)
+	}
+
+	// Second acquire from a different manager instance should fail (return false, nil) while held
 	lm2 := NewLockManager(lockPath, 3600, false)
 	acq2, err := lm2.Acquire()
 	if err != nil {
@@ -63,31 +70,37 @@ func TestLockManagerAcquireRelease(t *testing.T) {
 	_ = lm2.Release()
 }
 
-func TestStalePIDLockRecovery(t *testing.T) {
+func TestLockExclusionWithoutStaleReclaim(t *testing.T) {
 	tmpDir := t.TempDir()
-	lockPath := filepath.Join(tmpDir, "stale.lock")
 
-	// 1. Holder holds flock with dead PID (99999999)
-	holder, err := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0600)
+	// 1. Holder holds flock with a dead PID: verify lock is NOT stolen or unlinked
+	lockPathDead := filepath.Join(tmpDir, "dead_pid.lock")
+	holder, err := os.OpenFile(lockPathDead, os.O_RDWR|os.O_CREATE, 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer holder.Close()
 
 	if err := unix.Flock(int(holder.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		t.Fatalf("failed to hold initial flock: %v", err)
+		t.Fatalf("failed to acquire initial lock on dead_pid test: %v", err)
 	}
 	_, _ = holder.WriteString("99999999\n")
 	_ = holder.Sync()
 
-	lm := NewLockManager(lockPath, 3600, true)
-	acquired, err := lm.Acquire()
-	if err != nil || !acquired {
-		t.Fatalf("expected to acquire lock by recovering dead PID: %v", err)
+	lmDead := NewLockManager(lockPathDead, 3600, true)
+	acqDead, err := lmDead.Acquire()
+	if err != nil {
+		t.Fatalf("unexpected error on acquire with dead PID in held lock: %v", err)
 	}
-	_ = lm.Release()
+	if acqDead {
+		t.Fatal("expected acquire to fail: lock must never be stolen while another file descriptor holds flock")
+	}
+	// Verify lockfile was NOT unlinked
+	if _, err := os.Stat(lockPathDead); err != nil {
+		t.Fatalf("lockfile should not be unlinked while held: %v", err)
+	}
 
-	// 2. Holder holds flock with LIVE PID (os.Getpid()) and fresh timestamp
+	// 2. Holder holds flock with LIVE PID (os.Getpid())
 	lockPathLive := filepath.Join(tmpDir, "live.lock")
 	holderLive, err := os.OpenFile(lockPathLive, os.O_RDWR|os.O_CREATE, 0600)
 	if err != nil {
@@ -96,7 +109,7 @@ func TestStalePIDLockRecovery(t *testing.T) {
 	defer holderLive.Close()
 
 	if err := unix.Flock(int(holderLive.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		t.Fatalf("failed to hold live flock: %v", err)
+		t.Fatalf("failed to acquire initial live lock: %v", err)
 	}
 	_, _ = holderLive.WriteString(strconv.Itoa(os.Getpid()) + "\n")
 	_ = holderLive.Sync()
@@ -110,7 +123,7 @@ func TestStalePIDLockRecovery(t *testing.T) {
 		t.Fatal("expected acquire to fail when live process holds lock")
 	}
 
-	// 3. Holder holds flock with LIVE PID past stale timeout age: lock must NOT be stolen or unlinked
+	// 3. Holder holds flock with old timestamp: lock must NOT be stolen or unlinked
 	lockPathAge := filepath.Join(tmpDir, "stale_age.lock")
 	holderAge, err := os.OpenFile(lockPathAge, os.O_RDWR|os.O_CREATE, 0600)
 	if err != nil {
@@ -132,11 +145,11 @@ func TestStalePIDLockRecovery(t *testing.T) {
 		t.Fatalf("unexpected error when checking live PID with old timestamp: %v", err)
 	}
 	if acqAge {
-		t.Fatal("expected acquire to fail: lock must never be stolen while process is alive")
+		t.Fatal("expected acquire to fail: lock must never be stolen while held")
 	}
 	// Verify lockfile was NOT deleted
 	if _, err := os.Stat(lockPathAge); err != nil {
-		t.Fatalf("lockfile should not be unlinked while PID is alive: %v", err)
+		t.Fatalf("lockfile should not be unlinked while held: %v", err)
 	}
 }
 
@@ -176,7 +189,7 @@ func TestLockEdgeCasesAndHelpers(t *testing.T) {
 		t.Fatal("expected false for unlocked lock file")
 	}
 
-	// 5. Corrupt PID in lock file
+	// 5. Corrupt/empty PID in held lock file
 	corruptFile := filepath.Join(tmpDir, "corrupt.lock")
 	_ = os.WriteFile(corruptFile, []byte("not-an-int"), 0600)
 	holderCorrupt, _ := os.OpenFile(corruptFile, os.O_RDWR, 0600)
@@ -186,6 +199,6 @@ func TestLockEdgeCasesAndHelpers(t *testing.T) {
 	lmCorrupt := NewLockManager(corruptFile, 3600, true)
 	acqCorrupt, _ := lmCorrupt.Acquire()
 	if acqCorrupt {
-		t.Fatal("expected acquire to fail on corrupt lock PID")
+		t.Fatal("expected acquire to fail on held lock regardless of file contents")
 	}
 }
