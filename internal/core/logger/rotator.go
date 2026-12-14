@@ -17,6 +17,7 @@ type Rotator struct {
 	maxBackups int
 	size       int64
 	file       *os.File
+	closed     bool
 }
 
 // Ensure Rotator implements io.WriteCloser.
@@ -69,6 +70,10 @@ func (r *Rotator) openFile() error {
 func (r *Rotator) Write(p []byte) (n int, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	if r.closed {
+		return 0, fmt.Errorf("rotator on %s is closed", r.filePath)
+	}
 
 	writeLen := int64(len(p))
 	if r.file == nil {
@@ -126,6 +131,7 @@ func (r *Rotator) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	r.closed = true
 	if r.file != nil {
 		err := r.file.Close()
 		r.file = nil

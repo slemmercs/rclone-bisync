@@ -84,3 +84,48 @@ func TestNotifierEdgeCases(t *testing.T) {
 		t.Logf("resolved icon candidate: %s", icon)
 	}
 }
+
+func TestNotifier_SendWebhookRedactsSecretsAndChecksStatus(t *testing.T) {
+	var receivedBody map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&receivedBody)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer server.Close()
+
+	d := NewDispatcher("TestApp", server.URL, 2, false, 1.0, "")
+
+	payload := map[string]interface{}{
+		"api_key":   "topsecretkey123",
+		"normal_id": "job_999",
+	}
+
+	if err := d.SendWebhook("test_event", payload); err != nil {
+		t.Fatalf("SendWebhook failed: %v", err)
+	}
+
+	dataMap, ok := receivedBody["data"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("expected data map in webhook body: %v", receivedBody)
+	}
+
+	if dataMap["api_key"] != "********" {
+		t.Errorf("expected api_key redacted in webhook payload, got: %v", dataMap["api_key"])
+	}
+	if dataMap["normal_id"] != "job_999" {
+		t.Errorf("expected normal_id preserved, got: %v", dataMap["normal_id"])
+	}
+
+	// Verify error on non-2xx status
+	errServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte("error"))
+	}))
+	defer errServer.Close()
+
+	dErr := NewDispatcher("TestApp", errServer.URL, 2, false, 1.0, "")
+	if err := dErr.SendWebhook("test_event", payload); err == nil {
+		t.Fatal("expected error on 500 response, got nil")
+	}
+}

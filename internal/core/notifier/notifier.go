@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"github.com/slemmercs/rclone-bisync/internal/core/security"
 )
 
 // Dispatcher handles desktop notifications and optional webhooks.
@@ -92,8 +96,8 @@ func (d *Dispatcher) SendDesktop(title, message, urgency string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
-	// #nosec G204 - desktop notifications via resolved notify-send binary
-	cmd := exec.CommandContext(ctx, notifyBin, "-a", d.AppName, "-u", u, "-i", d.IconPath, title, message)
+	// #nosec G204 - desktop notifications via resolved notify-send binary; pass "--" to prevent flag injection
+	cmd := exec.CommandContext(ctx, notifyBin, "-a", d.AppName, "-u", u, "-i", d.IconPath, "--", title, message)
 	return cmd.Run()
 }
 
@@ -111,17 +115,19 @@ func (d *Dispatcher) ShouldNotifyError(errType string, lastErrorType string, las
 	return hoursSince >= d.ErrorRepeatHours
 }
 
-// SendWebhook delivers a JSON payload to the configured webhook endpoint.
+// SendWebhook delivers a sanitized JSON payload to the configured webhook endpoint.
 func (d *Dispatcher) SendWebhook(eventType string, data map[string]interface{}) error {
 	if d.WebhookURL == "" {
 		return nil
 	}
 
+	redactedData := security.RedactSecrets(data)
+
 	payload := map[string]interface{}{
 		"event":     eventType,
 		"timestamp": time.Now().Unix(),
 		"app":       d.AppName,
-		"data":      data,
+		"data":      redactedData,
 	}
 
 	body, err := json.Marshal(payload)
@@ -135,11 +141,23 @@ func (d *Dispatcher) SendWebhook(eventType string, data map[string]interface{}) 
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := d.httpClient.Do(req)
+	client := d.httpClient
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Second}
+	}
+
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("webhook responded with non-2xx status: %d", resp.StatusCode)
+	}
 
 	return nil
 }

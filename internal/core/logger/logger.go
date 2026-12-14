@@ -157,22 +157,30 @@ func (l *Logger) RecordAuditEvent(entry models.AuditLogRecord) error {
 
 // Info logs an informational message via slog.
 func (l *Logger) Info(msg string, args ...any) {
-	l.slogLogger.Info(msg, args...)
+	if l != nil && l.slogLogger != nil {
+		l.slogLogger.Info(msg, args...)
+	}
 }
 
 // Warn logs a warning message via slog.
 func (l *Logger) Warn(msg string, args ...any) {
-	l.slogLogger.Warn(msg, args...)
+	if l != nil && l.slogLogger != nil {
+		l.slogLogger.Warn(msg, args...)
+	}
 }
 
 // Error logs an error message via slog.
 func (l *Logger) Error(msg string, args ...any) {
-	l.slogLogger.Error(msg, args...)
+	if l != nil && l.slogLogger != nil {
+		l.slogLogger.Error(msg, args...)
+	}
 }
 
 // Debug logs a debug message via slog.
 func (l *Logger) Debug(msg string, args ...any) {
-	l.slogLogger.Debug(msg, args...)
+	if l != nil && l.slogLogger != nil {
+		l.slogLogger.Debug(msg, args...)
+	}
 }
 
 // Slog returns the underlying *slog.Logger.

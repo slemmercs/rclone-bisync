@@ -9,7 +9,7 @@ Resolve all 20 verified bugs across `internal/core/state`, `internal/core/securi
   - **Scope**: `internal/core/state/state.go`, `internal/core/state/state_test.go`, `internal/core/security/security.go`, `internal/core/security/security_test.go`, `internal/core/security/ticket.go`, `internal/core/security/ticket_test.go`
   - **Verification**: `go test -race -count=1 ./internal/core/state/... ./internal/core/security/...`
 
-- [ ] Task 2: Harden `internal/core/logger` & `internal/core/notifier` (Issue #160 BUG-5, BUG-8, BUG-9, BUG-10)
+- [x] Task 2: Harden `internal/core/logger` & `internal/core/notifier` (Issue #160 BUG-5, BUG-8, BUG-9, BUG-10)
   - **Scope**: `internal/core/logger/rotator.go`, `internal/core/logger/rotator_test.go`, `internal/core/logger/logger.go`, `internal/core/logger/logger_test.go`, `internal/core/logger/redact.go`, `internal/core/logger/redact_test.go`, `internal/core/notifier/notifier.go`, `internal/core/notifier/notifier_test.go`
   - **Verification**: `go test -race -count=1 ./internal/core/logger/... ./internal/core/notifier/...`
 

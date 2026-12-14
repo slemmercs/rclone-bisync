@@ -102,7 +102,23 @@ func TestRedactString_HeadersAndFlags(t *testing.T) {
 			input:    "https://api.example.com/oauth?access_token=secret123&scope=drive",
 			expected: "https://api.example.com/oauth?access_token=********&scope=drive",
 		},
+		{
+			name:     "Embedded Basic Auth in URL",
+			input:    "Connecting to http://admin:super_secret_pw@127.0.0.1:5572/core/version",
+			expected: "Connecting to http://admin:********@127.0.0.1:5572/core/version",
+		},
+		{
+			name:     "Embedded Basic Auth in HTTPS URL with Port",
+			input:    "Syncing from https://myuser:secret123@remote.example.com:8443/data",
+			expected: "Syncing from https://myuser:********@remote.example.com:8443/data",
+		},
+		{
+			name:     "URL query param client_secret",
+			input:    "https://oauth2.example.com/token?client_secret=topsecretval&client_id=myid",
+			expected: "https://oauth2.example.com/token?client_secret=********&client_id=myid",
+		},
 	}
+
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

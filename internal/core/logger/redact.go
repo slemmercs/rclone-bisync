@@ -64,10 +64,16 @@ func init() {
 			replacement: "${1}" + redacted + "${3}",
 		},
 
-		// 6. Query string params (?access_token=xxx, &token=xxx, ?pass=xxx)
+		// 6. Query string params (?access_token=xxx, &token=xxx, ?pass=xxx, client_secret)
 		{
-			regex:       regexp.MustCompile(`(?i)([?&](?:pass(?:word)?|token|secret|api_key|access_token|refresh_token)=)[^&#\s]+`),
+			regex:       regexp.MustCompile(`(?i)([?&](?:pass(?:word)?|token|secret|api_key|access_token|refresh_token|client_secret)=)[^&#\s]+`),
 			replacement: "${1}" + redacted,
+		},
+
+		// 7. Embedded basic auth in URLs (http://user:pass@host:port)
+		{
+			regex:       regexp.MustCompile(`(?i)((?:https?|ftp)://[^:\s/@]+:)([^@\s/]+)(@)`),
+			replacement: "${1}" + redacted + "${3}",
 		},
 	}
 }
