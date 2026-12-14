@@ -25,7 +25,7 @@ Decompose the 8 near-ceiling production Go backend files below 350 LOC (Issue #1
   - **Scope**: `internal/app/*`
   - **Verification**: `go test -v -count=1 -race ./internal/app/...`
 
-- [ ] Task 6: Decompose `internal/services/remote_wizard_service.go` (#144)
+- [x] Task 6: Decompose `internal/services/remote_wizard_service.go` (#144)
   - **Scope**: `internal/services/remote_wizard_service.go`, `remote_wizard_providers.go`, `remote_wizard_create.go`, `remote_wizard_overlays.go`
   - **Verification**: `go test -v -count=1 -race ./internal/services/... -run TestRemoteWizard` and `wc -l internal/services/remote_wizard*.go`
 
