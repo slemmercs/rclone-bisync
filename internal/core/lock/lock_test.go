@@ -1,14 +1,14 @@
 package lock
 
 import (
-"errors"
-"os"
-"path/filepath"
-"strconv"
-"testing"
-"time"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+	"time"
 
-"golang.org/x/sys/unix"
+	"golang.org/x/sys/unix"
 )
 
 func TestLockManagerAcquireRelease(t *testing.T) {

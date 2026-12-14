@@ -1,16 +1,16 @@
 package lock
 
 import (
-"errors"
-"fmt"
-"io"
-"os"
-"path/filepath"
-"strconv"
-"sync"
-"time"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
 
-"golang.org/x/sys/unix"
+	"golang.org/x/sys/unix"
 )
 
 // ErrLockAlreadyHeld is returned when Acquire is called on an instance that already holds a lock.

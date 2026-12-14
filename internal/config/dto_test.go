@@ -1,8 +1,8 @@
 package config
 
 import (
-"encoding/json"
-"testing"
+	"encoding/json"
+	"testing"
 )
 
 func TestDefaultGlobalDefaults(t *testing.T) {

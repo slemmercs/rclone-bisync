@@ -312,10 +312,10 @@ func TestVerifyLedger_BackwardCompatibility(t *testing.T) {
 	v0Hash := ComputeHash(1, now, "prof_legacy", ActionSyncExecuted, "admin", []byte("{}"), GenesisHash)
 
 	_, err = db.Exec(
-`INSERT INTO audit_logs (seq_id, timestamp, profile_id, action, actor, details, prev_hash, hash, hash_version)
+		`INSERT INTO audit_logs (seq_id, timestamp, profile_id, action, actor, details, prev_hash, hash, hash_version)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-1, now, "prof_legacy", string(ActionSyncExecuted), "admin", "{}", GenesisHash, v0Hash,
-)
+		1, now, "prof_legacy", string(ActionSyncExecuted), "admin", "{}", GenesisHash, v0Hash,
+	)
 	if err != nil {
 		t.Fatalf("failed to insert legacy record: %v", err)
 	}

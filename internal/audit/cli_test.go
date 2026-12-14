@@ -1,9 +1,9 @@
 package audit
 
 import (
-"bytes"
-"path/filepath"
-"testing"
+	"bytes"
+	"path/filepath"
+	"testing"
 )
 
 func TestRunCLI_SeedAndVerify(t *testing.T) {

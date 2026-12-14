@@ -1,16 +1,16 @@
 package audit
 
 import (
-"context"
-"database/sql"
-"fmt"
-"net/url"
-"os"
-"path/filepath"
-"strings"
-"time"
+	"context"
+	"database/sql"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
 
-_ "modernc.org/sqlite"
+	_ "modernc.org/sqlite"
 )
 
 // buildDSN constructs an RFC 3986 compliant SQLite DSN supporting WAL, busy timeouts, and synchronous modes.
@@ -64,6 +64,7 @@ func OpenDB(dbPath string) (*sql.DB, error) {
 	if _, err := os.Stat(dbPath); err == nil {
 		_ = os.Chmod(dbPath, 0600)
 	} else if os.IsNotExist(err) {
+		// #nosec G304 - pre-creating database file with secure permissions
 		f, err := os.OpenFile(dbPath, os.O_CREATE|os.O_RDWR, 0600)
 		if err == nil {
 			_ = f.Close()

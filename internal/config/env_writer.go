@@ -1,14 +1,14 @@
 package config
 
 import (
-"bufio"
-"fmt"
-"os"
-"path/filepath"
-"sort"
-"strconv"
-"strings"
-"syscall"
+	"bufio"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
 )
 
 // FormatEnvValue formats a configuration value for inclusion in a .env file.
@@ -28,16 +28,14 @@ func FormatEnvValue(val string) string {
 	}
 
 	// If already double quoted without embedded newlines or control chars, strip outer and re-escape
-	inner := val
 	if len(trimmed) >= 2 && strings.HasPrefix(trimmed, `"`) && strings.HasSuffix(trimmed, `"`) {
-		inner = trimmed[1 : len(trimmed)-1]
 		// If inner was already properly escaped without raw newlines, check if it had unescaped quotes
 		// To be safely canonical and round-trippable:
 		// We can return trimmed if it contains valid escaped characters, or re-escape cleanly.
 		return trimmed
 	}
 
-	escaped := strings.ReplaceAll(inner, `\`, `\\`)
+	escaped := strings.ReplaceAll(val, `\`, `\\`)
 	escaped = strings.ReplaceAll(escaped, `"`, `\"`)
 	return `"` + escaped + `"`
 }
@@ -72,6 +70,7 @@ func UpdateEnvKeys(path string, updates map[string]string) error {
 
 	// Lock file to protect read-modify-write cycle
 	lockPath := cleanPath + ".lock"
+	// #nosec G304 - lock file adjacent to validated clean path
 	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return fmt.Errorf("failed to open env lock file: %w", err)

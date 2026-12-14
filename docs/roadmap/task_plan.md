@@ -29,7 +29,7 @@ Implement verified fixes for issues #158, #155, #157, #154, #156, and #153, adhe
   - **Scope**: `internal/audit/db.go`, `ledger.go`, `cli.go`, `migrations.go`, `migrations/00002_audit_hardening.sql`, `*_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/audit/... ./internal/services/... ./internal/server/...`
 
-- [ ] Task 7: Full Quality Gate Verification & Contract Sync
+- [x] Task 7: Full Quality Gate Verification & Contract Sync
   - **Scope**: Full repository
   - **Verification**: `MIN_COVERAGE=85.0 RUN_RACE=true ./scripts/check.sh all`
 

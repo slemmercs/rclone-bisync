@@ -1,10 +1,10 @@
 package audit
 
 import (
-"fmt"
-"io"
-"os"
-"strings"
+	"fmt"
+	"io"
+	"os"
+	"strings"
 )
 
 // RunCLI executes an audit CLI action ("seed" or "verify") against the specified database.

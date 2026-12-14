@@ -1,13 +1,13 @@
 package client
 
 import (
-"context"
-"encoding/json"
-"errors"
-"net/http"
-"net/http/httptest"
-"strings"
-"testing"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
 )
 
 func TestBackendCommand_Validation(t *testing.T) {
@@ -60,30 +60,30 @@ func TestBackendCommand_SuccessAndPayload(t *testing.T) {
 
 	var receivedPayload map[string]interface{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-if r.URL.Path != "/backend/command" {
-http.NotFound(w, r)
-return
-}
-_ = json.NewDecoder(r.Body).Decode(&receivedPayload)
+		if r.URL.Path != "/backend/command" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&receivedPayload)
 
 		cmd, _ := receivedPayload["command"].(string)
 		switch cmd {
 		case "dump":
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-"result": map[string]interface{}{
-"count": 42,
-"files": []string{"file1.txt", "file2.txt"},
-},
-})
+				"result": map[string]interface{}{
+					"count": 42,
+					"files": []string{"file1.txt", "file2.txt"},
+				},
+			})
 		case "drop":
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-"result": "cache dropped successfully",
-})
+				"result": "cache dropped successfully",
+			})
 		case "raw":
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-"status": "ok",
-"items":  []string{"a", "b"},
-})
+				"status": "ok",
+				"items":  []string{"a", "b"},
+			})
 		case "fail":
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = w.Write([]byte(`{"error": "invalid command arguments", "input": {"secret": "token123"}}`))
@@ -139,12 +139,12 @@ _ = json.NewDecoder(r.Body).Decode(&receivedPayload)
 	}
 
 	// 4. Test error handling returns RCError and does not echo request input
-	_, err = c.BackendCommand(ctx, "hasher_remote:", "dump", nil, nil)
+	_, _ = c.BackendCommand(ctx, "hasher_remote:", "dump", nil, nil)
 	// Point to failure server by mocking
 	failServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-w.WriteHeader(http.StatusBadRequest)
-_, _ = w.Write([]byte(`{"error": "invalid command arguments", "input": {"secret": "leaked_token"}}`))
-}))
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error": "invalid command arguments", "input": {"secret": "leaked_token"}}`))
+	}))
 	defer failServer.Close()
 
 	cFail := NewRcloneClient(failServer.URL, "", "")

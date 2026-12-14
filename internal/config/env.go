@@ -1,13 +1,13 @@
 package config
 
 import (
-"bufio"
-"fmt"
-"os"
-"path/filepath"
-"regexp"
-"strconv"
-"strings"
+	"bufio"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
 )
 
 var validKeyRegex = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

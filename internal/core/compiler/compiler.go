@@ -1,26 +1,26 @@
 package compiler
 
 import (
-"fmt"
-"os"
-"path/filepath"
-"strconv"
-"strings"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 )
 
 type TargetType int
 
 const (
-TypeIgnore TargetType = iota
-TypeParamBool
-TypeConfigBool
-TypeBackendBool
-TypeBackendStr
-TypeParam
-TypeConfigStr
-TypeConfigInt
-TypeConfigFloat
-TypeParamMaxDelete
+	TypeIgnore TargetType = iota
+	TypeParamBool
+	TypeConfigBool
+	TypeBackendBool
+	TypeBackendStr
+	TypeParam
+	TypeConfigStr
+	TypeConfigInt
+	TypeConfigFloat
+	TypeParamMaxDelete
 )
 
 type OptionMapping struct {
@@ -34,10 +34,10 @@ var DisallowedFlags = map[string]string{
 	"--rc-addr":          "remote control daemon flags cannot be passed inside sync arguments",
 	"--rc-user":          "remote control daemon flags cannot be passed inside sync arguments",
 	"--rc-pass":          "remote control daemon flags cannot be passed inside sync arguments",
-	"--rc-web-gui":      "remote control daemon flags cannot be passed inside sync arguments",
+	"--rc-web-gui":       "remote control daemon flags cannot be passed inside sync arguments",
 	"--daemon":           "daemon execution flags cannot be passed inside sync arguments",
 	"--pid-file":         "pid file management flags cannot be passed inside sync arguments",
-	"--password-command": "disallowed external authentication flag", // betterleaks:allow
+	"--password-command": "disallowed external authentication flag",    // betterleaks:allow
 	"--ask-password":     "disallowed interactive authentication flag", // betterleaks:allow
 }
 
@@ -300,12 +300,12 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 // CompileBisyncPayload translates CLI arguments into /sync/bisync parameters.
 // If any unrecognized or disallowed flags are encountered, it fails closed with an error.
 func CompileBisyncPayload(
-argsList []string,
-localPath string,
-remotePath string,
-resyncAttempt bool,
-forceAttempt bool,
-dryRunAttempt bool,
+	argsList []string,
+	localPath string,
+	remotePath string,
+	resyncAttempt bool,
+	forceAttempt bool,
+	dryRunAttempt bool,
 ) (map[string]interface{}, error) {
 	compiled, err := CompileFlagsToParams(argsList)
 	if err != nil {

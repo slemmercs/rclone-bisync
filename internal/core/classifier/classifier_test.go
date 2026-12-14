@@ -90,4 +90,3 @@ func TestClassifyErrorWithReason(t *testing.T) {
 		t.Errorf("expected CategoryUnknown on empty, got %v, reason: %s", catEmpty, reasonEmpty)
 	}
 }
-

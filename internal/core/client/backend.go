@@ -1,29 +1,29 @@
 package client
 
 import (
-"context"
-"encoding/json"
-"fmt"
-"net/http"
-"regexp"
-"strings"
-"time"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
 )
 
 var (
-validBackendCommandRegex = regexp.MustCompile(`^[a-z0-9_-]+$`)
+	validBackendCommandRegex = regexp.MustCompile(`^[a-z0-9_-]+$`)
 
-// allowedBackendCommands defines the whitelist of permissible (backend, command) pairs
-// supported by rclone backends in bisync hub (e.g. hasher, s3, etc.).
-allowedBackendCommands = map[string]map[string]bool{
-"hasher": {
-"dump":         true,
-"fulldump":     true,
-"drop":         true,
-"import":       true,
-"stickyimport": true,
-},
-}
+	// allowedBackendCommands defines the whitelist of permissible (backend, command) pairs
+	// supported by rclone backends in bisync hub (e.g. hasher, s3, etc.).
+	allowedBackendCommands = map[string]map[string]bool{
+		"hasher": {
+			"dump":         true,
+			"fulldump":     true,
+			"drop":         true,
+			"import":       true,
+			"stickyimport": true,
+		},
+	}
 )
 
 // BackendCommand issues a validated command to a backend running on a remote via rclone RC backend/command.

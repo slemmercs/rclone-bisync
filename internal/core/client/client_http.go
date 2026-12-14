@@ -1,17 +1,17 @@
 package client
 
 import (
-"bytes"
-"context"
-"crypto/rand"
-"encoding/binary"
-"encoding/json"
-"fmt"
-"io"
-"net/http"
-"strconv"
-"strings"
-"time"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // DefaultMaxResponseBody defines the maximum response size (16MB) to read from RC server.

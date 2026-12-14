@@ -1,12 +1,12 @@
 package config
 
 import (
-"bufio"
-"fmt"
-"os"
-"path/filepath"
-"strings"
-"syscall"
+	"bufio"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
 )
 
 // FormatSecretValue formats a secret value for inclusion in a .env file,
@@ -39,6 +39,7 @@ func UpdateSecret(path, key, value string) error {
 
 	// Lock file to protect read-modify-write cycle
 	lockPath := cleanPath + ".lock"
+	// #nosec G304 - lock file adjacent to validated clean path
 	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return fmt.Errorf("failed to open secrets lock file: %w", err)
@@ -105,6 +106,7 @@ func RemoveSecret(path, key string) error {
 
 	// Lock file to protect read-modify-write cycle
 	lockPath := cleanPath + ".lock"
+	// #nosec G304 - lock file adjacent to validated clean path
 	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return fmt.Errorf("failed to open secrets lock file: %w", err)
@@ -155,48 +157,48 @@ func RemoveSecret(path, key string) error {
 
 	if !keyFound {
 		// Key wasn't present, no need to rewrite file
-return nil
-}
+		return nil
+	}
 
-return writeSecretLinesAtomically(cleanPath, lines)
+	return writeSecretLinesAtomically(cleanPath, lines)
 }
 
 func writeSecretLinesAtomically(path string, lines []string) error {
-dir := filepath.Dir(path)
-tmpFile, err := os.CreateTemp(dir, ".tmp.secrets-*")
-if err != nil {
-return fmt.Errorf("failed to create temp file: %w", err)
-}
-tmpName := tmpFile.Name()
+	dir := filepath.Dir(path)
+	tmpFile, err := os.CreateTemp(dir, ".tmp.secrets-*")
+	if err != nil {
+		return fmt.Errorf("failed to create temp file: %w", err)
+	}
+	tmpName := tmpFile.Name()
 
-content := strings.Join(lines, "\n") + "\n"
-if _, err := tmpFile.WriteString(content); err != nil {
-_ = tmpFile.Close()
-_ = os.Remove(tmpName)
-return fmt.Errorf("failed to write temp secrets file: %w", err)
-}
+	content := strings.Join(lines, "\n") + "\n"
+	if _, err := tmpFile.WriteString(content); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("failed to write temp secrets file: %w", err)
+	}
 
-if err := tmpFile.Chmod(0600); err != nil {
-_ = tmpFile.Close()
-_ = os.Remove(tmpName)
-return fmt.Errorf("failed to chmod temp secrets file: %w", err)
-}
+	if err := tmpFile.Chmod(0600); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("failed to chmod temp secrets file: %w", err)
+	}
 
-if err := tmpFile.Sync(); err != nil {
-_ = tmpFile.Close()
-_ = os.Remove(tmpName)
-return fmt.Errorf("failed to sync temp secrets file: %w", err)
-}
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("failed to sync temp secrets file: %w", err)
+	}
 
-if err := tmpFile.Close(); err != nil {
-_ = os.Remove(tmpName)
-return fmt.Errorf("failed to close temp secrets file: %w", err)
-}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("failed to close temp secrets file: %w", err)
+	}
 
-if err := os.Rename(tmpName, path); err != nil {
-_ = os.Remove(tmpName)
-return fmt.Errorf("failed to replace secrets file: %w", err)
-}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("failed to replace secrets file: %w", err)
+	}
 
-return nil
+	return nil
 }

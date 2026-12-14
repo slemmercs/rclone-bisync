@@ -1,13 +1,13 @@
 package client
 
 import (
-"context"
-"encoding/json"
-"fmt"
-"net/http"
-"time"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"time"
 
-"github.com/slemmercs/rclone-bisync/internal/models"
+	"github.com/slemmercs/rclone-bisync/internal/models"
 )
 
 // GetConfigPaths queries /config/paths to obtain runtime configuration, cache, and temp directory paths.

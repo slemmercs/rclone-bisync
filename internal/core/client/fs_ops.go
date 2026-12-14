@@ -46,6 +46,7 @@ func NormalizeFs(remote string) string {
 	}
 	return clean + ":"
 }
+
 // ValidateDestructivePath verifies that a remote and path do not attempt path traversal
 // or broad destructive wipes (such as empty or root paths).
 func ValidateDestructivePath(fs, remote string) error {
@@ -66,7 +67,6 @@ func ValidateDestructivePath(fs, remote string) error {
 	}
 	return nil
 }
-
 
 // ListDirectory queries /operations/list to explore contents non-recursively.
 func (c *RcloneClient) ListDirectory(ctx context.Context, remote, path string) DirectoryListing {
