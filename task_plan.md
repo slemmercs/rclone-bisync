@@ -13,7 +13,7 @@ Decompose the 8 near-ceiling production Go backend files below 350 LOC (Issue #1
   - **Scope**: `internal/engine/runner/runner.go`, `runner_run.go`, `runner_entries.go`, `runner_success.go`, `runner_success_log.go`, `runner_failure.go`, `runner_review_session.go`, `runner_resync_preview.go`
   - **Verification**: `go test -v -count=1 -race ./internal/engine/runner/...` and `wc -l internal/engine/runner/runner*.go`
 
-- [ ] Task 3: Fix Runner Correctness, Safety & Schema Collision Bugs (#147)
+- [x] Task 3: Fix Runner Correctness, Safety & Schema Collision Bugs (#147)
   - **Scope**: `internal/engine/runner/*`, `internal/core/state/state.go`
   - **Verification**: `go test -v -count=1 -race ./internal/engine/...`
 

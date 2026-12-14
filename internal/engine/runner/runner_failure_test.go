@@ -528,3 +528,117 @@ func TestSyncRunner_FSM_MultiRunResetContract(t *testing.T) {
 		t.Fatalf("expected COMPLETED after run 2, got %s", r.FSM.Current())
 	}
 }
+
+func TestSyncRunner_RunWithError_NilDependencies(t *testing.T) {
+	// Bare runner with nil Client, LockMgr, Config
+	r := &SyncRunner{}
+	ok, err := r.RunWithError(context.Background(), false, false, false, "cli", "nil-test", true)
+	if ok || err == nil {
+		t.Fatalf("expected error from bare runner with nil client, got ok=%v, err=%v", ok, err)
+	}
+}
+
+func TestSyncRunner_RunWithError_ContextCancellationStopsJob(t *testing.T) {
+	stopCalled := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/core/stats":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"bytes":0,"transfers":0,"errors":0}`))
+		case "/sync/bisync":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"jobid":99}`))
+		case "/job/status":
+			// Simulate long running job
+			time.Sleep(20 * time.Millisecond)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"finished":false,"success":false}`))
+		case "/job/stop":
+			select {
+			case stopCalled <- struct{}{}:
+			default:
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	defer srv.Close()
+
+	tmpDir := t.TempDir()
+	cfg := &config.Config{
+		RCAPIURL:                 srv.URL,
+		LocalPath:                tmpDir,
+		RemotePath:               "remote:bucket",
+		LockFile:                 filepath.Join(tmpDir, "cancel.lock"),
+		JobPollInitialSleepSec:   0.005,
+		JobPollMaxSleepSec:       0.01,
+		JobPollBackoffMultiplier: 1.0,
+		JobTimeoutSeconds:        5,
+	}
+	r := NewSyncRunner(cfg)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	// Cancel context after dispatch has started
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		cancel()
+	}()
+
+	ok, err := r.RunWithError(ctx, false, false, false, "test", "run-cancel", true)
+	if ok {
+		t.Fatal("expected run to fail on context cancellation")
+	}
+	if err == nil {
+		t.Fatal("expected non-nil error")
+	}
+
+	select {
+	case <-stopCalled:
+		// StopJob was invoked as required
+	case <-time.After(1 * time.Second):
+		t.Fatal("expected StopJob to be called on context cancellation")
+	}
+}
+
+func TestSyncRunner_RateLimitBackoffHours(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/sync/bisync":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"jobid":100}`))
+		case "/job/status":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"finished":true,"success":false,"error":"429 Too Many Requests: Rate limit exceeded"}`))
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	defer srv.Close()
+
+	tmpDir := t.TempDir()
+	rateLimitFile := filepath.Join(tmpDir, "rate_limit.flag")
+	cfg := &config.Config{
+		RCAPIURL:                 srv.URL,
+		LocalPath:                tmpDir,
+		RemotePath:               "remote:bucket",
+		LockFile:                 filepath.Join(tmpDir, "rate.lock"),
+		RateLimitBackoffFile:     rateLimitFile,
+		RateLimitBackoffHours:    2.5, // 2.5 hours = 9000 seconds
+		JobPollInitialSleepSec:   0.005,
+		JobPollMaxSleepSec:       0.01,
+		JobPollBackoffMultiplier: 1.0,
+		JobTimeoutSeconds:        5,
+	}
+	r := NewSyncRunner(cfg)
+
+	ok, _ := r.RunWithError(context.Background(), false, false, false, "test", "run-rate", true)
+	if ok {
+		t.Fatal("expected run to fail on rate limit")
+	}
+
+	if !state.IsRateLimitActive(rateLimitFile) {
+		t.Fatal("expected rate limit flag to be active")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
@@ -32,6 +33,7 @@ type IntegrityVerifier interface {
 
 // SyncRunner coordinates bidirectional synchronization runs.
 type SyncRunner struct {
+	mu        sync.Mutex
 	Config    *config.Config
 	LockMgr   *lock.LockManager
 	Client    *client.RcloneClient
@@ -139,6 +141,13 @@ func (r *SyncRunner) RunWithError(
 	runID string,
 	noNotify bool,
 ) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.Client == nil {
+		return false, fmt.Errorf("runner client is not initialized")
+	}
+
 	if runID == "" {
 		var randBytes [2]byte
 		_, _ = rand.Read(randBytes[:])
@@ -196,6 +205,13 @@ func (r *SyncRunner) RunWithError(
 		3,
 		time.Duration(jobTimeout)*time.Second,
 	)
+
+	// Cancellation / timeout cleanup: ensure running job is stopped before releaseLock defer runs
+	if !monitorRes.Success && (ctx.Err() != nil || monitorRes.ErrorType == "JOB_TIMEOUT") {
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_ = r.Client.StopJob(stopCtx, jobID)
+		cancel()
+	}
 
 	duration := time.Since(startTime).Seconds()
 

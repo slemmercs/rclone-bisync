@@ -29,11 +29,19 @@ func (r *SyncRunner) handleResyncPreviewOutcome(runID, profID string, fileOps []
 
 	if zeroDelta {
 		if r.Logger != nil {
-			r.Logger.Info(r.formatLogMsg(fmt.Sprintf("Zero-Delta verified: Paths are identical. Issued 15m resync token %s", tokenID)))
+			if tokenID != "" {
+				r.Logger.Info(r.formatLogMsg(fmt.Sprintf("Zero-Delta verified: Paths are identical. Issued 15m resync token %s", tokenID)))
+			} else {
+				r.Logger.Info(r.formatLogMsg("Zero-Delta verified: Paths are identical."))
+			}
 		}
 	} else {
 		if r.Logger != nil {
-			r.Logger.Warn(r.formatLogMsg(fmt.Sprintf("Resync baseline diff detected (%d candidate ops). Issued review token %s", len(fileOps), tokenID)))
+			if tokenID != "" {
+				r.Logger.Warn(r.formatLogMsg(fmt.Sprintf("Resync baseline diff detected (%d candidate ops). Issued review token %s", len(fileOps), tokenID)))
+			} else {
+				r.Logger.Warn(r.formatLogMsg(fmt.Sprintf("Resync baseline diff detected (%d candidate ops).", len(fileOps))))
+			}
 		}
 		if r.FSM != nil {
 			_, _ = r.FSM.Transition(engine.StateReviewRequired, runID, fmt.Sprintf("resync baseline preview: %d diffs detected", len(fileOps)), "RESYNC_BASELINE")
@@ -45,17 +53,17 @@ func (r *SyncRunner) handleResyncPreviewOutcome(runID, profID string, fileOps []
 		for _, op := range fileOps {
 			fileList = append(fileList, op.Path)
 		}
-		_ = state.WriteJSONAtomic(r.Config.PendingDeletionsFile, map[string]interface{}{
-			"aborted_at":         float64(time.Now().Unix()),
-			"condition":          "RESYNC_BASELINE",
-			"error_type":         "RESYNC_BASELINE",
-			"message":            fmt.Sprintf("Resync baseline preview: %d differences detected", len(fileOps)),
-			"files":              fileList,
-			"total_count":        len(fileList),
-			"profile_id":         profID,
-			"zero_delta":         zeroDelta,
-			"confirmation_token": tokenID,
-			"expires_at":         expiresAt,
+		_ = state.WritePendingDeletions(r.Config.PendingDeletionsFile, state.PendingDeletionsData{
+			AbortedAt:         float64(time.Now().Unix()),
+			Condition:         "RESYNC_BASELINE",
+			ErrorType:         "RESYNC_BASELINE",
+			Message:           fmt.Sprintf("Resync baseline preview: %d differences detected", len(fileOps)),
+			Files:             fileList,
+			TotalCount:        len(fileList),
+			ProfileID:         profID,
+			ZeroDelta:         &zeroDelta,
+			ConfirmationToken: tokenID,
+			ExpiresAt:         expiresAt,
 		})
 	}
 }

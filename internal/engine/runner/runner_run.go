@@ -24,6 +24,9 @@ func (r *SyncRunner) prepareRun(runID string) (profID, profName string) {
 }
 
 func (r *SyncRunner) acquireLockStage(runID, origin string, startTime time.Time) (func(), error) {
+	if r.LockMgr == nil {
+		return func() {}, nil
+	}
 	locked, err := r.LockMgr.Acquire()
 	if err != nil || !locked {
 		if r.FSM != nil {

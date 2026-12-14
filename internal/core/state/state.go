@@ -51,14 +51,21 @@ func ReadJSONFile(filename string, target interface{}) error {
 
 // PendingDeletionsData represents structured pending deletion events.
 type PendingDeletionsData struct {
-	HasDeletions bool     `json:"has_deletions"`
-	TotalCount   int      `json:"total_count"`
-	Source       string   `json:"source"`
-	TargetAction string   `json:"target_action"`
-	Message      string   `json:"message"`
-	Files        []string `json:"files"`
-	Timestamp    float64  `json:"timestamp,omitempty"`
-	ProfileID    string   `json:"profile_id,omitempty"`
+	Condition         string   `json:"condition,omitempty"` // "TOO_MANY_DELETES" | "CONFLICT" | "RESYNC_BASELINE"
+	ErrorType         string   `json:"error_type,omitempty"`
+	AbortedAt         float64  `json:"aborted_at,omitempty"`
+	Timestamp         float64  `json:"timestamp,omitempty"`
+	HasDeletions      bool     `json:"has_deletions"`
+	TotalCount        int      `json:"total_count"`
+	Source            string   `json:"source,omitempty"`
+	TargetAction      string   `json:"target_action,omitempty"`
+	Error             string   `json:"error,omitempty"`
+	Message           string   `json:"message"`
+	Files             []string `json:"files"`
+	ProfileID         string   `json:"profile_id,omitempty"`
+	ZeroDelta         *bool    `json:"zero_delta,omitempty"`
+	ConfirmationToken string   `json:"confirmation_token,omitempty"`
+	ExpiresAt         string   `json:"expires_at,omitempty"`
 }
 
 // ReadPendingDeletions reads pending deletions state if file exists.
@@ -80,6 +87,11 @@ func ReadPendingDeletions(path string) (*PendingDeletionsData, error) {
 // RecordPendingDeletions writes pending deletions state atomically.
 func RecordPendingDeletions(path string, data PendingDeletionsData) error {
 	return WriteJSONAtomic(path, data)
+}
+
+// WritePendingDeletions is an alias for RecordPendingDeletions.
+func WritePendingDeletions(path string, data PendingDeletionsData) error {
+	return RecordPendingDeletions(path, data)
 }
 
 // ClearPendingDeletions removes the pending deletions state file.

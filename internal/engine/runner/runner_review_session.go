@@ -18,15 +18,15 @@ func (r *SyncRunner) buildAndSaveReviewSession(
 		fileList = append(fileList, d.Path)
 	}
 
-	_ = state.WriteJSONAtomic(r.Config.PendingDeletionsFile, map[string]interface{}{
-		"aborted_at":    float64(time.Now().Unix()),
-		"has_deletions": errType == "TOO_MANY_DELETES" && len(fileList) > 0,
-		"error":         errMsg,
-		"message":       errMsg,
-		"error_type":    errType,
-		"files":         fileList,
-		"total_count":   len(fileList),
-		"profile_id":    r.Config.ProfileID,
+	_ = state.WritePendingDeletions(r.Config.PendingDeletionsFile, state.PendingDeletionsData{
+		AbortedAt:    float64(time.Now().Unix()),
+		HasDeletions: errType == "TOO_MANY_DELETES" && len(fileList) > 0,
+		Error:        errMsg,
+		Message:      errMsg,
+		ErrorType:    errType,
+		Files:        fileList,
+		TotalCount:   len(fileList),
+		ProfileID:    r.Config.ProfileID,
 	})
 
 	if r.Config.ActiveReviewFile != "" && (len(deletions) > 0 || len(conflicts) > 0) {
@@ -47,7 +47,7 @@ func (r *SyncRunner) buildAndSaveReviewSession(
 }
 
 func mergeExistingSession(sess, existing *models.ReviewSession) {
-	if existing.Status != models.ReviewStatusReviewing && existing.Status != models.ReviewStatusFailed && existing.Status != models.ReviewStatusApplying {
+	if existing.Status != models.ReviewStatusReviewing && existing.Status != models.ReviewStatusFailed {
 		return
 	}
 	sess.ID = existing.ID

@@ -68,7 +68,11 @@ func (r *SyncRunner) handleSyncFailure(
 	}
 
 	if errType == "RATE_LIMIT" && r.Config != nil {
-		_ = state.SetRateLimitBackoff(r.Config.RateLimitBackoffFile, 3600)
+		backoffSec := 3600
+		if r.Config.RateLimitBackoffHours > 0 {
+			backoffSec = int(r.Config.RateLimitBackoffHours * 3600)
+		}
+		_ = state.SetRateLimitBackoff(r.Config.RateLimitBackoffFile, backoffSec)
 	}
 
 	if (errType == "TOO_MANY_DELETES" || errType == "CONFLICT") && r.Config != nil {
@@ -79,14 +83,22 @@ func (r *SyncRunner) handleSyncFailure(
 		if r.Config.BaseDir != "" {
 			daemonLog := filepath.Join(r.Config.BaseDir, "rclone-daemon.log")
 			// #nosec G304 - reading configured daemon log file
-			if data, err := os.ReadFile(filepath.Clean(daemonLog)); err == nil {
-				logLines = append(logLines, strings.Split(string(data), "\n")...)
+			if data, err := os.ReadFile(filepath.Clean(daemonLog)); err == nil && len(data) > 0 {
+				str := string(data)
+				if len(str) > 65536 {
+					str = str[len(str)-65536:]
+				}
+				logLines = append(logLines, strings.Split(str, "\n")...)
 			}
 		}
 		if r.Config.LogFile != "" {
 			// #nosec G304 - reading configured log file
-			if data, err := os.ReadFile(filepath.Clean(r.Config.LogFile)); err == nil {
-				logLines = append(logLines, strings.Split(string(data), "\n")...)
+			if data, err := os.ReadFile(filepath.Clean(r.Config.LogFile)); err == nil && len(data) > 0 {
+				str := string(data)
+				if len(str) > 65536 {
+					str = str[len(str)-65536:]
+				}
+				logLines = append(logLines, strings.Split(str, "\n")...)
 			}
 		}
 		if len(logLines) == 0 && monitorRes.ErrorMessage != "" {
