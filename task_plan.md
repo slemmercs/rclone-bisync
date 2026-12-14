@@ -25,7 +25,7 @@ Implement verified fixes for issues #158, #155, #157, #154, #156, and #153, adhe
   - **Scope**: `internal/core/client/*.go`, `internal/core/client/*_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/core/client/...`
 
-- [ ] Task 6: Harden Hash-Chained Audit Ledger, SQLite Setup & CLI (#153)
+- [x] Task 6: Harden Hash-Chained Audit Ledger, SQLite Setup & CLI (#153)
   - **Scope**: `internal/audit/db.go`, `ledger.go`, `cli.go`, `migrations.go`, `migrations/00002_audit_hardening.sql`, `*_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/audit/... ./internal/services/... ./internal/server/...`
 
