@@ -17,7 +17,7 @@ Implement verified fixes for issues #158, #155, #157, #154, #156, and #153, adhe
   - **Scope**: `internal/core/compiler/compiler.go`, `compiler_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/core/compiler/...`
 
-- [ ] Task 4: Harden `.env` Parsing, Escaping & Permissions (#154)
+- [x] Task 4: Harden `.env` Parsing, Escaping & Permissions (#154)
   - **Scope**: `internal/config/env.go`, `env_writer.go`, `env_migrator.go`, `secrets.go`, `config.go`, `dto.go`, `config_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/config/...`
 

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -102,5 +103,104 @@ func TestUpdateEnvKeys_CreateNew(t *testing.T) {
 	}
 	if parsed["DEBUG_MODE"] != "true" {
 		t.Errorf("DEBUG_MODE = %q; want true", parsed["DEBUG_MODE"])
+	}
+}
+
+func TestEnvRoundTripProperty(t *testing.T) {
+	testValues := []string{
+		"simple",
+		"true",
+		"false",
+		"123",
+		"45.67",
+		`hello "world"`,
+		`backslash \ and "quotes"`,
+		"value with spaces and = sign",
+		"value with # comment sign",
+		"multiple \\ backslashes \\\\\\",
+	}
+
+	tmpDir := t.TempDir()
+	envPath := filepath.Join(tmpDir, "roundtrip.env")
+
+	updates := make(map[string]string)
+	for i, val := range testValues {
+		key := fmt.Sprintf("KEY_%d", i)
+		updates[key] = val
+	}
+
+	if err := UpdateEnvKeys(envPath, updates); err != nil {
+		t.Fatalf("UpdateEnvKeys failed: %v", err)
+	}
+
+	parsed, err := ParseEnvFile(envPath)
+	if err != nil {
+		t.Fatalf("ParseEnvFile failed: %v", err)
+	}
+
+	for i, val := range testValues {
+		key := fmt.Sprintf("KEY_%d", i)
+		got := parsed[key]
+		if got != val {
+			t.Errorf("roundtrip mismatch for %s: got %q, want %q", key, got, val)
+		}
+	}
+}
+
+func TestEnvValidation_Rejection(t *testing.T) {
+	tmpDir := t.TempDir()
+	envPath := filepath.Join(tmpDir, "invalid.env")
+
+	// Invalid key
+	err := UpdateEnvKeys(envPath, map[string]string{"INVALID-KEY": "val"})
+	if err == nil {
+		t.Error("expected error for hyphen in key")
+	}
+
+	// Newline injection attempt
+	err = UpdateEnvKeys(envPath, map[string]string{"VALID_KEY": "val\nINJECTED_KEY=bad"})
+	if err == nil {
+		t.Error("expected error for newline in value")
+	}
+
+	// Null byte injection attempt
+	err = UpdateEnvKeys(envPath, map[string]string{"VALID_KEY": "val\x00bad"})
+	if err == nil {
+		t.Error("expected error for null byte in value")
+	}
+}
+
+func TestEnvSymlinkPreservation(t *testing.T) {
+	tmpDir := t.TempDir()
+	realFile := filepath.Join(tmpDir, "real.env")
+	symlinkFile := filepath.Join(tmpDir, "symlink.env")
+
+	if err := os.WriteFile(realFile, []byte("INIT=1\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realFile, symlinkFile); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := UpdateEnvKeys(symlinkFile, map[string]string{"UPDATED": "yes"}); err != nil {
+		t.Fatalf("UpdateEnvKeys through symlink failed: %v", err)
+	}
+
+	// Verify symlink still exists
+	fi, err := os.Lstat(symlinkFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode()&os.ModeSymlink == 0 {
+		t.Error("expected symlink to be preserved")
+	}
+
+	// Verify real file was updated
+	parsed, err := ParseEnvFile(realFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed["UPDATED"] != "yes" {
+		t.Errorf("expected UPDATED=yes in real file, got %q", parsed["UPDATED"])
 	}
 }
