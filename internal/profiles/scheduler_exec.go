@@ -1,8 +1,8 @@
 package profiles
 
 import (
-"context"
-"time"
+	"context"
+	"time"
 )
 
 func (s *Scheduler) runJob(ctx context.Context, item *QueueItem) {

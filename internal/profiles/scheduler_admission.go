@@ -1,9 +1,9 @@
 package profiles
 
 import (
-"context"
-"fmt"
-"time"
+	"context"
+	"fmt"
+	"time"
 )
 
 // TriggerSync requests an immediate sync run for a profile with force flag.

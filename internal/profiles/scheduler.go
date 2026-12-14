@@ -1,21 +1,21 @@
 package profiles
 
 import (
-"context"
-"errors"
-"sync"
-"time"
+	"context"
+	"errors"
+	"sync"
+	"time"
 
-"github.com/slemmercs/rclone-bisync/internal/core/client"
+	"github.com/slemmercs/rclone-bisync/internal/core/client"
 )
 
 var (
-ErrSchedulerStopped  = errors.New("scheduler is stopped")
-ErrProfileNotActive  = errors.New("profile is not active or enabled")
-ErrSyncInProgress    = errors.New("synchronization is already in progress for this profile")
-ErrSyncCancelled     = errors.New("sync cancelled by operator")
-ErrJobAlreadyRunning = errors.New("job is already running; cannot cancel queued entry")
-ErrJobNotQueued      = errors.New("job is not in queue")
+	ErrSchedulerStopped  = errors.New("scheduler is stopped")
+	ErrProfileNotActive  = errors.New("profile is not active or enabled")
+	ErrSyncInProgress    = errors.New("synchronization is already in progress for this profile")
+	ErrSyncCancelled     = errors.New("sync cancelled by operator")
+	ErrJobAlreadyRunning = errors.New("job is already running; cannot cancel queued entry")
+	ErrJobNotQueued      = errors.New("job is not in queue")
 )
 
 // SyncOptions specifies parameters for a synchronization run.

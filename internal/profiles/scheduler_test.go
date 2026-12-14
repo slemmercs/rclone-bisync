@@ -980,20 +980,20 @@ func TestScheduler_SingleErrChDeliveryOnCancelAndStop(t *testing.T) {
 	tmpDir := t.TempDir()
 	store, _ := NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
 	p1 := &Profile{
-		ID:       "prof-deliv-1",
-		Name:     "P1",
-		Remote:   "r1",
+		ID:        "prof-deliv-1",
+		Name:      "P1",
+		Remote:    "r1",
 		LocalPath: "/tmp",
-		Enabled:  true,
-		Schedule: "manual",
+		Enabled:   true,
+		Schedule:  "manual",
 	}
 	p2 := &Profile{
-		ID:       "prof-deliv-2",
-		Name:     "P2",
-		Remote:   "r2",
+		ID:        "prof-deliv-2",
+		Name:      "P2",
+		Remote:    "r2",
 		LocalPath: "/tmp",
-		Enabled:  true,
-		Schedule: "manual",
+		Enabled:   true,
+		Schedule:  "manual",
 	}
 	_ = store.Save(p1, "Init 1")
 	_ = store.Save(p2, "Init 2")
