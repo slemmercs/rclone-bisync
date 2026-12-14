@@ -53,7 +53,7 @@ Decompose the 8 near-ceiling production Go backend files below 350 LOC (Issue #1
   - **Scope**: `internal/models/api.go`, `internal/server/config_*.go`, `internal/server/handlers_config_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/server/... -run TestConfig`
 
-- [ ] Task 13: Synchronize TypeScript Contracts & Frontend Build
+- [x] Task 13: Synchronize TypeScript Contracts & Frontend Build
   - **Scope**: `dashboard/frontend/src/types/models.gen.ts`, `cmd/gendocs/`
   - **Verification**: `go run ./cmd/gendocs --ts-out dashboard/frontend/src/types/models.gen.ts` and `npm run build`
 
