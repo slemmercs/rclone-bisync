@@ -49,7 +49,7 @@ Decompose the 8 near-ceiling production Go backend files below 350 LOC (Issue #1
   - **Scope**: `internal/server/handlers_config.go`, `config_view.go`, `config_update.go`, `config_update_sections.go`
   - **Verification**: `go test -v -count=1 -race ./internal/server/... -run TestConfig` and `wc -l internal/server/*config*.go`
 
-- [ ] Task 12: Fix Config API Partial Updates, Locking, Persistence & Validation (#152)
+- [x] Task 12: Fix Config API Partial Updates, Locking, Persistence & Validation (#152)
   - **Scope**: `internal/models/api.go`, `internal/server/config_*.go`, `internal/server/handlers_config_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/server/... -run TestConfig`
 

@@ -219,10 +219,31 @@ export interface CompareItemResult {
 }
 
 /**
+ * ConfigCleanupPatch represents a partial update for post-sync file cleanup globs.
+ */
+export interface ConfigCleanupPatch {
+  files_to_cleanup?: string
+}
+
+/**
  * ConfigCleanupSettings represents post-sync file cleanup globs.
  */
 export interface ConfigCleanupSettings {
   files_to_cleanup: string
+}
+
+/**
+ * ConfigDaemonPatch represents a partial update for daemon scheduling, timeout, and backoff settings.
+ */
+export interface ConfigDaemonPatch {
+  job_poll_initial_sleep_sec?: number
+  job_poll_max_sleep_sec?: number
+  job_poll_backoff_multiplier?: number
+  job_timeout_seconds?: number
+  lock_stale_timeout_seconds?: number
+  rate_limit_backoff_hours?: number
+  rate_limit_retry_after_backoff?: boolean
+  check_stale_locks?: boolean
 }
 
 /**
@@ -240,6 +261,20 @@ export interface ConfigDaemonSettings {
 }
 
 /**
+ * ConfigFeaturePatch represents a partial update for subsystem feature flags and debug toggles.
+ */
+export interface ConfigFeaturePatch {
+  debug_mode?: boolean
+  mcp_read_only?: boolean
+  stale_lock_detection?: boolean
+  rate_limit_backoff?: boolean
+  daemon_health_check?: boolean
+  metrics_collection?: boolean
+  smart_notifications?: boolean
+  webhook_alerts?: boolean
+}
+
+/**
  * ConfigFeatureSettings represents subsystem feature flags and debug toggles.
  */
 export interface ConfigFeatureSettings {
@@ -254,11 +289,32 @@ export interface ConfigFeatureSettings {
 }
 
 /**
+ * ConfigLoggingPatch represents a partial update for log file size and backup retention.
+ */
+export interface ConfigLoggingPatch {
+  max_log_size_mb?: number
+  log_backup_count?: number
+}
+
+/**
  * ConfigLoggingSettings represents log file size and backup retention.
  */
 export interface ConfigLoggingSettings {
   max_log_size_mb: number
   log_backup_count: number
+}
+
+/**
+ * ConfigNotificationPatch represents a partial update for alerting webhook endpoints and throttling.
+ */
+export interface ConfigNotificationPatch {
+  app_name?: string
+  success_interval_min?: number
+  error_repeat_hours?: number
+  webhook_url?: string
+  webhook_timeout_sec?: number
+  watchdog_ping_url?: string
+  watchdog_timeout_sec?: number
 }
 
 /**
@@ -281,6 +337,15 @@ export interface ConfigPathsResponse {
   config: string
   cache: string
   temp: string
+}
+
+/**
+ * ConfigTelemetryPatch represents a partial update for telemetry and metrics collection settings.
+ */
+export interface ConfigTelemetryPatch {
+  enable_metrics?: boolean
+  metrics_max_entries?: number
+  metrics_max_backups?: number
 }
 
 /**
@@ -833,6 +898,22 @@ export interface GlobalDefaults {
   /** Suggested default base directory when creating local replica endpoints. */
   default_local_path?: string
   /** Suggested default remote bucket or folder for new profiles. */
+  default_remote_path?: string
+}
+
+/**
+ * GlobalDefaultsPatch represents a partial update for baseline operational settings.
+ */
+export interface GlobalDefaultsPatch {
+  max_delete?: number
+  canary_validation?: boolean
+  conflict_resolve?: string
+  compare_mode?: string
+  remove_empty_dirs?: boolean
+  create_empty_dirs?: boolean
+  lock_explorer_remote?: boolean
+  custom_flags?: string
+  default_local_path?: string
   default_remote_path?: string
 }
 
@@ -1567,13 +1648,13 @@ export interface TransferStats {
  * UpdateConfigRequest represents the payload for PUT /api/config.
  */
 export interface UpdateConfigRequest {
-  global_defaults?: GlobalDefaults
-  daemon?: ConfigDaemonSettings
-  logging?: ConfigLoggingSettings
-  cleanup?: ConfigCleanupSettings
-  telemetry?: ConfigTelemetrySettings
-  notifications?: ConfigNotificationSettings
-  features?: ConfigFeatureSettings
+  global_defaults?: GlobalDefaultsPatch
+  daemon?: ConfigDaemonPatch
+  logging?: ConfigLoggingPatch
+  cleanup?: ConfigCleanupPatch
+  telemetry?: ConfigTelemetryPatch
+  notifications?: ConfigNotificationPatch
+  features?: ConfigFeaturePatch
 }
 
 /**

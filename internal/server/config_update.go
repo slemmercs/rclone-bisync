@@ -3,73 +3,129 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/models"
+	"github.com/slemmercs/rclone-bisync/internal/profiles"
 )
 
 func parseConfigUpdate(r *http.Request) (models.UpdateConfigRequest, error) {
 	var req models.UpdateConfigRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	// Limit request payload to 1MB to prevent memory exhaustion attacks
+	r.Body = http.MaxBytesReader(nil, r.Body, 1<<20)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
 		return req, fmt.Errorf("malformed request payload: %w", err)
+	}
+	// Check for extraneous trailing tokens after the JSON object
+	if dec.More() {
+		return req, fmt.Errorf("malformed request payload: unexpected trailing content")
+	}
+	var trailingToken json.Token
+	if err := dec.Decode(&trailingToken); err != io.EOF {
+		if err != nil {
+			return req, fmt.Errorf("malformed request payload: %w", err)
+		}
+		return req, fmt.Errorf("malformed request payload: unexpected trailing tokens")
 	}
 	return req, nil
 }
 
-func applyGlobalDefaultsUpdates(cfg *config.Config, gd *models.GlobalDefaults, envUpdates map[string]string) error {
-	if gd.MaxDelete <= 0 || gd.MaxDelete > 100 {
-		return fmt.Errorf("invalid max_delete percentage: must be between 1 and 100")
+func applyGlobalDefaultsPatch(cfg *config.Config, p *models.GlobalDefaultsPatch, envUpdates map[string]string) error {
+	if p == nil || cfg == nil {
+		return nil
 	}
-	if gd.ConflictResolve != "" {
-		validStrategies := map[string]bool{"newer": true, "older": true, "larger": true, "smaller": true, "path1": true, "path2": true, "none": true}
-		if !validStrategies[strings.ToLower(gd.ConflictResolve)] {
-			return fmt.Errorf("invalid conflict_resolve strategy: %s", gd.ConflictResolve)
+	if p.MaxDelete != nil {
+		val := *p.MaxDelete
+		if val <= 0 || val > 100 {
+			return fmt.Errorf("invalid max_delete percentage: must be between 1 and 100")
 		}
-		envUpdates["GLOBAL_CONFLICT_RESOLVE"] = gd.ConflictResolve
+		cfg.GlobalDefaults.MaxDelete = val
+		envUpdates["GLOBAL_MAX_DELETE"] = strconv.Itoa(val)
 	}
-	if gd.CompareMode != "" {
-		validModes := map[string]bool{
-			"modtime":               true,
-			"size,modtime":          true,
-			"checksum":              true,
-			"size,modtime,checksum": true,
+	if p.CanaryValidation != nil {
+		cfg.GlobalDefaults.CanaryValidation = *p.CanaryValidation
+		envUpdates["GLOBAL_CANARY_VALIDATION"] = strconv.FormatBool(*p.CanaryValidation)
+	}
+	if p.ConflictResolve != nil {
+		cr := strings.ToLower(strings.TrimSpace(*p.ConflictResolve))
+		if !profiles.IsValidConflictMode(cr) {
+			return fmt.Errorf("invalid conflict_resolve strategy: %s", *p.ConflictResolve)
 		}
-		if !validModes[strings.ToLower(gd.CompareMode)] {
-			return fmt.Errorf("invalid compare_mode: %s", gd.CompareMode)
+		cfg.GlobalDefaults.ConflictResolve = cr
+		envUpdates["GLOBAL_CONFLICT_RESOLVE"] = cr
+	}
+	if p.CompareMode != nil {
+		cm := strings.ToLower(strings.TrimSpace(*p.CompareMode))
+		if !profiles.IsValidCompareMode(cm) {
+			return fmt.Errorf("invalid compare_mode: %s", *p.CompareMode)
 		}
-		envUpdates["GLOBAL_COMPARE_MODE"] = gd.CompareMode
+		cfg.GlobalDefaults.CompareMode = cm
+		envUpdates["GLOBAL_COMPARE_MODE"] = cm
 	}
-
-	envUpdates["GLOBAL_MAX_DELETE"] = strconv.Itoa(gd.MaxDelete)
-	envUpdates["GLOBAL_CANARY_VALIDATION"] = strconv.FormatBool(gd.CanaryValidation)
-	envUpdates["GLOBAL_REMOVE_EMPTY_DIRS"] = strconv.FormatBool(gd.RemoveEmptyDirs)
-	envUpdates["GLOBAL_CREATE_EMPTY_DIRS"] = strconv.FormatBool(gd.CreateEmptyDirs)
-	envUpdates["GLOBAL_LOCK_EXPLORER_REMOTE"] = strconv.FormatBool(gd.LockExplorerRemote)
-
-	if gd.CustomFlags != "" {
-		cfg.RcloneCommonArgs = strings.Fields(gd.CustomFlags)
-		envUpdates["RCLONE_COMMON_ARGS"] = gd.CustomFlags
+	if p.RemoveEmptyDirs != nil {
+		cfg.GlobalDefaults.RemoveEmptyDirs = *p.RemoveEmptyDirs
+		envUpdates["GLOBAL_REMOVE_EMPTY_DIRS"] = strconv.FormatBool(*p.RemoveEmptyDirs)
 	}
-	if gd.DefaultLocalPath != "" {
-		cfg.LocalPath = gd.DefaultLocalPath
-		envUpdates["LOCAL_PATH"] = gd.DefaultLocalPath
+	if p.CreateEmptyDirs != nil {
+		cfg.GlobalDefaults.CreateEmptyDirs = *p.CreateEmptyDirs
+		envUpdates["GLOBAL_CREATE_EMPTY_DIRS"] = strconv.FormatBool(*p.CreateEmptyDirs)
 	}
-	if gd.DefaultRemotePath != "" {
-		cfg.RemotePath = gd.DefaultRemotePath
-		envUpdates["REMOTE_PATH"] = gd.DefaultRemotePath
+	if p.LockExplorerRemote != nil {
+		cfg.GlobalDefaults.LockExplorerRemote = *p.LockExplorerRemote
+		envUpdates["GLOBAL_LOCK_EXPLORER_REMOTE"] = strconv.FormatBool(*p.LockExplorerRemote)
 	}
-	cfg.GlobalDefaults = *gd
+	if p.CustomFlags != nil {
+		flagsStr := strings.TrimSpace(*p.CustomFlags)
+		if flagsStr != "" {
+			parsedArgs, err := profiles.ValidateCustomFlags(flagsStr)
+			if err != nil {
+				return fmt.Errorf("invalid custom_flags: %w", err)
+			}
+			cfg.RcloneCommonArgs = parsedArgs
+		} else {
+			cfg.RcloneCommonArgs = nil
+		}
+		cfg.GlobalDefaults.CustomFlags = flagsStr
+		envUpdates["RCLONE_COMMON_ARGS"] = flagsStr
+	}
+	if p.DefaultLocalPath != nil {
+		cfg.LocalPath = *p.DefaultLocalPath
+		cfg.GlobalDefaults.DefaultLocalPath = *p.DefaultLocalPath
+		envUpdates["LOCAL_PATH"] = *p.DefaultLocalPath
+	}
+	if p.DefaultRemotePath != nil {
+		cfg.RemotePath = *p.DefaultRemotePath
+		cfg.GlobalDefaults.DefaultRemotePath = *p.DefaultRemotePath
+		envUpdates["REMOTE_PATH"] = *p.DefaultRemotePath
+	}
 	return nil
 }
 
-func applySubsystemConfigUpdates(cfg *config.Config, req models.UpdateConfigRequest, envUpdates map[string]string) {
-	applyDaemonUpdates(cfg, req.Daemon, envUpdates)
-	applyLoggingUpdates(cfg, req.Logging, envUpdates)
-	applyCleanupUpdates(cfg, req.Cleanup, envUpdates)
-	applyTelemetryUpdates(cfg, req.Telemetry, envUpdates)
-	applyNotificationsUpdates(cfg, req.Notifications, envUpdates)
-	applyFeaturesUpdates(cfg, req.Features, envUpdates)
+func buildConfigPatch(cur *config.Config, req models.UpdateConfigRequest) (*config.Config, map[string]string, error) {
+	if cur == nil {
+		return nil, nil, fmt.Errorf("server configuration not initialized")
+	}
+	next := cur.Clone()
+	envUpdates := make(map[string]string)
+
+	if req.GlobalDefaults != nil {
+		if err := applyGlobalDefaultsPatch(next, req.GlobalDefaults, envUpdates); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	applyDaemonPatch(next, req.Daemon, envUpdates)
+	applyLoggingPatch(next, req.Logging, envUpdates)
+	applyCleanupPatch(next, req.Cleanup, envUpdates)
+	applyTelemetryPatch(next, req.Telemetry, envUpdates)
+	applyNotificationsPatch(next, req.Notifications, envUpdates)
+	applyFeaturesPatch(next, req.Features, envUpdates)
+
+	return next, envUpdates, nil
 }

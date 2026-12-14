@@ -174,13 +174,13 @@ type GlobalConfigResponse struct {
 
 // UpdateConfigRequest represents the payload for PUT /api/config.
 type UpdateConfigRequest struct {
-	GlobalDefaults *GlobalDefaults             `json:"global_defaults,omitempty"`
-	Daemon         *ConfigDaemonSettings       `json:"daemon,omitempty"`
-	Logging        *ConfigLoggingSettings      `json:"logging,omitempty"`
-	Cleanup        *ConfigCleanupSettings      `json:"cleanup,omitempty"`
-	Telemetry      *ConfigTelemetrySettings    `json:"telemetry,omitempty"`
-	Notifications  *ConfigNotificationSettings `json:"notifications,omitempty"`
-	Features       *ConfigFeatureSettings      `json:"features,omitempty"`
+	GlobalDefaults *GlobalDefaultsPatch     `json:"global_defaults,omitempty"`
+	Daemon         *ConfigDaemonPatch       `json:"daemon,omitempty"`
+	Logging        *ConfigLoggingPatch      `json:"logging,omitempty"`
+	Cleanup        *ConfigCleanupPatch      `json:"cleanup,omitempty"`
+	Telemetry      *ConfigTelemetryPatch    `json:"telemetry,omitempty"`
+	Notifications  *ConfigNotificationPatch `json:"notifications,omitempty"`
+	Features       *ConfigFeaturePatch      `json:"features,omitempty"`
 }
 
 // MCPStatus represents the operational status of the Model Context Protocol server.

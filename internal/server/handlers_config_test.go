@@ -10,7 +10,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/config"
+	"github.com/slemmercs/rclone-bisync/internal/models"
+	"github.com/slemmercs/rclone-bisync/internal/services"
 )
 
 func TestConfigEndpoints_GetAndUpdate(t *testing.T) {
@@ -59,18 +62,18 @@ func TestConfigEndpoints_GetAndUpdate(t *testing.T) {
 	// 2. PUT /api/config with valid update
 	newMaxDel := 25
 	updatePayload := UpdateConfigRequest{
-		GlobalDefaults: &config.GlobalDefaults{
-			MaxDelete:        newMaxDel,
-			CanaryValidation: false,
-			ConflictResolve:  "larger",
-			CompareMode:      "checksum",
-			CustomFlags:      "--tpslimit 10 --checkers 8",
+		GlobalDefaults: &models.GlobalDefaultsPatch{
+			MaxDelete:        &newMaxDel,
+			CanaryValidation: models.Ptr(false),
+			ConflictResolve:  models.Ptr("larger"),
+			CompareMode:      models.Ptr("checksum"),
+			CustomFlags:      models.Ptr("--tpslimit 10 --checkers 8"),
 		},
-		Daemon: &ConfigDaemonSettings{
-			JobTimeoutSeconds: 3600,
+		Daemon: &models.ConfigDaemonPatch{
+			JobTimeoutSeconds: models.Ptr(3600),
 		},
-		Notifications: &ConfigNotificationSettings{
-			WebhookURL: "https://example.com/new-webhook",
+		Notifications: &models.ConfigNotificationPatch{
+			WebhookURL: models.Ptr("https://example.com/new-webhook"),
 		},
 	}
 	body, _ := json.Marshal(updatePayload)
@@ -100,8 +103,8 @@ func TestConfigEndpoints_GetAndUpdate(t *testing.T) {
 
 	// 3. PUT /api/config with invalid MaxDelete (150 > 100) -> 400 Bad Request
 	invalidPayload := UpdateConfigRequest{
-		GlobalDefaults: &config.GlobalDefaults{
-			MaxDelete: 150,
+		GlobalDefaults: &models.GlobalDefaultsPatch{
+			MaxDelete: models.Ptr(150),
 		},
 	}
 	badBody, _ := json.Marshal(invalidPayload)
@@ -117,9 +120,9 @@ func TestConfigEndpoints_GetAndUpdate(t *testing.T) {
 
 	// 4. PUT /api/config with CompareMode size,modtime,checksum -> 200 OK
 	cmp3WayPayload := UpdateConfigRequest{
-		GlobalDefaults: &config.GlobalDefaults{
-			MaxDelete:   30,
-			CompareMode: "size,modtime,checksum",
+		GlobalDefaults: &models.GlobalDefaultsPatch{
+			MaxDelete:   models.Ptr(30),
+			CompareMode: models.Ptr("size,modtime,checksum"),
 		},
 	}
 	cmp3Body, _ := json.Marshal(cmp3WayPayload)
@@ -167,43 +170,43 @@ DEBUG_MODE=false
 
 	// 1. PUT update spanning all sections
 	updatePayload := UpdateConfigRequest{
-		GlobalDefaults: &config.GlobalDefaults{
-			MaxDelete:          35,
-			CanaryValidation:   true,
-			ConflictResolve:    "larger",
-			CompareMode:        "checksum",
-			DefaultLocalPath:   "~/updated_local",
-			DefaultRemotePath:  "updated_remote:",
-			CustomFlags:        "--tpslimit 12",
-			LockExplorerRemote: true,
+		GlobalDefaults: &models.GlobalDefaultsPatch{
+			MaxDelete:          models.Ptr(35),
+			CanaryValidation:   models.Ptr(true),
+			ConflictResolve:    models.Ptr("larger"),
+			CompareMode:        models.Ptr("checksum"),
+			DefaultLocalPath:   models.Ptr("~/updated_local"),
+			DefaultRemotePath:  models.Ptr("updated_remote:"),
+			CustomFlags:        models.Ptr("--tpslimit 12"),
+			LockExplorerRemote: models.Ptr(true),
 		},
-		Daemon: &ConfigDaemonSettings{
-			JobTimeoutSeconds:       2400,
-			LockStaleTimeoutSeconds: 7200,
-			RateLimitBackoffHours:   2.5,
+		Daemon: &models.ConfigDaemonPatch{
+			JobTimeoutSeconds:       models.Ptr(2400),
+			LockStaleTimeoutSeconds: models.Ptr(7200),
+			RateLimitBackoffHours:   models.Ptr(2.5),
 		},
-		Logging: &ConfigLoggingSettings{
-			MaxLogSizeMB:   10,
-			LogBackupCount: 8,
+		Logging: &models.ConfigLoggingPatch{
+			MaxLogSizeMB:   models.Ptr(10),
+			LogBackupCount: models.Ptr(8),
 		},
-		Cleanup: &ConfigCleanupSettings{
-			FilesToCleanup: "*.tmp, *.conflict",
+		Cleanup: &models.ConfigCleanupPatch{
+			FilesToCleanup: models.Ptr("*.tmp, *.conflict"),
 		},
-		Telemetry: &ConfigTelemetrySettings{
-			EnableMetrics:     true,
-			MetricsMaxEntries: 5000,
-			MetricsMaxBackups: 10,
+		Telemetry: &models.ConfigTelemetryPatch{
+			EnableMetrics:     models.Ptr(true),
+			MetricsMaxEntries: models.Ptr(5000),
+			MetricsMaxBackups: models.Ptr(10),
 		},
-		Notifications: &ConfigNotificationSettings{
-			AppName:            "Bisync Fleet Manager",
-			SuccessIntervalMin: 45,
-			ErrorRepeatHours:   12,
-			WebhookURL:         "https://example.com/alerts",
+		Notifications: &models.ConfigNotificationPatch{
+			AppName:            models.Ptr("Bisync Fleet Manager"),
+			SuccessIntervalMin: models.Ptr(45.0),
+			ErrorRepeatHours:   models.Ptr(12.0),
+			WebhookURL:         models.Ptr("https://example.com/alerts"),
 		},
-		Features: &ConfigFeatureSettings{
-			DebugMode:          true,
-			MCPReadOnly:        true,
-			StaleLockDetection: true,
+		Features: &models.ConfigFeaturePatch{
+			DebugMode:          models.Ptr(true),
+			MCPReadOnly:        models.Ptr(true),
+			StaleLockDetection: models.Ptr(true),
 		},
 	}
 
@@ -270,5 +273,148 @@ DEBUG_MODE=false
 	}
 	if parsed["MCP_READ_ONLY"] != "true" {
 		t.Errorf("expected MCP_READ_ONLY=true, got %q", parsed["MCP_READ_ONLY"])
+	}
+}
+
+func TestConfigEndpoints_PartialUpdatesAndOmittedFields(t *testing.T) {
+	tmpDir := t.TempDir()
+	envPath := filepath.Join(tmpDir, "bisync.env")
+	cfg := &config.Config{
+		EnvFilePath: envPath,
+		LocalPath:   "/original/local",
+		RemotePath:  "remote:original",
+		GlobalDefaults: config.GlobalDefaults{
+			MaxDelete:          45,
+			CanaryValidation:   true,
+			ConflictResolve:    "newer",
+			CompareMode:        "size,modtime",
+			RemoveEmptyDirs:    true,
+			CreateEmptyDirs:    true,
+			LockExplorerRemote: true,
+			CustomFlags:        "--checkers 4",
+		},
+		JobTimeoutSeconds:       1800,
+		LockStaleTimeoutSeconds: 3600,
+		MaxLogSizeMB:            5,
+		LogBackupCount:          3,
+		FilesToCleanup:          []string{"*.bak"},
+		EnableMetrics:           true,
+		DebugMode:               false,
+	}
+
+	srv := NewServer(cfg, nil, embed.FS{})
+
+	// Partial update changing only max_delete and job_timeout_seconds
+	// All other fields omitted (nil pointers)
+	patchReq := UpdateConfigRequest{
+		GlobalDefaults: &models.GlobalDefaultsPatch{
+			MaxDelete: models.Ptr(20),
+		},
+		Daemon: &models.ConfigDaemonPatch{
+			JobTimeoutSeconds: models.Ptr(900),
+		},
+	}
+
+	body, _ := json.Marshal(patchReq)
+	req, _ := http.NewRequest("PUT", "/api/config", bytes.NewBuffer(body))
+	req.Header.Set("X-Dashboard-Request", "1")
+	req.Header.Set("Origin", "http://localhost:5572")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Verify omitted fields were retained on in-memory srv.Config
+	srv.configMu.RLock()
+	if srv.Config.GlobalDefaults.MaxDelete != 20 {
+		t.Errorf("expected MaxDelete=20, got %d", srv.Config.GlobalDefaults.MaxDelete)
+	}
+	if !srv.Config.GlobalDefaults.CanaryValidation {
+		t.Error("expected CanaryValidation=true retained, got false")
+	}
+	if srv.Config.GlobalDefaults.ConflictResolve != "newer" {
+		t.Errorf("expected ConflictResolve=newer retained, got %s", srv.Config.GlobalDefaults.ConflictResolve)
+	}
+	if srv.Config.GlobalDefaults.CompareMode != "size,modtime" {
+		t.Errorf("expected CompareMode=size,modtime retained, got %s", srv.Config.GlobalDefaults.CompareMode)
+	}
+	if !srv.Config.GlobalDefaults.RemoveEmptyDirs || !srv.Config.GlobalDefaults.CreateEmptyDirs {
+		t.Error("expected RemoveEmptyDirs and CreateEmptyDirs retained as true")
+	}
+	if srv.Config.JobTimeoutSeconds != 900 {
+		t.Errorf("expected JobTimeoutSeconds=900, got %d", srv.Config.JobTimeoutSeconds)
+	}
+	if srv.Config.LockStaleTimeoutSeconds != 3600 {
+		t.Errorf("expected LockStaleTimeoutSeconds=3600 retained, got %d", srv.Config.LockStaleTimeoutSeconds)
+	}
+	if srv.Config.MaxLogSizeMB != 5 || srv.Config.LogBackupCount != 3 {
+		t.Errorf("expected logging retained, got MB=%d, backups=%d", srv.Config.MaxLogSizeMB, srv.Config.LogBackupCount)
+	}
+	srv.configMu.RUnlock()
+}
+
+func TestConfigEndpoints_DisallowUnknownFields(t *testing.T) {
+	srv := NewServer(&config.Config{}, nil, embed.FS{})
+
+	body := []byte(`{"global_defaults":{"unknown_rogue_field":123}}`)
+	req, _ := http.NewRequest("PUT", "/api/config", bytes.NewBuffer(body))
+	req.Header.Set("X-Dashboard-Request", "1")
+	req.Header.Set("Origin", "http://localhost:5572")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request for unknown field, got %d", rec.Code)
+	}
+}
+
+func TestConfigEndpoints_AuditLoggingOnUpdate(t *testing.T) {
+	tmpDir := t.TempDir()
+	auditDBPath := filepath.Join(tmpDir, "audit.db")
+	db, err := audit.OpenDB(auditDBPath)
+	if err != nil {
+		t.Fatalf("failed to open audit db: %v", err)
+	}
+	defer db.Close()
+
+	auditSvc := services.NewAuditService(db, nil)
+	auditSvc.DBPath = auditDBPath
+
+	cfg := &config.Config{
+		EnvFilePath: filepath.Join(tmpDir, "bisync.env"),
+		GlobalDefaults: config.GlobalDefaults{
+			MaxDelete: 50,
+		},
+	}
+	srv := NewServer(cfg, nil, embed.FS{})
+	srv.AuditService = auditSvc
+
+	updateReq := UpdateConfigRequest{
+		GlobalDefaults: &models.GlobalDefaultsPatch{
+			MaxDelete: models.Ptr(33),
+		},
+	}
+	body, _ := json.Marshal(updateReq)
+	req, _ := http.NewRequest("PUT", "/api/config", bytes.NewBuffer(body))
+	req.Header.Set("X-Dashboard-Request", "1")
+	req.Header.Set("Origin", "http://localhost:5572")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	records, total, err := auditSvc.Query(audit.Filter{Action: audit.ActionConfigUpdated})
+	if err != nil {
+		t.Fatalf("failed to query audit records: %v", err)
+	}
+	if total != 1 || len(records) != 1 {
+		t.Fatalf("expected 1 CONFIG_UPDATED audit record, got total=%d, len=%d", total, len(records))
+	}
+	if records[0].Action != audit.ActionConfigUpdated {
+		t.Errorf("expected action %s, got %s", audit.ActionConfigUpdated, records[0].Action)
 	}
 }

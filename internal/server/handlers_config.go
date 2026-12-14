@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 )
@@ -49,19 +50,14 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	envUpdates := make(map[string]string)
-
-	if req.GlobalDefaults != nil {
-		if err := applyGlobalDefaultsUpdates(s.Config, req.GlobalDefaults, envUpdates); err != nil {
-			writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
-				Status: "error",
-				Error:  err.Error(),
-			})
-			return
-		}
+	nextConfig, envUpdates, err := buildConfigPatch(s.Config, req)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
+			Status: "error",
+			Error:  err.Error(),
+		})
+		return
 	}
-
-	applySubsystemConfigUpdates(s.Config, req, envUpdates)
 
 	envPath := s.Config.EnvFilePath
 	if envPath == "" {
@@ -75,6 +71,20 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+	}
+
+	// Atomic copy-on-write pointer swap
+	s.Config = nextConfig
+
+	if s.AuditService != nil && len(envUpdates) > 0 {
+		keys := make([]string, 0, len(envUpdates))
+		for k := range envUpdates {
+			keys = append(keys, k)
+		}
+		_, _ = s.AuditService.RecordEvent("", audit.ActionConfigUpdated, s.resolveActor(r), map[string]any{
+			"updated_keys": keys,
+			"env_path":     envPath,
+		})
 	}
 
 	globals := s.getGlobalDefaults()
