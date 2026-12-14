@@ -9,7 +9,7 @@ Resolve all 24 verified bugs across `internal/engine`, `internal/engine/heuristi
   - **Scope**: `internal/engine/state_machine.go`, `internal/engine/state_machine_test.go`, `internal/engine/heuristics/analyzers.go`, `internal/engine/heuristics/analyzers_ext.go`, `internal/engine/heuristics/engine.go`, `internal/engine/heuristics/engine_test.go`
   - **Verification**: `go test -race -count=1 ./internal/engine/...`
 
-- [ ] Task 2: Harden `internal/engine/review` (Issue #162 BUG-1 through BUG-9)
+- [x] Task 2: Harden `internal/engine/review` (Issue #162 BUG-1 through BUG-9)
   - **Scope**: `internal/engine/review/backup.go`, `internal/engine/review/discovery.go`, `internal/engine/review/executor.go`, `internal/engine/review/journal.go`, `internal/engine/review/queue.go`, `internal/engine/review/rollback.go`, `internal/engine/review/session.go`, `internal/engine/review/*_test.go`
   - **Verification**: `go test -race -count=1 ./internal/engine/review/...`
 

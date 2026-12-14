@@ -7,11 +7,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/core/state"
 	"github.com/slemmercs/rclone-bisync/internal/models"
+)
+
+var (
+	reConflictTrailing = regexp.MustCompile(`\.conflict\d+$`)
+	reSyncConflict     = regexp.MustCompile(`(?i)\.sync-conflict-[^.]*`)
 )
 
 // hashID produces a short deterministic ID from string inputs.
@@ -196,18 +202,20 @@ func buildDeletionCandidate(path string, source models.CandidateSide, targetActi
 	}
 
 	if localRoot != "" {
-		fullPath := filepath.Join(localRoot, path)
-		if fi, err := os.Stat(fullPath); err == nil {
-			cand.IsDir = fi.IsDir()
-			cand.Size = fi.Size()
-			cand.ModTime = fi.ModTime().UTC().Format(time.RFC3339)
-		} else if os.IsNotExist(err) {
-			if fi, trailErr := os.Stat(fullPath + " "); trailErr == nil {
-				cand.Path = path + " "
-				cand.Name = filepath.Base(cand.Path)
+		fullPath, safeErr := ResolveSafePath(localRoot, path)
+		if safeErr == nil {
+			if fi, err := os.Stat(fullPath); err == nil {
 				cand.IsDir = fi.IsDir()
 				cand.Size = fi.Size()
 				cand.ModTime = fi.ModTime().UTC().Format(time.RFC3339)
+			} else if os.IsNotExist(err) {
+				if fi, trailErr := os.Stat(fullPath + " "); trailErr == nil {
+					cand.Path = path + " "
+					cand.Name = filepath.Base(cand.Path)
+					cand.IsDir = fi.IsDir()
+					cand.Size = fi.Size()
+					cand.ModTime = fi.ModTime().UTC().Format(time.RFC3339)
+				}
 			}
 		}
 	}
@@ -238,8 +246,21 @@ func discoverConflicts(logLines []string, localRoot string) []models.ConflictCan
 
 	// 2. Scan local filesystem for conflict file artifacts (.conflict-, sync-conflict)
 	if localRoot != "" {
+		walkedEntries := 0
+		const maxWalkEntries = 10000
+
 		_ = filepath.Walk(localRoot, func(p string, info os.FileInfo, err error) error {
-			if err != nil || info == nil || info.IsDir() {
+			if err != nil || info == nil {
+				return nil
+			}
+			walkedEntries++
+			if walkedEntries > maxWalkEntries {
+				return filepath.SkipAll
+			}
+			if info.IsDir() {
+				if info.Name() == ".review_backups" {
+					return filepath.SkipDir
+				}
 				return nil
 			}
 			rel, relErr := filepath.Rel(localRoot, p)
@@ -287,6 +308,24 @@ func normalizeConflictPath(path string) string {
 	dir := filepath.Dir(path)
 	base := filepath.Base(path)
 
+	// Check rclone conflict with trailing digit extension: e.g. report.pdf.conflict1 -> report.pdf
+	if loc := reConflictTrailing.FindStringIndex(base); loc != nil {
+		cleanedBase := base[:loc[0]]
+		if dir == "." {
+			return cleanedBase
+		}
+		return filepath.Join(dir, cleanedBase)
+	}
+
+	// Check .sync-conflict-YYYYMMDD-HHMMSS...
+	if loc := reSyncConflict.FindStringIndex(base); loc != nil {
+		cleanedBase := base[:loc[0]] + base[loc[1]:]
+		if dir == "." {
+			return cleanedBase
+		}
+		return filepath.Join(dir, cleanedBase)
+	}
+
 	if idx := strings.Index(base, ".conflict"); idx != -1 {
 		ext := filepath.Ext(base)
 		cleanedBase := base[:idx] + ext
@@ -309,10 +348,12 @@ func buildConflictCandidate(path, localRoot string) models.ConflictCandidate {
 	}
 
 	if localRoot != "" {
-		fullPath := filepath.Join(localRoot, path)
-		if fi, err := os.Stat(fullPath); err == nil {
-			cand.LocalSize = fi.Size()
-			cand.LocalModTime = fi.ModTime().UTC().Format(time.RFC3339)
+		fullPath, safeErr := ResolveSafePath(localRoot, path)
+		if safeErr == nil {
+			if fi, err := os.Stat(fullPath); err == nil {
+				cand.LocalSize = fi.Size()
+				cand.LocalModTime = fi.ModTime().UTC().Format(time.RFC3339)
+			}
 		}
 	}
 

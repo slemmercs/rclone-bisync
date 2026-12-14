@@ -6,11 +6,21 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/slemmercs/rclone-bisync/internal/core/client"
 	"github.com/slemmercs/rclone-bisync/internal/models"
+)
+
+var (
+	reHTTP404 = regexp.MustCompile(`\b404\b`)
+	reHTTP409 = regexp.MustCompile(`\b409\b`)
+	reHTTP429 = regexp.MustCompile(`\b429\b`)
+	reHTTP502 = regexp.MustCompile(`\b502\b`)
+	reHTTP503 = regexp.MustCompile(`\b503\b`)
 )
 
 // ErrorClass defines the operational severity and handling category for errors.
@@ -33,26 +43,36 @@ func ClassifyError(err error) ErrorClass {
 		return ErrorClassIdempotent
 	}
 
+	var rcErr *client.RCError
+	if errors.As(err, &rcErr) {
+		switch rcErr.Status {
+		case 404, 409:
+			return ErrorClassIdempotent
+		case 429, 502, 503, 504:
+			return ErrorClassRetryable
+		}
+	}
+
 	errStr := strings.ToLower(err.Error())
 
 	// Idempotent errors: resource is already in the target state
-	if strings.Contains(errStr, "404") ||
+	if reHTTP404.MatchString(errStr) ||
 		strings.Contains(errStr, "not found") ||
 		strings.Contains(errStr, "already absent") ||
 		strings.Contains(errStr, "does not exist") ||
-		strings.Contains(errStr, "409") ||
+		reHTTP409.MatchString(errStr) ||
 		strings.Contains(errStr, "already exists") ||
 		strings.Contains(errStr, "already present") {
 		return ErrorClassIdempotent
 	}
 
 	// Retryable transient errors
-	if strings.Contains(errStr, "429") ||
+	if reHTTP429.MatchString(errStr) ||
 		strings.Contains(errStr, "too many requests") ||
 		strings.Contains(errStr, "rate limit") ||
-		strings.Contains(errStr, "503") ||
+		reHTTP503.MatchString(errStr) ||
 		strings.Contains(errStr, "service unavailable") ||
-		strings.Contains(errStr, "502") ||
+		reHTTP502.MatchString(errStr) ||
 		strings.Contains(errStr, "bad gateway") ||
 		strings.Contains(errStr, "timeout") ||
 		strings.Contains(errStr, "deadline exceeded") ||

@@ -29,6 +29,8 @@ func TestClassifyError(t *testing.T) {
 		{"timeout", errors.New("i/o timeout"), ErrorClassRetryable},
 		{"connection reset", errors.New("connection reset by peer"), ErrorClassRetryable},
 		{"fatal permission denied", errors.New("permission denied"), ErrorClassFatal},
+		{"fatal permission denied on file with 404 in name", errors.New("permission denied: /data/report_404.pdf"), ErrorClassFatal},
+		{"fatal permission denied on file with 409 in name", errors.New("permission denied: /data/conflict_409.doc"), ErrorClassFatal},
 		{"fatal path traversal", errors.New("path escapes root jail"), ErrorClassFatal},
 	}
 

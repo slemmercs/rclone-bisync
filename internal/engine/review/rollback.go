@@ -33,30 +33,97 @@ func RollbackSession(ctx context.Context, session *models.ReviewSession, executo
 		}
 
 		fullLocal, _ := ResolveSafePath(executor.LocalRoot, action.ItemPath)
+		var itemErr error
 
 		// 1. Restore from backup if backup was captured
 		if action.BackupPath != "" {
 			if strings.HasPrefix(action.BackupPath, ".review_backups") && executor.Client != nil {
 				// Remote server-side backup
 				if ok, err := executor.Client.CopyFile(ctx, executor.RemoteFs(), action.BackupPath, executor.RemoteFs(), action.ItemPath); err != nil || !ok {
-					rollbackErr = fmt.Errorf("failed restoring remote backup %s: %w", action.BackupPath, err)
+					itemErr = fmt.Errorf("failed restoring remote backup %s: %w", action.BackupPath, err)
 				}
 			} else {
 				// Local file backup
-				if _, err := os.Stat(action.BackupPath); err == nil && fullLocal != "" {
+				if _, err := os.Stat(action.BackupPath); err != nil {
+					itemErr = fmt.Errorf("local backup file missing: %s: %w", action.BackupPath, err)
+				} else if fullLocal != "" {
 					if err := RestoreLocalBackup(action.BackupPath, fullLocal); err != nil {
-						rollbackErr = fmt.Errorf("failed restoring local backup %s: %w", action.BackupPath, err)
+						itemErr = fmt.Errorf("failed restoring local backup %s: %w", action.BackupPath, err)
 					}
 				}
 			}
 		} else if action.Type == models.DecisionRestoreItem {
-			// Restore created a new file where none existed; remove the newly created copy
-			if fullLocal != "" {
-				_ = os.Remove(fullLocal)
+			// Restore created a new file where none existed; remove the newly created copy ONLY.
+			// NEVER delete the source file on the surviving side!
+			if action.BackupSide == models.SideLocal {
+				// Original deletion was on Local; restore copied Remote -> Local.
+				// Rollback must remove the restored local copy only!
+				if fullLocal != "" {
+					if action.IsDir {
+						_ = os.RemoveAll(fullLocal)
+					} else {
+						_ = os.Remove(fullLocal)
+					}
+				}
+			} else if action.BackupSide == models.SideRemote {
+				// Original deletion was on Remote; restore copied Local -> Remote.
+				// Rollback must remove the restored remote copy only!
+				if executor.Client != nil {
+					if action.IsDir {
+						_, _ = executor.Client.PurgeDir(ctx, executor.RemoteFs(), action.ItemPath)
+					} else {
+						_, _ = executor.Client.DeleteFile(ctx, executor.RemoteFs(), action.ItemPath)
+					}
+				}
+			} else {
+				// Fallback if BackupSide not recorded: check whether candidate has side
+				foundSide := false
+				for _, del := range session.Deletions {
+					if del.Path == action.ItemPath {
+						foundSide = true
+						if del.Source == models.SideLocal && fullLocal != "" {
+							if action.IsDir {
+								_ = os.RemoveAll(fullLocal)
+							} else {
+								_ = os.Remove(fullLocal)
+							}
+						} else if del.Source == models.SideRemote && executor.Client != nil {
+							if action.IsDir {
+								_, _ = executor.Client.PurgeDir(ctx, executor.RemoteFs(), action.ItemPath)
+							} else {
+								_, _ = executor.Client.DeleteFile(ctx, executor.RemoteFs(), action.ItemPath)
+							}
+						}
+						break
+					}
+				}
+				// If not found in deletions list, check whether local copy exists vs client
+				if !foundSide {
+					if fullLocal != "" {
+						if _, err := os.Stat(fullLocal); err == nil {
+							if action.IsDir {
+								_ = os.RemoveAll(fullLocal)
+							} else {
+								_ = os.Remove(fullLocal)
+							}
+						}
+					}
+					if executor.Client != nil {
+						if action.IsDir {
+							_, _ = executor.Client.PurgeDir(ctx, executor.RemoteFs(), action.ItemPath)
+						} else {
+							_, _ = executor.Client.DeleteFile(ctx, executor.RemoteFs(), action.ItemPath)
+						}
+					}
+				}
 			}
-			if executor.Client != nil {
-				_, _ = executor.Client.DeleteFile(ctx, executor.RemoteFs(), action.ItemPath)
+		}
+
+		if itemErr != nil {
+			if rollbackErr == nil {
+				rollbackErr = itemErr
 			}
+			continue
 		}
 
 		if executor.WALPath != "" {

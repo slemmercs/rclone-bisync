@@ -131,14 +131,16 @@ type ReviewSession struct {
 
 // WALEntry represents an append-only write-ahead log record for crash recovery.
 type WALEntry struct {
-	Timestamp string         `json:"timestamp"`
-	SessionID string         `json:"session_id"`
-	ActionID  string         `json:"action_id"`
-	Step      string         `json:"step"` // "BACKUP_COMPLETED", "MUTATION_STARTED", "MUTATION_COMPLETED", "ROLLBACK_COMPLETED"
-	ItemPath  string         `json:"item_path"`
-	Type      ActionDecision `json:"type"`
-	BackupRef string         `json:"backup_ref,omitempty"`
-	Error     string         `json:"error,omitempty"`
+	Timestamp  string         `json:"timestamp"`
+	SessionID  string         `json:"session_id"`
+	ActionID   string         `json:"action_id"`
+	Step       string         `json:"step"` // "BACKUP_COMPLETED", "MUTATION_STARTED", "MUTATION_COMPLETED", "ROLLBACK_COMPLETED"
+	ItemPath   string         `json:"item_path"`
+	Type       ActionDecision `json:"type"`
+	BackupPath string         `json:"backup_path,omitempty"`
+	IsDir      bool           `json:"is_dir,omitempty"`
+	BackupRef  string         `json:"backup_ref,omitempty"`
+	Error      string         `json:"error,omitempty"`
 }
 
 // ReviewSessionResponse is the response payload for GET /api/review/session.
