@@ -123,6 +123,38 @@ func TestLoadConfigSuccess(t *testing.T) {
 	}
 }
 
+func TestLoadConfig_GlobalDefaultsExtended(t *testing.T) {
+	tmpDir := t.TempDir()
+	origPass := os.Getenv("RC_PASS")
+	os.Setenv("RC_PASS", "supersecret")
+	defer func() {
+		if origPass != "" {
+			os.Setenv("RC_PASS", origPass)
+		} else {
+			os.Unsetenv("RC_PASS")
+		}
+	}()
+
+	t.Setenv("GLOBAL_CUSTOM_FLAGS", "--tpslimit 10 --fast-list")
+	t.Setenv("GLOBAL_DEFAULT_LOCAL_PATH", "/home/user/sync")
+	t.Setenv("GLOBAL_DEFAULT_REMOTE_PATH", "gdrive:backup")
+
+	cfg, err := LoadConfig(tmpDir)
+	if err != nil {
+		t.Fatalf("expected successful config load, got: %v", err)
+	}
+
+	if cfg.GlobalDefaults.CustomFlags != "--tpslimit 10 --fast-list" {
+		t.Errorf("expected CustomFlags '--tpslimit 10 --fast-list', got %q", cfg.GlobalDefaults.CustomFlags)
+	}
+	if cfg.GlobalDefaults.DefaultLocalPath != "/home/user/sync" {
+		t.Errorf("expected DefaultLocalPath '/home/user/sync', got %q", cfg.GlobalDefaults.DefaultLocalPath)
+	}
+	if cfg.GlobalDefaults.DefaultRemotePath != "gdrive:backup" {
+		t.Errorf("expected DefaultRemotePath 'gdrive:backup', got %q", cfg.GlobalDefaults.DefaultRemotePath)
+	}
+}
+
 func TestConfigHelpersAndEnvExpansion(t *testing.T) {
 	// Test str2bool
 	if !str2bool("yes", false) || !str2bool("1", false) || !str2bool("true", false) {

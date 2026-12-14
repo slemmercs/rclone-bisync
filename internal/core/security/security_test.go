@@ -162,6 +162,39 @@ func TestRedactStructWithRawMessage(t *testing.T) {
 	}
 }
 
+func TestRedactSecrets_SliceAndByteArrayKeys(t *testing.T) {
+	input := map[string]interface{}{
+		"client_secret":   []byte("super-secret-bytes"),
+		"api_key_slice":   []string{"secret1", "secret2"},
+		"recovery_tokens": []int{123, 456},
+		"public_list":     []string{"item1", "item2"},
+	}
+
+	result := RedactSecrets(input).(map[string]interface{})
+
+	if result["client_secret"] != RedactedString {
+		t.Errorf("expected client_secret []byte redacted, got %v", result["client_secret"])
+	}
+	if result["api_key_slice"] != RedactedString {
+		t.Errorf("expected api_key_slice []string redacted, got %v", result["api_key_slice"])
+	}
+	if result["public_list"] == RedactedString {
+		t.Errorf("expected public_list preserved as slice, got %v", result["public_list"])
+	}
+}
+
+func TestRedactSecrets_NonStringMapKeys(t *testing.T) {
+	intMap := map[int]string{
+		1: "first",
+		2: "second",
+	}
+
+	result := RedactSecrets(intMap).(map[string]interface{})
+	if result["1"] != "first" || result["2"] != "second" {
+		t.Errorf("expected int keys converted to distinct string keys, got: %v", result)
+	}
+}
+
 func TestActorContext(t *testing.T) {
 	// Nil context fallback
 	var nilCtx context.Context

@@ -1393,6 +1393,74 @@ func TestExtractRCError_SecretSafety(t *testing.T) {
 	}
 }
 
+func TestPostWithPolicy_NonIdempotentAndGrace(t *testing.T) {
+	t.Run("non-idempotent mutating calls do not retry network failure", func(t *testing.T) {
+		var callCount atomic.Int32
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			callCount.Add(1)
+			// Hijack connection to simulate abrupt connection drop
+			hj, ok := w.(http.Hijacker)
+			if ok {
+				conn, _, _ := hj.Hijack()
+				_ = conn.Close()
+				return
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer ts.Close()
+
+		c := NewRcloneClient(ts.URL, "user", "pass")
+		c.MaxRetries = 3
+		c.BaseDelay = 5 * time.Millisecond
+
+		policy := CallPolicy{
+			Idempotent: false,
+			Timeout:    1 * time.Second,
+			UseGrace:   false,
+		}
+		_, _, err := c.postWithPolicy(context.Background(), "sync/bisync", map[string]interface{}{"path1": "a"}, policy)
+		if err == nil {
+			t.Fatal("expected error from dropped connection")
+		}
+		if got := callCount.Load(); got != 1 {
+			t.Fatalf("expected exactly 1 attempt for non-idempotent call, got %d", got)
+		}
+	})
+
+	t.Run("grace period loop monotonic backoff advances attempts", func(t *testing.T) {
+		var simulatedAttempts atomic.Int32
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			simulatedAttempts.Add(1)
+			hj, ok := w.(http.Hijacker)
+			if ok {
+				conn, _, _ := hj.Hijack()
+				_ = conn.Close()
+				return
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer ts.Close()
+
+		c := NewRcloneClient(ts.URL, "user", "pass")
+		c.MaxRetries = 0 // 1 initial attempt configured
+		c.BaseDelay = 5 * time.Millisecond
+		c.SetReconnectGracePeriod(50 * time.Millisecond)
+
+		policy := CallPolicy{
+			Idempotent: true,
+			Timeout:    1 * time.Second,
+			UseGrace:   true,
+		}
+		_, _, err := c.postWithPolicy(context.Background(), "operations/about", nil, policy)
+		if err == nil {
+			t.Fatal("expected error when server consistently drops connection")
+		}
+		if got := simulatedAttempts.Load(); got <= 1 {
+			t.Fatalf("expected multiple grace period retry attempts, got %d", got)
+		}
+	})
+}
+
 func TestValidateDestructivePath(t *testing.T) {
 	cases := []struct {
 		fs     string

@@ -96,7 +96,7 @@ func (c *RcloneClient) GetRemoteAuthConfig(ctx context.Context, remoteName strin
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("config/get returned HTTP %d: %s", resp.StatusCode, string(body))
+		return nil, ExtractRCError("config/get", resp.StatusCode, body)
 	}
 
 	var raw map[string]interface{}
@@ -181,7 +181,7 @@ func (c *RcloneClient) UpdateRemoteConfig(ctx context.Context, remoteName string
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("config/update failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return ExtractRCError("config/update", resp.StatusCode, body)
 	}
 	return nil
 }
@@ -193,7 +193,7 @@ func (c *RcloneClient) OAuthStatus(ctx context.Context) (status string, authURL 
 		return "", "", err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("config/oauthstatus returned HTTP %d: %s", resp.StatusCode, string(body))
+		return "", "", ExtractRCError("config/oauthstatus", resp.StatusCode, body)
 	}
 
 	var res struct {
@@ -213,7 +213,7 @@ func (c *RcloneClient) OAuthStop(ctx context.Context) error {
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("config/oauthstop returned HTTP %d: %s", resp.StatusCode, string(body))
+		return ExtractRCError("config/oauthstop", resp.StatusCode, body)
 	}
 	return nil
 }
@@ -225,7 +225,7 @@ func (c *RcloneClient) GetProviders(ctx context.Context) ([]models.Provider, err
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("config/providers returned HTTP %d: %s", resp.StatusCode, string(body))
+		return nil, ExtractRCError("config/providers", resp.StatusCode, body)
 	}
 
 	var res models.ProvidersResponse
@@ -264,7 +264,7 @@ func (c *RcloneClient) CreateRemote(ctx context.Context, name, remoteType string
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("config/create failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return ExtractRCError("config/create", resp.StatusCode, body)
 	}
 	return nil
 }
@@ -290,7 +290,7 @@ func (c *RcloneClient) DeleteRemote(ctx context.Context, name string) error {
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("config/delete failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return ExtractRCError("config/delete", resp.StatusCode, body)
 	}
 	return nil
 }
@@ -305,7 +305,7 @@ func (c *RcloneClient) Obscure(ctx context.Context, clear string) (string, error
 		return "", err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("core/obscure failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return "", ExtractRCError("core/obscure", resp.StatusCode, body)
 	}
 
 	var res struct {
@@ -324,7 +324,7 @@ func (c *RcloneClient) DumpConfig(ctx context.Context) (map[string]map[string]an
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("config/dump failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return nil, ExtractRCError("config/dump", resp.StatusCode, body)
 	}
 	var dump map[string]map[string]any
 	if err := json.Unmarshal(body, &dump); err != nil {

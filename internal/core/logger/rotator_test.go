@@ -135,3 +135,27 @@ func TestRotator_Concurrent(t *testing.T) {
 		t.Fatalf("log file should exist after concurrent writes: %v", err)
 	}
 }
+
+func TestRotator_WriteAfterClose(t *testing.T) {
+	tmpDir := t.TempDir()
+	logPath := filepath.Join(tmpDir, "write_after_close.log")
+
+	rot, err := NewRotator(logPath, 500, 2)
+	if err != nil {
+		t.Fatalf("failed to create rotator: %v", err)
+	}
+
+	if _, err := rot.Write([]byte("hello world\n")); err != nil {
+		t.Fatalf("initial write failed: %v", err)
+	}
+
+	if err := rot.Close(); err != nil {
+		t.Fatalf("close failed: %v", err)
+	}
+
+	// Subsequent write after Close must return an error and not reopen the file handle
+	_, err = rot.Write([]byte("write after close\n"))
+	if err == nil {
+		t.Fatal("expected error writing to closed rotator, got nil")
+	}
+}

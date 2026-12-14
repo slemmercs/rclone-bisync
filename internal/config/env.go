@@ -117,6 +117,7 @@ func ParseEnvFile(path string) (map[string]string, error) {
 
 	envMap := make(map[string]string)
 	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		k, v, isKV, err := parseEnvLine(scanner.Text())
 		if err != nil {

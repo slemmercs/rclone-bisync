@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"regexp"
 	"strings"
@@ -110,10 +111,26 @@ func RedactSecrets(data interface{}) interface{} {
 		for iter.Next() {
 			k := iter.Key()
 			v := iter.Value()
-			kStr := k.String()
+			var kStr string
+			if k.Kind() == reflect.String {
+				kStr = k.String()
+			} else {
+				kStr = fmt.Sprint(k.Interface())
+			}
 
 			vInterface := v.Interface()
 			vVal := reflect.ValueOf(vInterface)
+
+			// If the map key itself is sensitive and value is a redactable secret (string, []byte, etc.)
+			if IsSensitiveKeyName(kStr) && isRedactableValue(vVal) {
+				if vInterface != nil && vInterface != "" {
+					out[kStr] = RedactedString
+				} else {
+					out[kStr] = vInterface
+				}
+				continue
+			}
+
 			isNested := false
 			if vVal.IsValid() {
 				kind := vVal.Kind()
@@ -131,12 +148,6 @@ func RedactSecrets(data interface{}) interface{} {
 
 			if isNested {
 				out[kStr] = RedactSecrets(vInterface)
-			} else if IsSensitiveKeyName(kStr) && isRedactableValue(vVal) {
-				if vInterface != nil && vInterface != "" {
-					out[kStr] = RedactedString
-				} else {
-					out[kStr] = vInterface
-				}
 			} else {
 				out[kStr] = RedactSecrets(vInterface)
 			}
@@ -188,6 +199,17 @@ func RedactSecrets(data interface{}) interface{} {
 
 			fieldVal := val.Field(i).Interface()
 			fVal := reflect.ValueOf(fieldVal)
+
+			// If the struct field itself is sensitive and value is a redactable secret (string, []byte, etc.)
+			if IsSensitiveKeyName(key) && isRedactableValue(fVal) {
+				if fieldVal != nil && fieldVal != "" {
+					out[key] = RedactedString
+				} else {
+					out[key] = fieldVal
+				}
+				continue
+			}
+
 			isNested := false
 			if fVal.IsValid() {
 				kind := fVal.Kind()
@@ -205,12 +227,6 @@ func RedactSecrets(data interface{}) interface{} {
 
 			if isNested {
 				out[key] = RedactSecrets(fieldVal)
-			} else if IsSensitiveKeyName(key) && isRedactableValue(fVal) {
-				if fieldVal != nil && fieldVal != "" {
-					out[key] = RedactedString
-				} else {
-					out[key] = fieldVal
-				}
 			} else {
 				out[key] = RedactSecrets(fieldVal)
 			}

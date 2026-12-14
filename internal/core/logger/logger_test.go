@@ -42,6 +42,21 @@ func TestLogger_NewAndClose(t *testing.T) {
 	}
 	_ = emptyL.Close()
 }
+func TestLogger_NilSafeLogging(t *testing.T) {
+	var l *Logger
+	// Should not panic when calling log methods on nil pointer
+	l.Info("test info")
+	l.Warn("test warn")
+	l.Error("test error")
+	l.Debug("test debug")
+
+	zeroLogger := &Logger{}
+	// Should not panic when calling log methods on uninitialized struct
+	zeroLogger.Info("test zero info")
+	zeroLogger.Warn("test zero warn")
+	zeroLogger.Error("test zero error")
+	zeroLogger.Debug("test zero debug")
+}
 
 func TestLogger_RecordSyncRun(t *testing.T) {
 	tmpDir := t.TempDir()

@@ -300,6 +300,9 @@ func LoadConfig(searchDirs ...string) (*Config, error) {
 			RemoveEmptyDirs:    getEnvBool("GLOBAL_REMOVE_EMPTY_DIRS", true),
 			CreateEmptyDirs:    getEnvBool("GLOBAL_CREATE_EMPTY_DIRS", true),
 			LockExplorerRemote: getEnvBool("GLOBAL_LOCK_EXPLORER_REMOTE", true),
+			CustomFlags:        getEnv("GLOBAL_CUSTOM_FLAGS", ""),
+			DefaultLocalPath:   getEnv("GLOBAL_DEFAULT_LOCAL_PATH", ""),
+			DefaultRemotePath:  getEnv("GLOBAL_DEFAULT_REMOTE_PATH", ""),
 		},
 
 		Features: features,

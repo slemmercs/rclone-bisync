@@ -137,3 +137,29 @@ func TestTicketManager_ExpirationAndPrune(t *testing.T) {
 		t.Fatalf("expected 1 pruned ticket, got %d", pruned)
 	}
 }
+func TestTicketManager_IsolationAndConcurrentSafety(t *testing.T) {
+	tm := security.NewTicketManager(1 * time.Minute)
+
+	params := map[string]string{"foo": "bar"}
+	ticket := tm.CreateTicket("action", "target", params)
+
+	// Mutating original params must not mutate stored ticket
+	params["foo"] = "tampered"
+	v, err := tm.ValidateTicket(ticket.ID, "action", "target")
+	if err != nil {
+		t.Fatalf("unexpected error validating ticket: %v", err)
+	}
+	if v.Params["foo"] != "bar" {
+		t.Fatalf("expected stored param 'bar', got '%s'", v.Params["foo"])
+	}
+
+	// Mutating validated ticket copy must not mutate stored ticket
+	v.Params["foo"] = "tampered-again"
+	v2, err := tm.ValidateTicket(ticket.ID, "action", "target")
+	if err != nil {
+		t.Fatalf("unexpected error validating ticket second time: %v", err)
+	}
+	if v2.Params["foo"] != "bar" {
+		t.Fatalf("expected stored param 'bar', got '%s'", v2.Params["foo"])
+	}
+}

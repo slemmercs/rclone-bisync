@@ -75,10 +75,7 @@ func UpdateEnvKeys(path string, updates map[string]string) error {
 	if err != nil {
 		return fmt.Errorf("failed to open env lock file: %w", err)
 	}
-	defer func() {
-		_ = lockFile.Close()
-		_ = os.Remove(lockPath)
-	}()
+	defer lockFile.Close()
 
 	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
 		return fmt.Errorf("failed to flock env lock file: %w", err)
@@ -98,6 +95,7 @@ func UpdateEnvKeys(path string, updates map[string]string) error {
 			mode = fi.Mode().Perm()
 		}
 		scanner := bufio.NewScanner(f)
+		scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 		for scanner.Scan() {
 			rawLine := scanner.Text()
 			trimmed := strings.TrimSpace(rawLine)
