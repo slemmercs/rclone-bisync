@@ -1,31 +1,44 @@
 package compiler
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
+"fmt"
+"os"
+"path/filepath"
+"strconv"
+"strings"
 )
 
 type TargetType int
 
 const (
-	TypeIgnore TargetType = iota
-	TypeParamBool
-	TypeConfigBool
-	TypeBackendBool
-	TypeBackendStr
-	TypeParam
-	TypeConfigStr
-	TypeConfigInt
-	TypeConfigFloat
-	TypeParamMaxDelete
+TypeIgnore TargetType = iota
+TypeParamBool
+TypeConfigBool
+TypeBackendBool
+TypeBackendStr
+TypeParam
+TypeConfigStr
+TypeConfigInt
+TypeConfigFloat
+TypeParamMaxDelete
 )
 
 type OptionMapping struct {
 	Type      TargetType
 	TargetKey string
+}
+
+// DisallowedFlags contains dangerous or unsupported flags that must be explicitly rejected.
+var DisallowedFlags = map[string]string{
+	"--rc":               "remote control daemon flags cannot be passed inside sync arguments",
+	"--rc-addr":          "remote control daemon flags cannot be passed inside sync arguments",
+	"--rc-user":          "remote control daemon flags cannot be passed inside sync arguments",
+	"--rc-pass":          "remote control daemon flags cannot be passed inside sync arguments",
+	"--rc-web-gui":      "remote control daemon flags cannot be passed inside sync arguments",
+	"--daemon":           "daemon execution flags cannot be passed inside sync arguments",
+	"--pid-file":         "pid file management flags cannot be passed inside sync arguments",
+	"--password-command": "disallowed external authentication flag", // betterleaks:allow
+	"--ask-password":     "disallowed interactive authentication flag", // betterleaks:allow
 }
 
 var CLIToRCMap = map[string]OptionMapping{
@@ -133,6 +146,15 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 			flagName = cutFlag
 			flagVal = cutVal
 			hasEqual = true
+		}
+
+		if reason, disallowed := DisallowedFlags[flagName]; disallowed {
+			errMsgs = append(errMsgs, fmt.Sprintf("disallowed flag %s: %s", flagName, reason))
+			if !hasEqual && i+1 < len(argsList) && !strings.HasPrefix(argsList[i+1], "-") {
+				i++
+			}
+			i++
+			continue
 		}
 
 		if mapping, found := CLIToRCMap[flagName]; found {
@@ -276,17 +298,23 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 }
 
 // CompileBisyncPayload translates CLI arguments into /sync/bisync parameters.
+// If any unrecognized or disallowed flags are encountered, it fails closed with an error.
 func CompileBisyncPayload(
-	argsList []string,
-	localPath string,
-	remotePath string,
-	resyncAttempt bool,
-	forceAttempt bool,
-	dryRunAttempt bool,
+argsList []string,
+localPath string,
+remotePath string,
+resyncAttempt bool,
+forceAttempt bool,
+dryRunAttempt bool,
 ) (map[string]interface{}, error) {
 	compiled, err := CompileFlagsToParams(argsList)
 	if err != nil {
 		return nil, err
+	}
+
+	// Fail closed on unrecognized flags
+	if len(compiled.UnrecognizedFlags) > 0 {
+		return nil, fmt.Errorf("unrecognized flag(s) rejected: %s", strings.Join(compiled.UnrecognizedFlags, ", "))
 	}
 
 	bisyncParams := compiled.Params

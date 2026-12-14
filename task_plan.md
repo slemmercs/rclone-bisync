@@ -13,7 +13,7 @@ Implement verified fixes for issues #158, #155, #157, #154, #156, and #153, adhe
   - **Scope**: `internal/core/classifier/classifier.go`, `internal/core/client/backend.go`, `classifier_test.go`, `backend_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/core/classifier/... ./internal/core/client/... -run "TestClassify|TestBackendCommand"`
 
-- [ ] Task 3: Fail-Closed CLI Flag Compiler (#157)
+- [x] Task 3: Fail-Closed CLI Flag Compiler (#157)
   - **Scope**: `internal/core/compiler/compiler.go`, `compiler_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/core/compiler/...`
 

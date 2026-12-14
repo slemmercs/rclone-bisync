@@ -364,3 +364,25 @@ func TestCompileFlagsToParams(t *testing.T) {
 		t.Fatalf("expected 3 errors, got %d: %v", len(resInv.Errors), resInv.Errors)
 	}
 }
+
+func TestCompileBisyncPayload_FailClosed(t *testing.T) {
+	// Unrecognized flag should fail closed in CompileBisyncPayload
+	args := []string{"--track-renames", "--unknown-dangerous-flag"}
+	_, err := CompileBisyncPayload(args, "/tmp/local", "gdrive:", false, false, false)
+	if err == nil {
+		t.Fatal("expected error for unrecognized flag, got nil")
+	}
+	if !strings.Contains(err.Error(), "unrecognized flag(s) rejected") {
+		t.Fatalf("unexpected error message: %v", err)
+	}
+
+	// Disallowed flag should fail closed
+	disallowedArgs := []string{"--track-renames", "--rc-pass", "secret"}
+	_, err = CompileBisyncPayload(disallowedArgs, "/tmp/local", "gdrive:", false, false, false)
+	if err == nil {
+		t.Fatal("expected error for disallowed flag, got nil")
+	}
+	if !strings.Contains(err.Error(), "disallowed flag --rc-pass") {
+		t.Fatalf("unexpected error message: %v", err)
+	}
+}
