@@ -17,7 +17,7 @@ Decompose the 8 near-ceiling production Go backend files below 350 LOC (Issue #1
   - **Scope**: `internal/engine/runner/*`, `internal/core/state/state.go`
   - **Verification**: `go test -v -count=1 -race ./internal/engine/...`
 
-- [ ] Task 4: Decompose `internal/app/container.go` (#144)
+- [x] Task 4: Decompose `internal/app/container.go` (#144)
   - **Scope**: `internal/app/container.go`, `container_executor.go`, `container_profiles.go`, `container_services.go`
   - **Verification**: `go test -v -count=1 -race ./internal/app/...` and `wc -l internal/app/container*.go`
 
