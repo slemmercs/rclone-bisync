@@ -237,3 +237,86 @@ func TestEngine_NoAnalyzersFallback(t *testing.T) {
 		t.Errorf("expected fallback ActionKeepBoth, got %s", rec.SuggestedAction)
 	}
 }
+
+func TestEngine_ClockSkew_HashDivergence(t *testing.T) {
+	eng := NewEngine()
+	now := time.Now()
+
+	// Identical size, 1.5s delta, BUT divergent hashes
+	cand := Candidate{
+		Path:   "docs/divergent.txt",
+		Local:  FileMeta{Size: 500, ModTime: now, Hash: "hash-local-1111"},
+		Remote: FileMeta{Size: 500, ModTime: now.Add(-1500 * time.Millisecond), Hash: "hash-remote-2222"},
+	}
+	rec := eng.Evaluate(context.Background(), cand)
+	// ClockSkewAnalyzer must NOT match and declare ActionKeepLocal with RiskLow
+	for _, rule := range rec.EvaluatedRules {
+		if rule.RuleName == "ClockSkewAnalyzer" {
+			t.Fatal("ClockSkewAnalyzer should not match when hashes diverge")
+		}
+	}
+}
+
+func TestEngine_TempLock_BakOldNotEphemeral(t *testing.T) {
+	eng := NewEngine()
+	candBak := Candidate{
+		Path:   "database.bak",
+		Local:  FileMeta{Size: 1000, ModTime: time.Now()},
+		Remote: FileMeta{Size: 1000, ModTime: time.Now().Add(-time.Hour)},
+	}
+	rec := eng.Evaluate(context.Background(), candBak)
+	for _, rule := range rec.EvaluatedRules {
+		if rule.RuleName == "TempLockAnalyzer" {
+			t.Fatal("TempLockAnalyzer should not match .bak backup files")
+		}
+	}
+}
+
+func TestEngine_Truncation_NegativeSentinel(t *testing.T) {
+	eng := NewEngine()
+	cand := Candidate{
+		Path:   "streamed.bin",
+		Local:  FileMeta{Size: -1, ModTime: time.Now()},
+		Remote: FileMeta{Size: 1000, ModTime: time.Now()},
+	}
+	rec := eng.Evaluate(context.Background(), cand)
+	for _, rule := range rec.EvaluatedRules {
+		if rule.RuleName == "TruncationAnalyzer" {
+			t.Fatal("TruncationAnalyzer should not match negative sentinel sizes")
+		}
+	}
+}
+
+func TestEngine_SizeDivergence_NoDilutionToKeepBoth(t *testing.T) {
+	eng := NewEngine()
+	cand := Candidate{
+		Path:   "data/large.sqlite",
+		Local:  FileMeta{Size: 1000000, ModTime: time.Now()},
+		Remote: FileMeta{Size: 1500000, ModTime: time.Now().Add(-10 * time.Second)}, // 33% diff, recent
+	}
+	rec := eng.Evaluate(context.Background(), cand)
+	if rec.Risk != string(RiskHigh) {
+		t.Fatalf("expected RiskHigh, got %s", rec.Risk)
+	}
+	if rec.SuggestedAction != string(ActionManual) {
+		t.Fatalf("expected ActionManual to not be diluted, got %s", rec.SuggestedAction)
+	}
+}
+
+func TestEngine_Evaluate_NilContextAndAnalyzers(t *testing.T) {
+	eng := NewEngine()
+	eng.analyzers = append(eng.analyzers, nil) // Add a nil analyzer
+
+	cand := Candidate{
+		Path:   "nil_test.txt",
+		Local:  FileMeta{Size: 10, ModTime: time.Now()},
+		Remote: FileMeta{Size: 10, ModTime: time.Now()},
+	}
+
+	// Must not panic on nil context or nil analyzer
+	rec := eng.Evaluate(nil, cand)
+	if rec.SuggestedAction == "" {
+		t.Fatal("expected recommendation even with nil context")
+	}
+}
+

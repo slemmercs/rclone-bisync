@@ -23,8 +23,6 @@ func (a *TempLockAnalyzer) Analyze(_ context.Context, c Candidate) (models.RuleR
 		strings.HasSuffix(lower, ".tmp") ||
 		strings.HasSuffix(lower, ".swp") ||
 		strings.HasSuffix(lower, ".lock") ||
-		strings.HasSuffix(lower, ".bak") ||
-		strings.HasSuffix(lower, ".old") ||
 		lower == ".ds_store" ||
 		lower == "desktop.ini" ||
 		lower == "thumbs.db"
@@ -77,6 +75,11 @@ func (a *TruncationAnalyzer) Name() string { return "TruncationAnalyzer" }
 func (a *TruncationAnalyzer) Analyze(_ context.Context, c Candidate) (models.RuleResult, error) {
 	lSize := c.Local.Size
 	rSize := c.Remote.Size
+
+	// Guard against negative sentinel sizes (-1 indicates unknown/streamed size)
+	if lSize < 0 || rSize < 0 {
+		return models.RuleResult{RuleName: a.Name(), Matched: false}, nil
+	}
 
 	// Check if one side is 0 bytes and the other is non-empty
 	if lSize == 0 && rSize > 0 {

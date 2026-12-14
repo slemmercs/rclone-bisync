@@ -26,10 +26,17 @@ func (a *ClockSkewAnalyzer) Analyze(_ context.Context, c Candidate) (models.Rule
 		return models.RuleResult{RuleName: a.Name(), Matched: false}, nil
 	}
 
+	// If hashes are present on both sides and differ, files are content-divergent;
+	// clock skew must not mask content divergence as low risk!
+	if c.Local.Hash != "" && c.Remote.Hash != "" && !strings.EqualFold(c.Local.Hash, c.Remote.Hash) {
+		return models.RuleResult{RuleName: a.Name(), Matched: false}, nil
+	}
+
 	delta := math.Abs(c.Local.ModTime.Sub(c.Remote.ModTime).Seconds())
 
-	// FAT32 / filesystem timestamp micro-drift <= 2s
-	if delta <= 2.0 && delta > 0.0 {
+	// FAT32 / filesystem timestamp micro-drift (1.0s < delta <= 2.0s)
+	// Notice: 0 < delta <= 1.0s is handled by TimestampRecencyAnalyzer
+	if delta <= 2.0 && delta > 1.0 {
 		return models.RuleResult{
 			RuleName: a.Name(),
 			Action:   string(ActionKeepLocal),
