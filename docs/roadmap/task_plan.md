@@ -9,7 +9,7 @@ Decompose the 8 near-ceiling production Go backend files below 350 LOC (Issue #1
   - **Scope**: `internal/profiles/scheduler.go`, `scheduler_admission.go`, `scheduler_query.go`, `scheduler_exec.go`, `scheduler_test.go`
   - **Verification**: `go test -v -count=1 -race ./internal/profiles/...` and `wc -l internal/profiles/scheduler*.go`
 
-- [ ] Task 2: Decompose `internal/engine/runner` Core & Handlers (#144)
+- [x] Task 2: Decompose `internal/engine/runner` Core & Handlers (#144)
   - **Scope**: `internal/engine/runner/runner.go`, `runner_run.go`, `runner_entries.go`, `runner_success.go`, `runner_success_log.go`, `runner_failure.go`, `runner_review_session.go`, `runner_resync_preview.go`
   - **Verification**: `go test -v -count=1 -race ./internal/engine/runner/...` and `wc -l internal/engine/runner/runner*.go`
 
