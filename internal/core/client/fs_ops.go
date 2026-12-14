@@ -173,12 +173,17 @@ func (c *RcloneClient) TouchFile(ctx context.Context, remote, path string) (bool
 		"arg":     []string{target},
 	}
 
-	resp, body, err := c.post(ctx, "core/command", payload, 15*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    15 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "core/command", payload, policy)
 	if err != nil {
 		return false, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("touch failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return false, ExtractRCError("core/command", resp.StatusCode, body)
 	}
 
 	var cmdResp struct {
@@ -228,12 +233,17 @@ func (c *RcloneClient) Dedupe(ctx context.Context, remote, path, mode string, by
 		"arg":     args,
 	}
 
-	resp, body, err := c.post(ctx, "core/command", payload, 60*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    60 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "core/command", payload, policy)
 	if err != nil {
 		return "", err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("dedupe failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return "", ExtractRCError("core/command", resp.StatusCode, body)
 	}
 
 	var cmdResp struct {

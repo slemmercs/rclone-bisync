@@ -87,21 +87,27 @@ func (c *RcloneClient) PublicLink(ctx context.Context, fs, remote string, unlink
 		"unlink": unlink,
 	}
 
-	resp, body, err := c.post(ctx, "operations/publiclink", payload, 30*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    30 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "operations/publiclink", payload, policy)
 	if err != nil {
 		return nil, fmt.Errorf("publiclink request failed: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		bodyStr := string(body)
-		if strings.Contains(strings.ToLower(bodyStr), "not supported") || strings.Contains(strings.ToLower(bodyStr), "doesn't support") {
+		rcErr := ExtractRCError("operations/publiclink", resp.StatusCode, body)
+		msgLower := strings.ToLower(rcErr.Message)
+		if strings.Contains(msgLower, "not supported") || strings.Contains(msgLower, "doesn't support") {
 			return &models.PublicLinkResponse{
 				Status:    "error",
 				Supported: false,
 				Error:     "Remote provider does not support public sharing links",
 			}, nil
 		}
-		return nil, fmt.Errorf("publiclink failed (HTTP %d): %s", resp.StatusCode, bodyStr)
+		return nil, rcErr
 	}
 
 	var res struct {
@@ -131,12 +137,17 @@ func (c *RcloneClient) TriggerCheck(ctx context.Context, srcFs, dstFs string, do
 		payload["oneway"] = true
 	}
 
-	resp, body, err := c.post(ctx, "operations/check?_async=true", payload, 30*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    30 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "operations/check?_async=true", payload, policy)
 	if err != nil {
 		return 0, fmt.Errorf("trigger check failed: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("trigger check failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return 0, ExtractRCError("operations/check", resp.StatusCode, body)
 	}
 
 	var res struct {

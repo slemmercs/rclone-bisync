@@ -17,9 +17,10 @@ Resolve all 20 verified bugs across `internal/core/state`, `internal/core/securi
   - **Scope**: `internal/config/config.go`, `internal/config/config_test.go`, `internal/config/env.go`, `internal/config/env_migrator.go`, `internal/config/env_writer.go`, `internal/config/env_writer_test.go`, `internal/config/secrets.go`, `internal/config/secrets_test.go`, `internal/core/compiler/compiler.go`, `internal/core/compiler/compiler_test.go`, `main.go`, `main_test.go`
   - **Verification**: `go test -race -count=1 ./internal/config/... ./internal/core/compiler/... .`
 
-- [ ] Task 4: Harden `internal/core/client` & Full Batch A Quality Gate Verification (Issue #171 BUG-1, BUG-2, BUG-3, BUG-4)
+- [x] Task 4: Harden `internal/core/client` & Full Batch A Quality Gate Verification (Issue #171 BUG-1, BUG-2, BUG-3, BUG-4)
   - **Scope**: `internal/core/client/client_http.go`, `internal/core/client/fs_read.go`, `internal/core/client/fs_ops.go`, `internal/core/client/jobs.go`, `internal/core/client/operations.go`, `internal/core/client/remotes.go`, `internal/core/client/bandwidth.go`, `internal/core/client/client_options.go`, `internal/core/client/*_test.go`
   - **Verification**: `go test -race -count=1 ./internal/core/client/... && ./scripts/check.sh all`
 
 ## Status Updates
 - 2026-12-14: Initialized Batch A plan for issues #160 and #171.
+- 2026-12-14: Completed Task 1 (state, security), Task 2 (logger, notifier), Task 3 (config, compiler, main.go), and Task 4 (client hardening & full quality gate). Batch A complete.

@@ -16,13 +16,18 @@ func (c *RcloneClient) TriggerBisync(ctx context.Context, params map[string]inte
 		endpoint += fmt.Sprintf("&_group=%s", url.QueryEscape(group))
 	}
 
-	resp, body, err := c.post(ctx, endpoint, params, 30*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    30 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, endpoint, params, policy)
 	if err != nil {
 		return 0, err
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("trigger bisync failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return 0, ExtractRCError("sync/bisync", resp.StatusCode, body)
 	}
 
 	var res struct {

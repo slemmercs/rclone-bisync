@@ -179,6 +179,7 @@ func WriteNotificationState(path string, s NotificationState) error {
 
 // RateLimitData represents the structured content of a rate limit backoff state file.
 type RateLimitData struct {
+	Active    bool   `json:"active"`
 	Timestamp int64  `json:"timestamp"`
 	PID       int    `json:"pid"`
 	TTL       int    `json:"ttl"`
@@ -220,6 +221,11 @@ func IsRateLimitActive(path string) bool {
 			_ = os.Remove(path)
 			return false
 		}
+		return true
+	}
+
+	// Legacy flag files with {"active": true} and no expiration
+	if data.Active && data.ExpiresAt == "" && data.TTL == 0 {
 		return true
 	}
 

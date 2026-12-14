@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -122,9 +123,25 @@ func (c *RcloneClient) DownloadStream(ctx context.Context, remote, path string, 
 	fs := NormalizeFs(remote)
 	cleanPath := strings.Trim(path, "/")
 
+	// Reject path traversal attempts
+	for _, seg := range strings.Split(cleanPath, "/") {
+		if seg == ".." {
+			return nil, 0, fmt.Errorf("path traversal forbidden in DownloadStream: %q", path)
+		}
+	}
+
 	// Attempt direct streaming if RC server serves files via --rc-serve
 	if c.APIURL != "" {
-		serveURL := fmt.Sprintf("%s/[%s]/%s", c.APIURL, fs, cleanPath)
+		// URL-escape each path segment to handle filenames with #, ?, %, spaces, etc.
+		var escapedSegments []string
+		for _, seg := range strings.Split(cleanPath, "/") {
+			if seg != "" {
+				escapedSegments = append(escapedSegments, url.PathEscape(seg))
+			}
+		}
+		escapedPath := strings.Join(escapedSegments, "/")
+
+		serveURL := fmt.Sprintf("%s/[%s]/%s", c.APIURL, fs, escapedPath)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, serveURL, nil)
 		if err == nil {
 			if c.Username != "" || c.Password != "" {

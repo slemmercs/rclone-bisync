@@ -182,7 +182,6 @@ func TestWriteJSONAtomic_ConcurrentGoroutines(t *testing.T) {
 	}
 }
 
-
 func TestNotificationStateLifecycle(t *testing.T) {
 	tmpDir, err := os.MkdirTemp("", "notif-test-*")
 	if err != nil {

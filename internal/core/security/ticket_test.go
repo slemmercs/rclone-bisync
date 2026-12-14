@@ -163,4 +163,3 @@ func TestTicketManager_IsolationAndConcurrentSafety(t *testing.T) {
 		t.Fatalf("expected stored param 'bar', got '%s'", v2.Params["foo"])
 	}
 }
-

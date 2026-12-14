@@ -178,15 +178,17 @@ func (c *RcloneClient) postWithPolicy(ctx context.Context, endpoint string, payl
 				return nil, nil, err
 			}
 			grace := c.getReconnectGracePeriod()
-			if policy.UseGrace && grace > 0 && c.now().Sub(startTime) < grace {
+			if policy.UseGrace && grace > 0 {
 				sleepDur := backoffWithJitter(attempt, baseDelay)
-				if err := c.sleep(ctx, sleepDur); err != nil {
-					return nil, nil, err
+				if c.now().Sub(startTime)+sleepDur < grace {
+					if err := c.sleep(ctx, sleepDur); err != nil {
+						return nil, nil, err
+					}
+					// Grace period permits continuing retries even if standard maxAttempts is reached.
+					// We advance attempt count monotonically to scale backoff delay.
+					maxAttempts = attempt + 2
+					continue
 				}
-				if attempt == maxAttempts-1 {
-					attempt--
-				}
-				continue
 			}
 			if attempt < maxAttempts-1 {
 				_ = c.sleep(ctx, backoffWithJitter(attempt, baseDelay))

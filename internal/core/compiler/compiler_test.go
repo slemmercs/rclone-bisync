@@ -234,7 +234,6 @@ func TestCompileExcludeRules_EqualSyntaxAndMissingValue(t *testing.T) {
 	}
 }
 
-
 func TestCompileVerboseFlags(t *testing.T) {
 	// Test --verbose
 	args1 := []string{"--verbose"}

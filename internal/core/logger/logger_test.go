@@ -58,7 +58,6 @@ func TestLogger_NilSafeLogging(t *testing.T) {
 	zeroLogger.Debug("test zero debug")
 }
 
-
 func TestLogger_RecordSyncRun(t *testing.T) {
 	tmpDir := t.TempDir()
 	logPath := filepath.Join(tmpDir, "bisync.log")

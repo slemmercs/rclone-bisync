@@ -119,7 +119,6 @@ func TestRedactString_HeadersAndFlags(t *testing.T) {
 		},
 	}
 
-
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := MaskLine(tc.input)
