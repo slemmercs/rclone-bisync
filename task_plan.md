@@ -13,10 +13,13 @@ Resolve all 24 verified bugs across `internal/engine`, `internal/engine/heuristi
   - **Scope**: `internal/engine/review/backup.go`, `internal/engine/review/discovery.go`, `internal/engine/review/executor.go`, `internal/engine/review/journal.go`, `internal/engine/review/queue.go`, `internal/engine/review/rollback.go`, `internal/engine/review/session.go`, `internal/engine/review/*_test.go`
   - **Verification**: `go test -race -count=1 ./internal/engine/review/...`
 
-- [ ] Task 3: Harden `internal/engine/runner` & Quality Gate Verification (Issue #163 BUG-1 through BUG-8)
+- [x] Task 3: Harden `internal/engine/runner` & Quality Gate Verification (Issue #163 BUG-1 through BUG-8)
   - **Scope**: `internal/engine/runner/runner.go`, `internal/engine/runner/runner_run.go`, `internal/engine/runner/runner_failure.go`, `internal/engine/runner/runner_success.go`, `internal/engine/runner/runner_review_session.go`, `internal/engine/runner/runner_audit.go`, `internal/engine/runner/runner_integrity.go`, `internal/engine/runner/*_test.go`
   - **Verification**: `go test -race -count=1 ./internal/engine/runner/... && ./scripts/check.sh all`
 
 ## Status Updates
 - 2026-12-14: Initialized Batch B plan for issues #161, #162, and #163.
+- 2026-12-14: Completed Task 1 (Issue #161: FSM concurrency, clock skew protection, heuristics pipeline).
+- 2026-12-14: Completed Task 2 (Issue #162: Review engine, recursive backup, symlink confinement, WAL logging).
+- 2026-12-14: Completed Task 3 (Issue #163: Runner resource closing, subprocess termination polling, active session protection, 404 idempotency). All 8 quality gate stages passed in `./scripts/check.sh all`. PR #173 created.
 
