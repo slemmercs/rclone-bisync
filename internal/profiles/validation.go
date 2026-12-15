@@ -130,8 +130,18 @@ func resolveAndEnsureLocalPath(localPath string) (string, error) {
 		return "", fmt.Errorf("local path %q must reside within your home directory, /tmp, /mnt, or /media", cleanPath)
 	}
 
+	rootPrefix := matchedRoot + string(filepath.Separator)
+	rel, err := filepath.Rel(matchedRoot, cleanPath)
+	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("path traversal forbidden: %q", cleanPath)
+	}
+	safePath := filepath.Join(matchedRoot, rel)
+	if safePath != matchedRoot && !strings.HasPrefix(safePath, rootPrefix) {
+		return "", fmt.Errorf("path traversal forbidden: %q", cleanPath)
+	}
+
 	// Verify existing path ancestor doesn't escape safe roots via symlink
-	curr := cleanPath
+	curr := safePath
 	for {
 		if fi, err := os.Lstat(curr); err == nil {
 			realCurr, err := filepath.EvalSymlinks(curr)
@@ -149,7 +159,7 @@ func resolveAndEnsureLocalPath(localPath string) (string, error) {
 			if !ancestorSafe {
 				return "", fmt.Errorf("path %q traverses symlink %q pointing outside safe roots", cleanPath, curr)
 			}
-			if !fi.IsDir() && curr == cleanPath {
+			if !fi.IsDir() && curr == safePath {
 				return "", fmt.Errorf("local path %q exists and is not a directory", cleanPath)
 			}
 			break
@@ -159,16 +169,6 @@ func resolveAndEnsureLocalPath(localPath string) (string, error) {
 			break
 		}
 		curr = parent
-	}
-
-	rootPrefix := matchedRoot + string(filepath.Separator)
-	rel, err := filepath.Rel(matchedRoot, cleanPath)
-	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
-		return "", fmt.Errorf("path traversal forbidden: %q", cleanPath)
-	}
-	safePath := filepath.Join(matchedRoot, rel)
-	if safePath != matchedRoot && !strings.HasPrefix(safePath, rootPrefix) {
-		return "", fmt.Errorf("path traversal forbidden: %q", cleanPath)
 	}
 
 	if err := os.MkdirAll(safePath, 0750); err != nil {
