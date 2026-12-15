@@ -73,13 +73,22 @@ func ValidateDestructivePath(fs, remote string) error {
 
 // ListDirectory queries /operations/list to explore contents non-recursively.
 func (c *RcloneClient) ListDirectory(ctx context.Context, remote, path string) DirectoryListing {
+	return c.listDirectory(ctx, remote, path, false)
+}
+
+// ListDirectoryRecursive queries /operations/list recursively to inspect entire subtree.
+func (c *RcloneClient) ListDirectoryRecursive(ctx context.Context, remote, path string) DirectoryListing {
+	return c.listDirectory(ctx, remote, path, true)
+}
+
+func (c *RcloneClient) listDirectory(ctx context.Context, remote, path string, recurse bool) DirectoryListing {
 	fs := NormalizeFs(remote)
 	cleanPath := strings.Trim(path, "/")
 
 	payload := map[string]interface{}{
 		"fs":     fs,
 		"remote": cleanPath,
-		"opt":    map[string]interface{}{"recurse": false},
+		"opt":    map[string]interface{}{"recurse": recurse},
 	}
 
 	listing := DirectoryListing{
@@ -88,7 +97,12 @@ func (c *RcloneClient) ListDirectory(ctx context.Context, remote, path string) D
 		Items:  make([]map[string]interface{}, 0),
 	}
 
-	resp, body, err := c.post(ctx, "operations/list", payload, 10*time.Second)
+	timeout := 10 * time.Second
+	if recurse {
+		timeout = 30 * time.Second
+	}
+
+	resp, body, err := c.post(ctx, "operations/list", payload, timeout)
 	if err != nil {
 		listing.Error = err.Error()
 		return listing
@@ -109,18 +123,23 @@ func (c *RcloneClient) ListDirectory(ctx context.Context, remote, path string) D
 
 	listing.Items = res.List
 	for _, it := range listing.Items {
+		name, _ := it["Name"].(string)
+		p, _ := it["Path"].(string)
+		isDir, _ := it["IsDir"].(bool)
+
 		if cleanPath != "" {
-			name, _ := it["Name"].(string)
-			p, _ := it["Path"].(string)
 			if p == "" {
 				p = name
 			}
 			if !strings.HasPrefix(p, cleanPath) {
-				it["Path"] = fmt.Sprintf("%s/%s", cleanPath, p)
+				p = fmt.Sprintf("%s/%s", cleanPath, p)
+				it["Path"] = p
 			}
 		}
-		if name, ok := it["Name"].(string); ok && name == "RCLONE_TEST" {
-			listing.HasCanary = true
+		if !isDir {
+			if name == "RCLONE_TEST" || filepath.Base(p) == "RCLONE_TEST" || strings.HasSuffix(p, "/RCLONE_TEST") || p == "RCLONE_TEST" {
+				listing.HasCanary = true
+			}
 		}
 	}
 
@@ -313,54 +332,30 @@ func (c *RcloneClient) CopyDir(ctx context.Context, srcFs, dstFs string, exclude
 	return true, nil
 }
 
-// DeleteFile calls /operations/deletefile to delete a single file.
-func (c *RcloneClient) DeleteFile(ctx context.Context, fs, remote string) (bool, error) {
+func (c *RcloneClient) destructiveDirOp(ctx context.Context, op, fs, remote string, timeout time.Duration) (bool, error) {
 	if err := ValidateDestructivePath(fs, remote); err != nil {
 		return false, err
 	}
-	cleanFs := NormalizeFs(fs)
-	payload := map[string]string{
-		"fs":     cleanFs,
-		"remote": strings.Trim(remote, "/"),
-	}
-	policy := CallPolicy{
-		Idempotent: false,
-		Timeout:    20 * time.Second,
-		UseGrace:   false,
-	}
-	resp, body, err := c.postWithPolicy(ctx, "operations/deletefile", payload, policy)
+	policy := CallPolicy{Idempotent: false, Timeout: timeout, UseGrace: false}
+	payload := map[string]string{"fs": NormalizeFs(fs), "remote": strings.Trim(remote, "/")}
+	resp, body, err := c.postWithPolicy(ctx, "operations/"+op, payload, policy)
 	if err != nil {
 		return false, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return false, ExtractRCError("operations/deletefile", resp.StatusCode, body)
+		return false, ExtractRCError("operations/"+op, resp.StatusCode, body)
 	}
 	return true, nil
 }
 
+// DeleteFile calls /operations/deletefile to delete a single file.
+func (c *RcloneClient) DeleteFile(ctx context.Context, fs, remote string) (bool, error) {
+	return c.destructiveDirOp(ctx, "deletefile", fs, remote, 20*time.Second)
+}
+
 // PurgeDir calls /operations/purge to delete an entire directory.
 func (c *RcloneClient) PurgeDir(ctx context.Context, fs, remote string) (bool, error) {
-	if err := ValidateDestructivePath(fs, remote); err != nil {
-		return false, err
-	}
-	cleanFs := NormalizeFs(fs)
-	payload := map[string]string{
-		"fs":     cleanFs,
-		"remote": strings.Trim(remote, "/"),
-	}
-	policy := CallPolicy{
-		Idempotent: false,
-		Timeout:    30 * time.Second,
-		UseGrace:   false,
-	}
-	resp, body, err := c.postWithPolicy(ctx, "operations/purge", payload, policy)
-	if err != nil {
-		return false, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return false, ExtractRCError("operations/purge", resp.StatusCode, body)
-	}
-	return true, nil
+	return c.destructiveDirOp(ctx, "purge", fs, remote, 30*time.Second)
 }
 
 // Mkdir calls /operations/mkdir to create a directory on a remote.

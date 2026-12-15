@@ -39,8 +39,9 @@ func (c *CanaryService) SafeguardCanary(cleanPath string) error {
 	return nil
 }
 
-// CanaryInDir checks whether a directory (or any of its subdirectories) contains RCLONE_TEST.
-func (c *CanaryService) CanaryInDir(ctx context.Context, remote, path string, localBase ...string) bool {
+// CheckCanaryInDir checks whether a directory (or any of its subdirectories) contains RCLONE_TEST,
+// returning an error if inspection fails so callers can fail closed.
+func (c *CanaryService) CheckCanaryInDir(ctx context.Context, remote, path string, localBase ...string) (bool, error) {
 	cleanPath := strings.Trim(strings.TrimSpace(path), "/")
 	remoteClean := strings.TrimSpace(remote)
 
@@ -56,12 +57,15 @@ func (c *CanaryService) CanaryInDir(ctx context.Context, remote, path string, lo
 		}
 		_, targetDir, ok := IsLocalPathJailed(rawBase, cleanPath)
 		if !ok {
-			return false
+			return false, nil
+		}
+		if _, sErr := os.Stat(targetDir); os.IsNotExist(sErr) {
+			return false, nil
 		}
 		found := false
-		_ = filepath.Walk(targetDir, func(p string, info os.FileInfo, err error) error {
+		err := filepath.Walk(targetDir, func(p string, info os.FileInfo, err error) error {
 			if err != nil {
-				return nil
+				return err
 			}
 			if !info.IsDir() && info.Name() == CanaryFilename {
 				found = true
@@ -69,15 +73,35 @@ func (c *CanaryService) CanaryInDir(ctx context.Context, remote, path string, lo
 			}
 			return nil
 		})
-		return found
+		if err != nil && err != filepath.SkipAll {
+			return true, err
+		}
+		return found, nil
 	}
 
 	if c.Client == nil {
-		return false
+		return false, errors.New("rclone client unavailable")
 	}
 
-	listing := c.Client.ListDirectory(ctx, remoteClean, cleanPath)
-	return listing.HasCanary
+	listing := c.Client.ListDirectoryRecursive(ctx, remoteClean, cleanPath)
+	if listing.Error != "" {
+		return true, fmt.Errorf("failed to list directory recursively: %s", listing.Error)
+	}
+	return listing.HasCanary, nil
+}
+
+// CanaryInDir checks whether a directory (or any of its subdirectories) contains RCLONE_TEST.
+// If an inspection error occurs while client is configured, it fails closed (returns true).
+func (c *CanaryService) CanaryInDir(ctx context.Context, remote, path string, localBase ...string) bool {
+	hasCanary, err := c.CheckCanaryInDir(ctx, remote, path, localBase...)
+	if err != nil {
+		remoteClean := strings.TrimSpace(remote)
+		if c.Client == nil && strings.ToLower(remoteClean) != "local" && remoteClean != "" {
+			return false
+		}
+		return true
+	}
+	return hasCanary
 }
 
 // CanaryExists checks if the canary file exists locally or remotely at the target path.
@@ -95,22 +119,17 @@ func (c *CanaryService) CanaryExists(ctx context.Context, remote, path string, l
 		if rawBase == "" {
 			rawBase = "~/gdrive"
 		}
-		if strings.HasPrefix(rawBase, "~") {
-			home, _ := os.UserHomeDir()
-			rawBase = filepath.Join(home, strings.TrimPrefix(rawBase, "~"))
-		}
-		baseDir, err := filepath.Abs(rawBase)
-		if err != nil {
+		_, targetDir, ok := IsLocalPathJailed(rawBase, cleanPath)
+		if !ok {
 			return false
 		}
 
-		targetDir, err := filepath.Abs(filepath.Join(baseDir, cleanPath))
-		if err != nil {
-			return false
+		canaryRel := CanaryFilename
+		if cleanPath != "" {
+			canaryRel = filepath.Join(cleanPath, CanaryFilename)
 		}
-
-		rel, err := filepath.Rel(baseDir, targetDir)
-		if err != nil || strings.HasPrefix(rel, "..") {
+		_, _, canaryOk := IsLocalPathJailed(rawBase, canaryRel)
+		if !canaryOk {
 			return false
 		}
 

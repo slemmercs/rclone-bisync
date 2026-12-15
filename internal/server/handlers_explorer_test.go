@@ -391,8 +391,21 @@ func TestHandleCopyItem_ExcludePatternsForwarding(t *testing.T) {
 		t.Fatalf("expected status success, got: %+v", res)
 	}
 
-	if len(receivedExcludeRules) != 2 || receivedExcludeRules[0] != "Personal Vault/**" || receivedExcludeRules[1] != "*.tmp" {
-		t.Fatalf("expected exclude rules to be forwarded to sync/copy, got: %v", receivedExcludeRules)
+	hasVault, hasTmp, hasCanary, hasCanaryGlob := false, false, false, false
+	for _, r := range receivedExcludeRules {
+		switch r {
+		case "Personal Vault/**":
+			hasVault = true
+		case "*.tmp":
+			hasTmp = true
+		case "RCLONE_TEST":
+			hasCanary = true
+		case "**/RCLONE_TEST":
+			hasCanaryGlob = true
+		}
+	}
+	if !hasVault || !hasTmp || !hasCanary || !hasCanaryGlob {
+		t.Fatalf("expected profile exclude rules and canary protections in sync/copy, got: %v", receivedExcludeRules)
 	}
 }
 

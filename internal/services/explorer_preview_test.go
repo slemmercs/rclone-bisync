@@ -249,6 +249,9 @@ func TestIsBinaryData(t *testing.T) {
 		{"application/unknown", []byte("text data"), false},
 		{"application/unknown", []byte{0x00, 0x01}, true},
 		{"application/unknown", []byte{0xff, 0xfe, 0xfd}, true},
+		{"text/plain", []byte("hello\x00world"), true},
+		{"application/typescript", []byte("let x = 1;\x00"), true},
+		{"text/plain", []byte{0xff, 0xfe, 0xfd}, true},
 	}
 
 	for _, tt := range tests {
@@ -478,5 +481,59 @@ func TestExplorerDownload_LargeFileMaxSize(t *testing.T) {
 	}
 	if capturedMaxSize != float64(client.RcloneGetFileMaxBytes) {
 		t.Errorf("expected captured maxSize clamped to %d; got %v", client.RcloneGetFileMaxBytes, capturedMaxSize)
+	}
+}
+
+func TestTruncateUTF8(t *testing.T) {
+	// A string with multi-byte runes: "Hello 世 (world)"
+	// '世' is 3 bytes: 0xE4, 0xB8, 0x96
+	// Slicing across '世' should not leave partial bytes
+	s := "Hello 世"
+	b := []byte(s)
+	// len("Hello ") == 6. '世' is bytes 6, 7, 8. Total len 9.
+
+	// Truncating at 7 or 8 lands inside '世' -> must truncate to "Hello "
+	res7 := truncateUTF8(b, 7)
+	if string(res7) != "Hello " {
+		t.Errorf("truncateUTF8(b, 7) = %q; want %q", string(res7), "Hello ")
+	}
+	res8 := truncateUTF8(b, 8)
+	if string(res8) != "Hello " {
+		t.Errorf("truncateUTF8(b, 8) = %q; want %q", string(res8), "Hello ")
+	}
+	res9 := truncateUTF8(b, 9)
+	if string(res9) != "Hello 世" {
+		t.Errorf("truncateUTF8(b, 9) = %q; want %q", string(res9), "Hello 世")
+	}
+}
+
+func TestExplorerPreview_BinaryTsAndInvalidUTF8(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := &config.Config{LocalPath: tmpDir}
+	svc := NewExplorerService(cfg, nil, nil)
+	ctx := context.Background()
+
+	// 1. .ts file containing binary NUL bytes (e.g., MPEG transport stream with .ts extension)
+	tsFile := filepath.Join(tmpDir, "video.ts")
+	_ = os.WriteFile(tsFile, []byte{0x47, 0x40, 0x00, 0x10, 0x00, 0xFF}, 0600)
+
+	prevTS, err := svc.PreviewItem(ctx, "local", "video.ts")
+	if err != nil {
+		t.Fatalf("unexpected error previewing .ts file: %v", err)
+	}
+	if !prevTS.IsBinary {
+		t.Errorf("expected IsBinary=true for .ts file containing NUL bytes, got %+v", prevTS)
+	}
+
+	// 2. .txt file containing invalid UTF-8 bytes
+	txtFile := filepath.Join(tmpDir, "corrupted.txt")
+	_ = os.WriteFile(txtFile, []byte{0x48, 0x65, 0x6C, 0x6C, 0x6F, 0xFF, 0xFE}, 0600)
+
+	prevTxt, err := svc.PreviewItem(ctx, "local", "corrupted.txt")
+	if err != nil {
+		t.Fatalf("unexpected error previewing corrupted .txt file: %v", err)
+	}
+	if !prevTxt.IsBinary {
+		t.Errorf("expected IsBinary=true for .txt file with invalid UTF-8, got %+v", prevTxt)
 	}
 }

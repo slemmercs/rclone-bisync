@@ -35,8 +35,14 @@ func (e *ExplorerService) PurgeDir(ctx context.Context, req models.PurgeRequest,
 		rawBase = "~/gdrive"
 	}
 
-	if e.Canary != nil && e.Canary.CanaryInDir(ctx, req.Remote, cleanPath, rawBase) {
-		return models.PurgeResponse{Status: "error", Error: "Directory contains canary test file (RCLONE_TEST) and cannot be purged"}, nil
+	if e.Canary != nil {
+		hasCanary, err := e.Canary.CheckCanaryInDir(ctx, req.Remote, cleanPath, rawBase)
+		if err != nil {
+			return models.PurgeResponse{Status: "error", Error: fmt.Sprintf("Canary check failed: %v", err)}, nil
+		}
+		if hasCanary {
+			return models.PurgeResponse{Status: "error", Error: "Directory contains canary test file (RCLONE_TEST) and cannot be purged"}, nil
+		}
 	}
 
 	if isLocal {
@@ -115,6 +121,13 @@ func (e *ExplorerService) GetPublicLink(ctx context.Context, req models.PublicLi
 			Status:    "error",
 			Supported: false,
 			Error:     err.Error(),
+		}, nil
+	}
+	if resp == nil {
+		return models.PublicLinkResponse{
+			Status:    "error",
+			Supported: false,
+			Error:     "nil response from rclone publiclink",
 		}, nil
 	}
 

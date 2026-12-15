@@ -3,12 +3,82 @@ package services
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/slemmercs/rclone-bisync/internal/models"
 )
+
+func mergeCanaryExcludeRules(rules []string) []string {
+	hasDirect, hasGlob := false, false
+	for _, r := range rules {
+		if r == CanaryFilename {
+			hasDirect = true
+		}
+		if r == "**/"+CanaryFilename {
+			hasGlob = true
+		}
+	}
+	out := make([]string, len(rules), len(rules)+2)
+	copy(out, rules)
+	if !hasDirect {
+		out = append(out, CanaryFilename)
+	}
+	if !hasGlob {
+		out = append(out, "**/"+CanaryFilename)
+	}
+	return out
+}
+
+func copyLocalDirRecursive(srcDir, dstDir string) error {
+	return filepath.Walk(srcDir, func(p string, fi os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		if fi.Name() == CanaryFilename {
+			if fi.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(srcDir, p)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return os.MkdirAll(dstDir, 0750)
+		}
+		target := filepath.Join(dstDir, rel)
+		if fi.IsDir() {
+			return os.MkdirAll(target, 0750)
+		}
+		return copyLocalFile(p, target)
+	})
+}
+
+func copyLocalFile(src, dst string) error {
+	// #nosec G304 - internal caller within jailed path
+	sf, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer sf.Close()
+	if err := os.MkdirAll(filepath.Dir(dst), 0750); err != nil {
+		return err
+	}
+	// #nosec G304 - internal caller within jailed path
+	df, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return err
+	}
+	defer df.Close()
+	if _, err := io.Copy(df, sf); err != nil {
+		return err
+	}
+	return nil
+}
 
 // CopyItem transfers a file or directory with path jail enforcement.
 func (e *ExplorerService) CopyItem(ctx context.Context, srcRemote, srcPath, dstRemote, dstPath string, isDir bool, localBase ...string) (models.CopyResponse, error) {
@@ -23,6 +93,15 @@ func (e *ExplorerService) CopyItem(ctx context.Context, srcRemote, srcPath, dstR
 func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, srcPath, dstRemote, dstPath string, isDir bool, localBase string, excludeRules []string) (models.CopyResponse, error) {
 	cleanSrcPath := strings.Trim(strings.TrimSpace(srcPath), "/")
 	cleanDstPath := strings.Trim(strings.TrimSpace(dstPath), "/")
+
+	if !isDir {
+		if cleanSrcPath == CanaryFilename || filepath.Base(cleanSrcPath) == CanaryFilename ||
+			cleanDstPath == CanaryFilename || filepath.Base(cleanDstPath) == CanaryFilename {
+			return models.CopyResponse{Status: "error", Error: "Canary test file (RCLONE_TEST) cannot be copied or overwritten"}, nil
+		}
+	} else {
+		excludeRules = mergeCanaryExcludeRules(excludeRules)
+	}
 	srcIsLocal := strings.ToLower(strings.TrimSpace(srcRemote)) == "local" || strings.TrimSpace(srcRemote) == ""
 	dstIsLocal := strings.ToLower(strings.TrimSpace(dstRemote)) == "local" || strings.TrimSpace(dstRemote) == ""
 
@@ -150,6 +229,10 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 		}
 	}
 
+	if !isDir && (srcFile == CanaryFilename || dstFile == CanaryFilename) {
+		return models.CopyResponse{Status: "error", Error: "Canary test file (RCLONE_TEST) cannot be copied or overwritten"}, nil
+	}
+
 	if (srcIsLocal && dstIsLocal) || strings.EqualFold(canonSrc, canonDst) {
 		if isDir {
 			if srcFs == dstFs {
@@ -160,6 +243,19 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 				return models.CopyResponse{Status: "error", Error: "Source and destination paths are identical"}, nil
 			}
 		}
+	}
+
+	if srcIsLocal && dstIsLocal && e.Client == nil {
+		if isDir {
+			if err := copyLocalDirRecursive(srcFs, dstFs); err != nil {
+				return models.CopyResponse{Status: "error", Error: fmt.Sprintf("copy dir failed: %v", err)}, nil
+			}
+			return models.CopyResponse{Status: "success", Src: srcFs, Dst: dstFs}, nil
+		}
+		if err := copyLocalFile(filepath.Join(srcFs, srcFile), filepath.Join(dstFs, dstFile)); err != nil {
+			return models.CopyResponse{Status: "error", Error: fmt.Sprintf("copy file failed: %v", err)}, nil
+		}
+		return models.CopyResponse{Status: "success", Src: fmt.Sprintf("%s/%s", srcFs, srcFile), Dst: fmt.Sprintf("%s/%s", dstFs, dstFile)}, nil
 	}
 
 	if e.Client == nil {

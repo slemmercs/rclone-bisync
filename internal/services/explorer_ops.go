@@ -11,6 +11,9 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/models"
 )
 
+// MaxUploadFileSize defines the hard 64 MB ceiling for a single streamed file upload.
+const MaxUploadFileSize int64 = 64 * 1024 * 1024
+
 // DeleteItem removes a file or directory, safeguarding RCLONE_TEST canary and enforcing path jail.
 func (e *ExplorerService) DeleteItem(ctx context.Context, remote, path string, isDir bool, localBase ...string) (models.DeleteResponse, error) {
 	cleanPath := strings.Trim(strings.TrimSpace(path), "/")
@@ -95,8 +98,14 @@ func (e *ExplorerService) DeleteItem(ctx context.Context, remote, path string, i
 
 	remoteName := strings.TrimRight(remoteClean, ":") + ":"
 	if isDir {
-		if e.Canary != nil && e.Canary.CanaryInDir(ctx, remoteClean, cleanPath) {
-			return models.DeleteResponse{Status: "error", Error: "Directory contains canary test file (RCLONE_TEST) and cannot be deleted"}, nil
+		if e.Canary != nil {
+			hasCanary, err := e.Canary.CheckCanaryInDir(ctx, remoteClean, cleanPath)
+			if err != nil {
+				return models.DeleteResponse{Status: "error", Error: fmt.Sprintf("Canary check failed: %v", err)}, nil
+			}
+			if hasCanary {
+				return models.DeleteResponse{Status: "error", Error: "Directory contains canary test file (RCLONE_TEST) and cannot be deleted"}, nil
+			}
 		}
 		ok, err := e.Client.PurgeDir(ctx, remoteName, cleanPath)
 		if err != nil || !ok {
@@ -117,12 +126,16 @@ func (e *ExplorerService) UploadFile(ctx context.Context, remote, dirPath, fileN
 	cleanDirPath := strings.Trim(strings.TrimSpace(dirPath), "/")
 	cleanFileName := filepath.Base(strings.TrimSpace(fileName))
 
-	if cleanFileName == "" || cleanFileName == "." || cleanFileName == "/" || strings.Contains(fileName, "..") || strings.Contains(fileName, "/") || strings.Contains(fileName, "\\") {
+	if cleanFileName == "" || cleanFileName == "." || cleanFileName == ".." || hasPathTraversal(fileName) || strings.Contains(fileName, "/") || strings.Contains(fileName, "\\") {
 		return models.UploadResponse{Status: "error", Error: "Invalid filename or path traversal detected"}, nil
 	}
 
 	if cleanFileName == CanaryFilename {
 		return models.UploadResponse{Status: "error", Error: "Canary test file (RCLONE_TEST) cannot be uploaded or overwritten"}, nil
+	}
+
+	if size > MaxUploadFileSize {
+		return models.UploadResponse{Status: "error", Error: "Upload exceeds maximum allowed file size of 64MB"}, nil
 	}
 
 	remoteClean := strings.TrimSpace(remote)
@@ -149,12 +162,27 @@ func (e *ExplorerService) UploadFile(ctx context.Context, remote, dirPath, fileN
 			return models.UploadResponse{Status: "error", Error: "Directory traversal forbidden"}, nil
 		}
 
+		destRel := cleanFileName
+		if cleanDirPath != "" {
+			destRel = filepath.Join(cleanDirPath, cleanFileName)
+		}
+		_, _, fileSafe := isLocalPathJailed(rawBase, destRel)
+		if !fileSafe {
+			return models.UploadResponse{Status: "error", Error: "Directory traversal forbidden"}, nil
+		}
+
 		fi, err := os.Stat(targetDir)
 		if err != nil || !fi.IsDir() {
 			return models.UploadResponse{Status: "error", Error: fmt.Sprintf("Target directory does not exist: %s", cleanDirPath)}, nil
 		}
 
 		destPath := filepath.Join(targetDir, cleanFileName)
+		if lfi, lErr := os.Lstat(destPath); lErr == nil {
+			if lfi.IsDir() || lfi.Mode()&os.ModeSymlink != 0 {
+				return models.UploadResponse{Status: "error", Error: "Cannot overwrite directory or symlink"}, nil
+			}
+		}
+
 		tmpFile, err := os.CreateTemp(targetDir, fmt.Sprintf(".upload-%d-*.tmp", os.Getpid()))
 		if err != nil {
 			return models.UploadResponse{Status: "error", Error: fmt.Sprintf("Failed to create temporary file: %v", err)}, nil
@@ -165,11 +193,14 @@ func (e *ExplorerService) UploadFile(ctx context.Context, remote, dirPath, fileN
 			_ = os.Remove(tmpPath)
 		}()
 
-		written, err := io.Copy(tmpFile, reader)
+		written, err := io.Copy(tmpFile, io.LimitReader(reader, MaxUploadFileSize+1))
 		if err != nil {
 			return models.UploadResponse{Status: "error", Error: fmt.Sprintf("Failed to write uploaded content: %v", err)}, nil
 		}
 		_ = tmpFile.Close()
+		if written > MaxUploadFileSize {
+			return models.UploadResponse{Status: "error", Error: "Upload exceeds maximum allowed file size of 64MB"}, nil
+		}
 
 		if err := os.Chmod(tmpPath, 0600); err != nil {
 			return models.UploadResponse{Status: "error", Error: fmt.Sprintf("Failed to set file permissions: %v", err)}, nil
@@ -194,6 +225,9 @@ func (e *ExplorerService) UploadFile(ctx context.Context, remote, dirPath, fileN
 	}
 
 	// Remote destination
+	if hasPathTraversal(cleanDirPath) {
+		return models.UploadResponse{Status: "error", Error: "Invalid directory path or path traversal detected"}, nil
+	}
 	if e.Client == nil {
 		return models.UploadResponse{Status: "error", Error: "client not configured"}, nil
 	}
@@ -210,10 +244,13 @@ func (e *ExplorerService) UploadFile(ctx context.Context, remote, dirPath, fileN
 	if err != nil {
 		return models.UploadResponse{Status: "error", Error: fmt.Sprintf("Failed to create staged upload file: %v", err)}, nil
 	}
-	written, err := io.Copy(tmpFile, reader)
+	written, err := io.Copy(tmpFile, io.LimitReader(reader, MaxUploadFileSize+1))
 	_ = tmpFile.Close()
 	if err != nil {
 		return models.UploadResponse{Status: "error", Error: fmt.Sprintf("Failed to write staged content: %v", err)}, nil
+	}
+	if written > MaxUploadFileSize {
+		return models.UploadResponse{Status: "error", Error: "Upload exceeds maximum allowed file size of 64MB"}, nil
 	}
 
 	remoteName := strings.TrimRight(remoteClean, ":") + ":"

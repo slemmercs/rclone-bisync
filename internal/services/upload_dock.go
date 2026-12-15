@@ -16,20 +16,64 @@ type SyncStatusChecker interface {
 	IsAnySyncing() bool
 }
 
+// MaxCompletedUploadHistory caps retained completed/failed items in UploadDock memory.
+const MaxCompletedUploadHistory = 200
+
 // UploadDock manages an in-memory queue of pending and active uploads,
 // coordinating with the sync engine to defer transfers when sync cycles are running.
 type UploadDock struct {
-	mu      sync.RWMutex
-	checker SyncStatusChecker
-	items   []models.UploadQueueItem
+	mu         sync.RWMutex
+	checker    SyncStatusChecker
+	items      []models.UploadQueueItem
+	maxHistory int
 }
 
 // NewUploadDock creates a new UploadDock.
 func NewUploadDock(checker SyncStatusChecker) *UploadDock {
 	return &UploadDock{
-		checker: checker,
-		items:   make([]models.UploadQueueItem, 0),
+		checker:    checker,
+		items:      make([]models.UploadQueueItem, 0),
+		maxHistory: MaxCompletedUploadHistory,
 	}
+}
+
+// SetMaxHistory configures maximum retained completed/failed items.
+func (d *UploadDock) SetMaxHistory(limit int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if limit <= 0 {
+		limit = MaxCompletedUploadHistory
+	}
+	d.maxHistory = limit
+	d.evictCompletedHistoryLocked()
+}
+
+func (d *UploadDock) evictCompletedHistoryLocked() {
+	limit := d.maxHistory
+	if limit <= 0 {
+		limit = MaxCompletedUploadHistory
+	}
+	completedIndices := make([]int, 0)
+	for i, it := range d.items {
+		if it.Status == "completed" || it.Status == "failed" {
+			completedIndices = append(completedIndices, i)
+		}
+	}
+	excess := len(completedIndices) - limit
+	if excess <= 0 {
+		return
+	}
+	evictMap := make(map[int]bool)
+	for i := 0; i < excess; i++ {
+		evictMap[completedIndices[i]] = true
+	}
+	retained := make([]models.UploadQueueItem, 0, len(d.items)-excess)
+	for i, it := range d.items {
+		if !evictMap[i] {
+			retained = append(retained, it)
+		}
+	}
+	d.items = retained
 }
 
 // Enqueue adds an upload item to the dock. If a sync cycle is currently active for
@@ -59,6 +103,7 @@ func (d *UploadDock) Enqueue(item models.UploadQueueItem) (models.UploadQueueIte
 	}
 
 	d.items = append(d.items, item)
+	d.evictCompletedHistoryLocked()
 	return item, nil
 }
 
@@ -73,11 +118,10 @@ func (d *UploadDock) GetStatus(profileID string) models.UploadDockStatus {
 	pendingCount := 0
 
 	for i := range d.items {
-		// If sync has released, transition waiting items to queued
-		if !isSyncing && d.items[i].Status == "waiting_for_sync" {
-			if profileID == "" || d.items[i].ProfileID == profileID {
-				d.items[i].Status = "queued"
-			}
+		// If the specific profile for this item is not syncing, transition waiting items to queued
+		itemSyncing := d.isSyncingLocked(d.items[i].ProfileID)
+		if !itemSyncing && d.items[i].Status == "waiting_for_sync" {
+			d.items[i].Status = "queued"
 		}
 
 		if profileID != "" && d.items[i].ProfileID != profileID {
@@ -111,6 +155,9 @@ func (d *UploadDock) UpdateItemStatus(id string, status string, errStr string) b
 		if d.items[i].ID == id {
 			d.items[i].Status = status
 			d.items[i].Error = errStr
+			if status == "completed" || status == "failed" {
+				d.evictCompletedHistoryLocked()
+			}
 			return true
 		}
 	}

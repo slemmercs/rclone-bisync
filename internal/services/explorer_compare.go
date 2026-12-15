@@ -62,8 +62,7 @@ func (e *ExplorerService) hashLocalFile(rawBase, cleanPath string) models.Compar
 func (e *ExplorerService) statRemoteFile(ctx context.Context, remote, cleanPath string) models.CompareItemResult {
 	if e.Client == nil {
 		return models.CompareItemResult{
-			Remote: remote, Path: cleanPath, Name: filepath.Base(cleanPath), Size: 1024,
-			ModTime: time.Now().UTC().Format(time.RFC3339), Hashes: map[string]string{"md5": "d41d8cd98f00b204e9800998ecf8427e"},
+			Remote: remote, Path: cleanPath, Name: filepath.Base(cleanPath), Error: "client not configured",
 		}
 	}
 	stat, err := e.Client.StatItem(ctx, remote, cleanPath)
@@ -124,7 +123,7 @@ func (e *ExplorerService) CompareItems(ctx context.Context, items []models.Compa
 		if remoteClean == "" {
 			remoteClean = "local"
 		}
-		if strings.Contains(cleanPath, "..") {
+		if hasPathTraversal(cleanPath) {
 			results[i] = models.CompareItemResult{Remote: remoteClean, Path: cleanPath, Name: filepath.Base(cleanPath), Error: "Path traversal forbidden"}
 			continue
 		}

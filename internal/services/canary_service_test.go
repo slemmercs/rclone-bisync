@@ -310,3 +310,68 @@ func TestCanaryService_TildeAndFallbackAndPermissions(t *testing.T) {
 		t.Fatalf("expected error on readonly dir, got: %v", resRO)
 	}
 }
+
+func TestCanaryService_RecursiveCheckAndFailClosed(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Recursive canary detection on remote
+	srvRecursive := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/operations/list" {
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			opt, _ := body["opt"].(map[string]interface{})
+			recurse, _ := opt["recurse"].(bool)
+			if recurse {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"list": []map[string]interface{}{
+						{"Path": "sub/folder/file.txt", "Name": "file.txt", "IsDir": false},
+						{"Path": "sub/folder/RCLONE_TEST", "Name": "RCLONE_TEST", "IsDir": false},
+					},
+				})
+				return
+			}
+			// Non-recursive listing only sees top level without canary
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"list": []map[string]interface{}{
+					{"Path": "sub", "Name": "sub", "IsDir": true},
+				},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srvRecursive.Close()
+
+	rcClient := client.NewRcloneClient(srvRecursive.URL, "", "")
+	svc := NewCanaryService(&config.Config{}, rcClient)
+
+	hasCanary, err := svc.CheckCanaryInDir(ctx, "remoteDrive", "targetDir")
+	if err != nil {
+		t.Fatalf("unexpected error from CheckCanaryInDir: %v", err)
+	}
+	if !hasCanary {
+		t.Fatal("expected CheckCanaryInDir to detect nested RCLONE_TEST via recursive listing")
+	}
+
+	// 2. Fail closed on remote listing error
+	srvFail := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "upstream timeout", http.StatusGatewayTimeout)
+	}))
+	defer srvFail.Close()
+
+	rcFailClient := client.NewRcloneClient(srvFail.URL, "", "")
+	svcFail := NewCanaryService(&config.Config{}, rcFailClient)
+
+	hasCanaryFail, errFail := svcFail.CheckCanaryInDir(ctx, "remoteDrive", "targetDir")
+	if errFail == nil {
+		t.Fatal("expected CheckCanaryInDir to return error on HTTP gateway timeout")
+	}
+	if !hasCanaryFail {
+		t.Fatal("expected CheckCanaryInDir to fail closed (hasCanary=true) on error")
+	}
+	// CanaryInDir must also fail closed
+	if !svcFail.CanaryInDir(ctx, "remoteDrive", "targetDir") {
+		t.Fatal("expected CanaryInDir to fail closed (return true) on error")
+	}
+}

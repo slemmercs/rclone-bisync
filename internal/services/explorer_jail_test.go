@@ -90,3 +90,34 @@ func TestIsLocalPathJailed(t *testing.T) {
 		t.Fatal("expected dangling symlink pointing inside jail to be allowed")
 	}
 }
+
+func TestIsLocalPathJailed_DotDotInFilenameAndFailClosed(t *testing.T) {
+	jailDir := t.TempDir()
+
+	// 1. Filenames containing ".." like "report..pdf" or "data..2026..txt" are valid segments
+	base, target, ok := IsLocalPathJailed(jailDir, "report..pdf")
+	if !ok || target != filepath.Join(jailDir, "report..pdf") || base == "" {
+		t.Fatalf("expected report..pdf to be allowed inside jail, got ok=%v target=%s", ok, target)
+	}
+
+	base2, target2, ok2 := IsLocalPathJailed(jailDir, "subfolder/archive..tar.gz")
+	if !ok2 || target2 != filepath.Join(jailDir, "subfolder", "archive..tar.gz") || base2 == "" {
+		t.Fatalf("expected subfolder/archive..tar.gz to be allowed, got ok=%v target=%s", ok2, target2)
+	}
+
+	// 2. Real directory traversal segments must still be blocked
+	for _, bad := range []string{"..", "../", "a/../..", "a/../../etc/passwd", "sub/.."} {
+		if _, _, okBad := IsLocalPathJailed(jailDir, bad); okBad {
+			t.Fatalf("expected path traversal %q to be rejected", bad)
+		}
+	}
+
+	// 3. Symlink cycle (ELOOP) must fail closed
+	loopLink := filepath.Join(jailDir, "loopA")
+	loopLinkB := filepath.Join(jailDir, "loopB")
+	_ = os.Symlink(loopLinkB, loopLink)
+	_ = os.Symlink(loopLink, loopLinkB)
+	if _, _, okLoop := IsLocalPathJailed(jailDir, "loopA/file.txt"); okLoop {
+		t.Fatal("expected symlink loop (ELOOP) to fail closed (rejected)")
+	}
+}

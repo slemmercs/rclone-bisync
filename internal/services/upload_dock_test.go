@@ -177,3 +177,77 @@ func TestUploadDock_LifecycleAndActiveUploads(t *testing.T) {
 		t.Fatal("expected item2 to be gone")
 	}
 }
+
+func TestUploadDock_MultiProfileAndHistoryEviction(t *testing.T) {
+	// Arrange
+	checker := newMockSyncChecker()
+	dock := NewUploadDock(checker)
+
+	// Make only prof_A sync
+	checker.setProfileSyncing("prof_A", true)
+
+	// Enqueue for prof_A (should be waiting_for_sync) and prof_B (initially queued)
+	itemA, _ := dock.Enqueue(models.UploadQueueItem{
+		ProfileID: "prof_A",
+		Remote:    "local",
+		Path:      "dirA",
+		FileName:  "fileA.txt",
+	})
+	itemB, _ := dock.Enqueue(models.UploadQueueItem{
+		ProfileID: "prof_B",
+		Remote:    "local",
+		Path:      "dirB",
+		FileName:  "fileB.txt",
+	})
+
+	if itemA.Status != "waiting_for_sync" {
+		t.Fatalf("expected itemA waiting_for_sync, got %s", itemA.Status)
+	}
+	if itemB.Status != "queued" {
+		t.Fatalf("expected itemB queued, got %s", itemB.Status)
+	}
+
+	// Manually set itemB to waiting_for_sync (e.g. if it had entered waiting previously)
+	dock.UpdateItemStatus(itemB.ID, "waiting_for_sync", "")
+
+	// Call GetStatus("") with global query while prof_A is STILL syncing
+	status := dock.GetStatus("")
+	if !status.IsSyncActive {
+		t.Fatal("expected IsSyncActive to be true because prof_A is syncing")
+	}
+
+	// Item for prof_B must have transitioned to queued because prof_B is NOT syncing
+	itemBFound, _ := dock.GetItem(itemB.ID)
+	if itemBFound.Status != "queued" {
+		t.Fatalf("expected itemB to transition to queued on GetStatus, got %s", itemBFound.Status)
+	}
+	// Item for prof_A must remain waiting_for_sync
+	itemAFound, _ := dock.GetItem(itemA.ID)
+	if itemAFound.Status != "waiting_for_sync" {
+		t.Fatalf("expected itemA to remain waiting_for_sync, got %s", itemAFound.Status)
+	}
+
+	// History eviction test
+	dock.SetMaxHistory(2)
+	// Complete itemA and itemB
+	dock.UpdateItemStatus(itemA.ID, "completed", "")
+	dock.UpdateItemStatus(itemB.ID, "completed", "")
+
+	// Enqueue and complete itemC
+	itemC, _ := dock.Enqueue(models.UploadQueueItem{
+		ProfileID: "prof_C",
+		FileName:  "fileC.txt",
+	})
+	dock.UpdateItemStatus(itemC.ID, "completed", "")
+
+	// Now 3 items completed, limit is 2 -> oldest item (itemA) must be evicted!
+	if _, found := dock.GetItem(itemA.ID); found {
+		t.Fatal("expected itemA (oldest completed) to be evicted")
+	}
+	if _, found := dock.GetItem(itemB.ID); !found {
+		t.Fatal("expected itemB to be retained")
+	}
+	if _, found := dock.GetItem(itemC.ID); !found {
+		t.Fatal("expected itemC to be retained")
+	}
+}

@@ -654,10 +654,10 @@ func TestExplorerService_DeleteItem_Extended(t *testing.T) {
 	failClient := client.NewRcloneClient(failSrv.URL, "user", "pass")
 	failExp := NewExplorerService(cfg, failClient, nil)
 
-	// Purge failure
+	// Purge or canary inspection failure
 	resPurgeErr, _ := failExp.DeleteItem(context.Background(), "gdrive", "remote_folder", true)
-	if resPurgeErr.Status != "error" || !strings.Contains(resPurgeErr.Error, "Purge failed") {
-		t.Fatalf("expected purge failure, got: %v", resPurgeErr)
+	if resPurgeErr.Status != "error" || (!strings.Contains(resPurgeErr.Error, "Purge failed") && !strings.Contains(resPurgeErr.Error, "Canary check failed")) {
+		t.Fatalf("expected purge or canary check failure, got: %v", resPurgeErr)
 	}
 	// 5. Nil config fallback in DeleteItem
 	expNilCfg := NewExplorerService(nil, nil, nil)
