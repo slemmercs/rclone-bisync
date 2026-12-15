@@ -156,9 +156,6 @@ func resolveAndEnsureLocalPath(localPath string) (string, error) {
 			if !ancestorSafe {
 				return "", fmt.Errorf("path %q traverses symlink %q pointing outside safe roots", cleanPath, checkPath)
 			}
-			if fi, sErr := os.Stat(safePath); sErr == nil && !fi.IsDir() {
-				return "", fmt.Errorf("local path %q exists and is not a directory", cleanPath)
-			}
 			break
 		}
 		parent := filepath.Dir(checkPath)
