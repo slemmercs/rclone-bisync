@@ -50,6 +50,12 @@ func (s *Server) handleMoveItem(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, models.MoveResponse{Status: "error", Error: "Path traversal forbidden"})
 		return
 	}
+	if req.SrcPath != "" {
+		req.SrcPath = relSrc
+	}
+	if req.DstPath != "" {
+		req.DstPath = relDst
+	}
 	resp, err := s.ExplorerService.MoveItem(r.Context(), req, localBase)
 	if err != nil {
 		writeJSON(w, http.StatusOK, models.MoveResponse{Status: "error", Error: err.Error()})
@@ -93,6 +99,9 @@ func (s *Server) handlePurgeDirectory(w http.ResponseWriter, r *http.Request) {
 	if errPath != nil || strings.HasPrefix(relPath, "..") {
 		writeJSON(w, http.StatusOK, models.PurgeResponse{Status: "error", Error: "Path traversal forbidden"})
 		return
+	}
+	if req.Path != "" {
+		req.Path = relPath
 	}
 	resp, err := s.ExplorerService.PurgeDir(r.Context(), req, localBase)
 	if err != nil {

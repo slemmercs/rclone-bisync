@@ -119,6 +119,12 @@ func (s *Server) handleCopyItem(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, models.CopyResponse{Status: "error", Error: "Path traversal forbidden"})
 		return
 	}
+	if req.SrcPath != "" {
+		req.SrcPath = relSrc
+	}
+	if req.DstPath != "" {
+		req.DstPath = relDst
+	}
 	excludes := s.resolveExcludePatterns(req.ProfileID)
 	res, err := s.ExplorerService.CopyItemWithOptions(r.Context(), req.SrcRemote, req.SrcPath, req.DstRemote, req.DstPath, req.IsDir, localBase, excludes)
 	if err != nil {
