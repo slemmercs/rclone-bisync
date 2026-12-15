@@ -71,15 +71,21 @@ func (c *CanaryService) CheckCanaryInDir(ctx context.Context, remote, path strin
 			return false, nil
 		}
 		_ = baseDir
-		if _, sErr := os.Stat(targetDir); os.IsNotExist(sErr) {
+		root, err := os.OpenRoot(cleanBase)
+		if err != nil {
 			return false, nil
 		}
-		found := false
+		defer root.Close()
+
 		relPath := filepath.ToSlash(rel)
 		if relPath == "" || relPath == "/" {
 			relPath = "."
 		}
-		err = fs.WalkDir(os.DirFS(cleanBase), relPath, func(p string, d fs.DirEntry, err error) error {
+		if _, sErr := root.Stat(relPath); sErr != nil {
+			return false, nil
+		}
+		found := false
+		err = fs.WalkDir(root.FS(), relPath, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
@@ -165,7 +171,13 @@ func (c *CanaryService) CanaryExists(ctx context.Context, remote, path string, l
 		if err != nil || strings.HasPrefix(relCanary, "..") {
 			return false
 		}
-		fi, err := os.Stat(canaryFile)
+		root, err := os.OpenRoot(cleanBase)
+		if err != nil {
+			return false
+		}
+		defer root.Close()
+		normCanary := filepath.ToSlash(relCanary)
+		fi, err := root.Stat(normCanary)
 		return err == nil && !fi.IsDir()
 	}
 
