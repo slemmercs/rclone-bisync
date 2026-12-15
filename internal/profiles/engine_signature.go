@@ -79,6 +79,30 @@ func (p ProcessGlobalFlags) ToMainOptions() *client.MainOptions {
 	}
 }
 
+// ToMainOptionsWithBaseline converts ProcessGlobalFlags into a client.MainOptions struct,
+// falling back to baseline options for any unspecified fields to prevent cross-profile option leakage.
+func (p ProcessGlobalFlags) ToMainOptionsWithBaseline(baseline *client.MainOptions) *client.MainOptions {
+	var base client.MainOptions
+	if baseline != nil {
+		base = *baseline
+	}
+	res := client.MainOptions{
+		Checkers:      base.Checkers,
+		TPSLimit:      base.TPSLimit,
+		TPSLimitBurst: base.TPSLimitBurst,
+	}
+	if p.Checkers != nil {
+		res.Checkers = p.Checkers
+	}
+	if p.TPSLimit != nil {
+		res.TPSLimit = p.TPSLimit
+	}
+	if p.TPSLimitBurst != nil {
+		res.TPSLimitBurst = p.TPSLimitBurst
+	}
+	return &res
+}
+
 // FromMainOptions converts a client.MainOptions struct into ProcessGlobalFlags.
 func FromMainOptions(opts *client.MainOptions) ProcessGlobalFlags {
 	if opts == nil {

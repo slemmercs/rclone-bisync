@@ -511,4 +511,3 @@ func TestCompileBisyncPayload_OneDriveDeltaAndCommonFlags(t *testing.T) {
 		t.Errorf("expected CheckSum true, got %v", cfg["CheckSum"])
 	}
 }
-

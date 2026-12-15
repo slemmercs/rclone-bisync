@@ -172,4 +172,3 @@ func TestResyncGate_NilTicketAuthorityFailsClosed(t *testing.T) {
 		t.Fatalf("expected ErrInvalidConfirmationToken from TriggerSyncWithOptions, got: %v", err)
 	}
 }
-

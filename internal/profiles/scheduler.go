@@ -76,19 +76,22 @@ func NewScheduler(store *Store, executor SyncExecutor, opts ...SchedulerOption) 
 // Start begins scheduling loops and launches the unified queue dispatcher.
 // Start is idempotent: calling Start when already running is a no-op.
 func (s *Scheduler) Start(ctx context.Context) error {
-	var fetchedOpts *client.MainOptions
-	s.mu.RLock()
-	client := s.engineClient
-	alreadyStarted := !s.stopped && s.ctx != nil
-	s.mu.RUnlock()
-
-	if alreadyStarted {
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return ErrSchedulerStopped
+	}
+	if s.ctx != nil {
+		s.mu.Unlock()
 		return nil
 	}
+	engClient := s.engineClient
+	s.mu.Unlock()
 
+	var fetchedOpts *client.MainOptions
 	// Fetch main options outside lock to prevent blocking scheduler queries/triggers on slow RC calls
-	if client != nil {
-		if opts, err := client.GetMainOptions(ctx); err == nil && opts != nil {
+	if engClient != nil {
+		if opts, err := engClient.GetMainOptions(ctx); err == nil && opts != nil {
 			fetchedOpts = opts
 		}
 	}
@@ -96,12 +99,14 @@ func (s *Scheduler) Start(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if !s.stopped && s.ctx != nil {
+	if s.stopped {
+		return ErrSchedulerStopped
+	}
+	if s.ctx != nil {
 		return nil
 	}
 
 	s.ctx, s.cancel = context.WithCancel(ctx)
-	s.stopped = false
 
 	if fetchedOpts != nil {
 		s.baselineOptions = fetchedOpts
@@ -136,6 +141,13 @@ func (s *Scheduler) Stop() {
 	s.stopped = true
 	if s.cancel != nil {
 		s.cancel()
+	}
+
+	// Cancel active running jobs
+	for _, item := range s.activeJobs {
+		if item.cancel != nil {
+			item.cancel()
+		}
 	}
 
 	// Abort pending queued jobs

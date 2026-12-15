@@ -150,7 +150,6 @@ func TestValidateCustomFlags(t *testing.T) {
 	}
 }
 
-
 func TestValidateCustomFlags_DisallowedParity(t *testing.T) {
 	disallowed := []string{
 		"--rc-web-gui",

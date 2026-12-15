@@ -391,9 +391,9 @@ func TestProfileService_ConcurrentCreateSameID(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			p := &Profile{
-				ID:        "shared-id-race",
-				Name:      "Race Workload",
-				Remote:    "local",
+				ID:         "shared-id-race",
+				Name:       "Race Workload",
+				Remote:     "local",
 				RemotePath: filepath.Join(tmpDir, "target"),
 				LocalPath:  filepath.Join(tmpDir, "src"),
 				Enabled:    true,
@@ -419,3 +419,36 @@ func TestProfileService_ConcurrentCreateSameID(t *testing.T) {
 	}
 }
 
+func TestService_CreateAndClone_EmptyIDAutoGeneration(t *testing.T) {
+	tmpDir := t.TempDir()
+	store, _ := NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
+	svc := NewService(store, nil, nil)
+	ctx := context.Background()
+
+	p := &Profile{
+		Name:       "Auto ID Workload",
+		Remote:     "local",
+		RemotePath: filepath.Join(tmpDir, "remote"),
+		LocalPath:  filepath.Join(tmpDir, "local"),
+		Enabled:    true,
+	}
+	created, err := svc.Create(ctx, p)
+	if err != nil {
+		t.Fatalf("expected successful creation with auto-generated ID, got: %v", err)
+	}
+	if !strings.HasPrefix(created.ID, "prof_") {
+		t.Errorf("expected ID prefix 'prof_', got: %s", created.ID)
+	}
+
+	// Clone with empty new ID
+	cloned, err := svc.Clone(ctx, created.ID, "", "Cloned Workload")
+	if err != nil {
+		t.Fatalf("expected successful clone with auto-generated ID, got: %v", err)
+	}
+	if !strings.HasPrefix(cloned.ID, "prof_") {
+		t.Errorf("expected cloned ID prefix 'prof_', got: %s", cloned.ID)
+	}
+	if cloned.ID == created.ID {
+		t.Errorf("cloned ID %s should be distinct from parent %s", cloned.ID, created.ID)
+	}
+}

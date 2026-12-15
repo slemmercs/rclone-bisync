@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// MinScheduleInterval defines the minimum allowable schedule interval to prevent tight busy loops.
+const MinScheduleInterval = 1 * time.Minute
+
 type profileWorker struct {
 	profileID string
 	cancel    context.CancelFunc
@@ -41,6 +44,9 @@ func (s *Scheduler) stopWorkerLocked(profileID string) {
 		w.cancel()
 		delete(s.workers, profileID)
 	}
+	if item, active := s.activeJobs[profileID]; active && item.cancel != nil {
+		item.cancel()
+	}
 	for i := len(s.queue) - 1; i >= 0; i-- {
 		if s.queue[i].ProfileID == profileID {
 			if s.queue[i].ErrCh != nil {
@@ -71,20 +77,19 @@ func (s *Scheduler) runWorker(ctx context.Context, w *profileWorker, schedule st
 
 	profileID := w.profileID
 	interval := ParseSchedule(schedule)
-	var ticker *time.Ticker
-	var tickerCh <-chan time.Time
-
-	if interval > 0 {
-		ticker = time.NewTicker(interval)
-		tickerCh = ticker.C
-		defer ticker.Stop()
+	if interval <= 0 {
+		<-ctx.Done()
+		return
 	}
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-tickerCh:
+		case <-ticker.C:
 			s.enqueueScheduledSync(profileID)
 		}
 	}
@@ -107,7 +112,7 @@ func (s *Scheduler) enqueueScheduledSync(profileID string) {
 	}
 
 	prof, err := s.store.Get(profileID)
-	if err != nil || !prof.Enabled || prof.Archived {
+	if err != nil || !prof.Enabled || prof.Archived || prof.State.Status == StatusPaused {
 		return
 	}
 
@@ -146,6 +151,10 @@ func ParseSchedule(schedule string) time.Duration {
 		if err != nil || d <= 0 {
 			slog.Warn("invalid schedule, defaulting to manual", "schedule", schedule)
 			return 0
+		}
+		if d < MinScheduleInterval {
+			slog.Warn("schedule duration too short, enforcing minimum interval", "schedule", schedule, "minimum", MinScheduleInterval)
+			return MinScheduleInterval
 		}
 		return d
 	}

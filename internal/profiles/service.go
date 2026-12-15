@@ -79,14 +79,19 @@ func (s *Service) Create(ctx context.Context, p *Profile) (*Profile, error) {
 	}
 
 	if strings.TrimSpace(p.ID) == "" {
-		for {
+		created := false
+		for attempt := 0; attempt < 100; attempt++ {
 			cand := GenerateProfileID()
 			p.ID = cand
 			if err := s.store.Create(p, "Profile created"); err == nil {
+				created = true
 				break
 			} else if !errors.Is(err, ErrProfileAlreadyExists) {
 				return nil, err
 			}
+		}
+		if !created {
+			return nil, errors.New("failed to generate unique profile ID after 100 attempts")
 		}
 	} else {
 		if err := s.store.Create(p, "Profile created"); err != nil {
@@ -172,14 +177,19 @@ func (s *Service) Clone(ctx context.Context, sourceID, newID, newName string) (*
 
 	reason := fmt.Sprintf("Cloned from %s", sourceID)
 	if cloned.ID == "" {
-		for {
+		created := false
+		for attempt := 0; attempt < 100; attempt++ {
 			cand := GenerateProfileID()
 			cloned.ID = cand
 			if err := s.store.Create(cloned, reason); err == nil {
+				created = true
 				break
 			} else if !errors.Is(err, ErrProfileAlreadyExists) {
 				return nil, err
 			}
+		}
+		if !created {
+			return nil, errors.New("failed to generate unique profile ID after 100 attempts")
 		}
 	} else {
 		if err := s.store.Create(cloned, reason); err != nil {

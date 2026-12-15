@@ -310,7 +310,6 @@ func TestClusterProfiles(t *testing.T) {
 	}
 }
 
-
 func TestParseProcessGlobalFlags_NaNAndInf(t *testing.T) {
 	for _, invalid := range []string{"--tpslimit NaN", "--tpslimit +Inf", "--tpslimit -Inf", "--tpslimit nan"} {
 		_, err := ParseProcessGlobalFlags(invalid)

@@ -454,4 +454,3 @@ func TestStore_DeepCopyIsolationAndRollbackAction(t *testing.T) {
 		t.Fatalf("expected history action 'ROLLED_BACK', got %q", lastAction)
 	}
 }
-

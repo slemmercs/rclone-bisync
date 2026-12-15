@@ -68,6 +68,9 @@ func (s *Scheduler) TriggerSyncWithOptions(ctx context.Context, profileID string
 	case <-ctx.Done():
 		s.mu.Lock()
 		s.removeFromQueueLocked(item)
+		if item.cancel != nil {
+			item.cancel()
+		}
 		s.mu.Unlock()
 		return ctx.Err()
 	}

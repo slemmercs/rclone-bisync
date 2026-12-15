@@ -5,10 +5,18 @@ import (
 	"time"
 )
 
-func (s *Scheduler) runJob(ctx context.Context, item *QueueItem) {
+func (s *Scheduler) runJob(item *QueueItem) {
 	defer s.wg.Done()
+	if item.cancel != nil {
+		defer item.cancel()
+	}
 
-	err := s.executeJob(ctx, item)
+	jobCtx := item.ctx
+	if jobCtx == nil {
+		jobCtx = context.Background()
+	}
+
+	err := s.executeJob(jobCtx, item)
 
 	s.mu.Lock()
 	delete(s.activeJobs, item.ProfileID)
@@ -40,6 +48,13 @@ func (s *Scheduler) executeJob(ctx context.Context, item *QueueItem) error {
 	}
 	duration := time.Since(startTime).Seconds()
 	now := time.Now().UTC()
+
+	// Re-fetch profile to avoid overwriting state or settings mutated during the sync run
+	if freshProf, getErr := s.store.Get(item.ProfileID); getErr == nil && freshProf != nil {
+		prof = freshProf
+	}
+	state = prof.State
+
 	state.LastSync = &now
 	state.LastDurationSec = duration
 

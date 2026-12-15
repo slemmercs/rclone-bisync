@@ -453,4 +453,3 @@ func TestBuildCLIArgs_FiltersProcessGlobalFlags(t *testing.T) {
 		t.Errorf("expected --fast-list to be preserved in CLI args, got: %s", argsStr)
 	}
 }
-

@@ -427,4 +427,3 @@ func TestProfile_Validate_MaxDeleteAndCustomFlags(t *testing.T) {
 		t.Fatal("expected error for unclosed quote custom flags in Validate()")
 	}
 }
-

@@ -8,12 +8,13 @@ import (
 
 // ProhibitedFlags defines Rclone CLI flags that cannot be overridden via CustomFlags
 // to preserve security, runtime isolation, and internal telemetry integrity.
+// #nosec G101 - flag list, not credentials
 var ProhibitedFlags = map[string]string{
-	"--config":   "Rclone configuration is managed exclusively by Rclone RC Framework",
-	"-c":         "Rclone configuration is managed exclusively by Rclone RC Framework",
-	"--use-mmap": "System-level memory overrides are prohibited",
-	"--rc":       "Internal Remote Control server configuration cannot be overridden",
-	"--rc-addr":  "Internal Remote Control port cannot be overridden",
+	"--config":           "Rclone configuration is managed exclusively by Rclone RC Framework",
+	"-c":                 "Rclone configuration is managed exclusively by Rclone RC Framework",
+	"--use-mmap":         "System-level memory overrides are prohibited",
+	"--rc":               "Internal Remote Control server configuration cannot be overridden",
+	"--rc-addr":          "Internal Remote Control port cannot be overridden",
 	"--rc-user":          "RC authentication is managed internally",
 	"--rc-pass":          "RC authentication is managed internally",
 	"--rc-web-gui":       "Remote control daemon flags cannot be passed inside sync arguments",
@@ -22,7 +23,7 @@ var ProhibitedFlags = map[string]string{
 	"--password-command": "Disallowed external authentication flag",    // betterleaks:allow
 	"--ask-password":     "Disallowed interactive authentication flag", // betterleaks:allow
 	"--log-file":         "Logging is intercepted and handled by Bisync Hub Telemetry Engine",
-	"--json":     "Log formatting is managed internally for structured parsing",
+	"--json":             "Log formatting is managed internally for structured parsing",
 }
 
 // SplitCommandLine parses a command string into discrete arguments following POSIX shell quoting rules.
