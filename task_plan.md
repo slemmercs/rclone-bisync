@@ -22,7 +22,7 @@ Resolve all 18 verified code audit findings across Batch A and Batch B, enforcin
     - Unit tests in `internal/core/...` and `internal/config/...`
   - **Verification**: `go test -race -count=1 ./internal/core/... ./internal/config/...`
 
-- [ ] Task 2: Batch B Hardening — Review Engine Backup, Executor & Rollback
+- [x] Task 2: Batch B Hardening — Review Engine Backup, Executor & Rollback
   - **Scope**:
     - `internal/models/review.go`
     - `internal/engine/review/journal.go`
@@ -43,3 +43,5 @@ Resolve all 18 verified code audit findings across Batch A and Batch B, enforcin
 
 ## Status Updates
 - 2026-12-15: Initialized unified audit remediation plan for Batch A & Batch B.
+- 2026-12-15: Completed Task 1 (Batch A core client, security, compiler, config, main).
+- 2026-12-15: Completed Task 2 (Batch B review engine hardening: TargetSide WAL tracking, RemoteDirCopier backup/restore, fail-closed remote backup errors, detached rollback context, symlink confinement).

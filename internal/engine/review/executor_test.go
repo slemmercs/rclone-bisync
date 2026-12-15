@@ -347,10 +347,11 @@ func TestExecutor_RollbackRemoteAndRestore(t *testing.T) {
 				BackupPath: ".review_backups/sess-remote-rev/doc.pdf",
 			},
 			{
-				ID:       "act-2",
-				ItemPath: "new_file.txt",
-				Type:     models.DecisionRestoreItem,
-				Status:   "completed",
+				ID:         "act-2",
+				ItemPath:   "new_file.txt",
+				Type:       models.DecisionRestoreItem,
+				TargetSide: models.SideRemote,
+				Status:     "completed",
 			},
 		},
 	}
@@ -756,5 +757,85 @@ func TestExecutor_QueueTopologicalOrderAndErrorIsolation(t *testing.T) {
 		if ops[i] != exp {
 			t.Errorf("at position %d: expected %s, got %s", i, exp, ops[i])
 		}
+	}
+}
+
+func TestExecutor_TargetSideRollbackConfinement(t *testing.T) {
+	tmpDir := t.TempDir()
+	localRoot := filepath.Join(tmpDir, "local")
+	backupDir := filepath.Join(tmpDir, "backups")
+	_ = os.MkdirAll(localRoot, 0755)
+
+	// Create local file
+	localPath := filepath.Join(localRoot, "surviving_local.txt")
+	_ = os.WriteFile(localPath, []byte("surviving local"), 0644)
+
+	var remoteDeletes []string
+	mockClient := &mockRemoteClient{
+		deleteFileFunc: func(ctx context.Context, fs, remote string) (bool, error) {
+			remoteDeletes = append(remoteDeletes, remote)
+			return true, nil
+		},
+	}
+
+	exec := NewResolutionExecutor(localRoot, "gdrive", backupDir, "", mockClient)
+
+	// Session where Remote was restored (so rollback should ONLY delete on Remote, never local!)
+	sess := &models.ReviewSession{
+		ID:     "sess-target-side-remote",
+		Status: models.ReviewStatusApplying,
+		Actions: []models.ResolutionAction{
+			{
+				ID:         "act-restore-remote",
+				ItemPath:   "surviving_local.txt",
+				Type:       models.DecisionRestoreItem,
+				TargetSide: models.SideRemote,
+				Status:     "completed",
+			},
+		},
+	}
+
+	if err := RollbackSession(context.Background(), sess, exec); err != nil {
+		t.Fatalf("RollbackSession failed: %v", err)
+	}
+
+	// Remote file must be deleted
+	if len(remoteDeletes) != 1 || remoteDeletes[0] != "surviving_local.txt" {
+		t.Fatalf("expected remote delete for surviving_local.txt, got: %v", remoteDeletes)
+	}
+
+	// Surviving local file MUST NOT be deleted!
+	if _, err := os.Stat(localPath); os.IsNotExist(err) {
+		t.Fatal("safety regression: surviving local file was deleted during remote rollback!")
+	}
+}
+
+func TestJournal_RecoverInterruptedActions_TargetSide(t *testing.T) {
+	walEntries := []models.WALEntry{
+		{
+			Step:       "MUTATION_COMPLETED",
+			ActionID:   "act-1",
+			ItemPath:   "folder/doc.txt",
+			Type:       models.DecisionRestoreItem,
+			TargetSide: models.SideRemote,
+		},
+		{
+			Step:       "MUTATION_COMPLETED",
+			ActionID:   "act-2",
+			ItemPath:   "folder/local.txt",
+			Type:       models.DecisionRestoreItem,
+			TargetSide: models.SideLocal,
+		},
+	}
+
+	recovered := RecoverInterruptedActions(walEntries)
+	if len(recovered) != 2 {
+		t.Fatalf("expected 2 recovered actions, got %d", len(recovered))
+	}
+	if recovered[0].TargetSide != models.SideRemote {
+		t.Errorf("expected TargetSide SideRemote for act-1, got %s", recovered[0].TargetSide)
+	}
+	if recovered[1].TargetSide != models.SideLocal {
+		t.Errorf("expected TargetSide SideLocal for act-2, got %s", recovered[1].TargetSide)
 	}
 }

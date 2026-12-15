@@ -309,6 +309,9 @@ func ReconcileSessionWithWAL(session *models.ReviewSession, walEntries []models.
 			if entry.BackupPath != "" && action.BackupPath == "" {
 				action.BackupPath = entry.BackupPath
 			}
+			if entry.TargetSide != "" && action.TargetSide == "" {
+				action.TargetSide = entry.TargetSide
+			}
 			if entry.IsDir && !action.IsDir {
 				action.IsDir = true
 			}
@@ -350,6 +353,7 @@ func ReconcileSessionWithWAL(session *models.ReviewSession, walEntries []models.
 				ID:         entry.ActionID,
 				Type:       entry.Type,
 				ItemPath:   entry.ItemPath,
+				TargetSide: entry.TargetSide,
 				BackupPath: entry.BackupPath,
 				IsDir:      entry.IsDir,
 				Status:     "completed",
@@ -366,4 +370,27 @@ func ReconcileSessionWithWAL(session *models.ReviewSession, walEntries []models.
 	}
 
 	return session
+}
+
+// RecoverInterruptedActions reconstructs executed actions from a session's WAL entries.
+func RecoverInterruptedActions(walEntries []models.WALEntry) []models.ResolutionAction {
+	var actions []models.ResolutionAction
+	knownActionIDs := make(map[string]bool)
+	knownPaths := make(map[string]bool)
+	for _, entry := range walEntries {
+		if entry.Step == "MUTATION_COMPLETED" && entry.ItemPath != "" && !knownActionIDs[entry.ActionID] && !knownPaths[entry.ItemPath] {
+			knownActionIDs[entry.ActionID] = true
+			knownPaths[entry.ItemPath] = true
+			actions = append(actions, models.ResolutionAction{
+				ID:         entry.ActionID,
+				Type:       entry.Type,
+				ItemPath:   entry.ItemPath,
+				TargetSide: entry.TargetSide,
+				BackupPath: entry.BackupPath,
+				IsDir:      entry.IsDir,
+				Status:     "completed",
+			})
+		}
+	}
+	return actions
 }

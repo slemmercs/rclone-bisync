@@ -312,7 +312,6 @@ func TestLoadConfig_LockExplorerRemote(t *testing.T) {
 	}
 }
 
-
 func TestFormatEnvValue_QuoteEscaping(t *testing.T) {
 	cases := []struct {
 		input    string

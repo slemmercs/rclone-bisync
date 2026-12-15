@@ -1434,6 +1434,7 @@ export interface ResolutionAction {
   status: string
   backup_path?: string
   backup_side?: string
+  target_side?: string
   executed_at?: string
   error?: string
 }
@@ -1732,6 +1733,7 @@ export interface WALEntry {
   step: string
   item_path: string
   type: string
+  target_side?: string
   backup_path?: string
   is_dir?: boolean
   backup_ref?: string

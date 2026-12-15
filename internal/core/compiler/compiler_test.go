@@ -299,7 +299,6 @@ func TestCanaryGuard_NonRegularFile(t *testing.T) {
 	}
 }
 
-
 func TestCompileBisyncParams_MaxDelete(t *testing.T) {
 	tests := []struct {
 		name     string

@@ -23,6 +23,9 @@ func RollbackSession(ctx context.Context, session *models.ReviewSession, executo
 		return err
 	}
 
+	// Detach from parent cancellation so compensation steps safely run to completion
+	rbCtx := context.WithoutCancel(ctx)
+
 	var rollbackErr error
 
 	// Revert actions in reverse chronological order
@@ -39,7 +42,7 @@ func RollbackSession(ctx context.Context, session *models.ReviewSession, executo
 		if action.BackupPath != "" {
 			if strings.HasPrefix(action.BackupPath, ".review_backups") && executor.Client != nil {
 				// Remote server-side backup
-				if ok, err := executor.Client.CopyFile(ctx, executor.RemoteFs(), action.BackupPath, executor.RemoteFs(), action.ItemPath); err != nil || !ok {
+				if err := RestoreRemoteBackup(rbCtx, executor.Client, executor.RemoteName, action.BackupPath, action.ItemPath, action.IsDir); err != nil {
 					itemErr = fmt.Errorf("failed restoring remote backup %s: %w", action.BackupPath, err)
 				}
 			} else {
@@ -55,7 +58,41 @@ func RollbackSession(ctx context.Context, session *models.ReviewSession, executo
 		} else if action.Type == models.DecisionRestoreItem {
 			// Restore created a new file where none existed; remove the newly created copy ONLY.
 			// NEVER delete the source file on the surviving side!
-			if action.BackupSide == models.SideLocal {
+			targetSide := action.TargetSide
+			if targetSide == "" {
+				if action.BackupSide == models.SideLocal {
+					targetSide = models.SideLocal
+				} else if action.BackupSide == models.SideRemote {
+					targetSide = models.SideRemote
+				}
+			}
+			if targetSide == "" {
+				for _, del := range session.Deletions {
+					if del.Path == action.ItemPath {
+						if del.Source == models.SideRemote {
+							targetSide = models.SideRemote
+						} else {
+							targetSide = models.SideLocal
+						}
+						break
+					}
+				}
+			}
+			if targetSide == "" {
+				localExists := false
+				if fullLocal != "" {
+					if _, err := os.Stat(fullLocal); err == nil {
+						localExists = true
+					}
+				}
+				if localExists && executor.Client == nil {
+					targetSide = models.SideLocal
+				} else if !localExists && executor.Client != nil {
+					targetSide = models.SideRemote
+				}
+			}
+
+			if targetSide == models.SideLocal {
 				// Original deletion was on Local; restore copied Remote -> Local.
 				// Rollback must remove the restored local copy only!
 				if fullLocal != "" {
@@ -65,57 +102,18 @@ func RollbackSession(ctx context.Context, session *models.ReviewSession, executo
 						_ = os.Remove(fullLocal)
 					}
 				}
-			} else if action.BackupSide == models.SideRemote {
+			} else if targetSide == models.SideRemote {
 				// Original deletion was on Remote; restore copied Local -> Remote.
 				// Rollback must remove the restored remote copy only!
 				if executor.Client != nil {
 					if action.IsDir {
-						_, _ = executor.Client.PurgeDir(ctx, executor.RemoteFs(), action.ItemPath)
+						_, _ = executor.Client.PurgeDir(rbCtx, executor.RemoteFs(), action.ItemPath)
 					} else {
-						_, _ = executor.Client.DeleteFile(ctx, executor.RemoteFs(), action.ItemPath)
+						_, _ = executor.Client.DeleteFile(rbCtx, executor.RemoteFs(), action.ItemPath)
 					}
 				}
 			} else {
-				// Fallback if BackupSide not recorded: check whether candidate has side
-				foundSide := false
-				for _, del := range session.Deletions {
-					if del.Path == action.ItemPath {
-						foundSide = true
-						if del.Source == models.SideLocal && fullLocal != "" {
-							if action.IsDir {
-								_ = os.RemoveAll(fullLocal)
-							} else {
-								_ = os.Remove(fullLocal)
-							}
-						} else if del.Source == models.SideRemote && executor.Client != nil {
-							if action.IsDir {
-								_, _ = executor.Client.PurgeDir(ctx, executor.RemoteFs(), action.ItemPath)
-							} else {
-								_, _ = executor.Client.DeleteFile(ctx, executor.RemoteFs(), action.ItemPath)
-							}
-						}
-						break
-					}
-				}
-				// If not found in deletions list, check whether local copy exists vs client
-				if !foundSide {
-					if fullLocal != "" {
-						if _, err := os.Stat(fullLocal); err == nil {
-							if action.IsDir {
-								_ = os.RemoveAll(fullLocal)
-							} else {
-								_ = os.Remove(fullLocal)
-							}
-						}
-					}
-					if executor.Client != nil {
-						if action.IsDir {
-							_, _ = executor.Client.PurgeDir(ctx, executor.RemoteFs(), action.ItemPath)
-						} else {
-							_, _ = executor.Client.DeleteFile(ctx, executor.RemoteFs(), action.ItemPath)
-						}
-					}
-				}
+				itemErr = fmt.Errorf("cannot safely rollback restore-item: target side ambiguous for %s", action.ItemPath)
 			}
 		}
 
@@ -128,12 +126,13 @@ func RollbackSession(ctx context.Context, session *models.ReviewSession, executo
 
 		if executor.WALPath != "" {
 			_ = AppendWAL(executor.WALPath, models.WALEntry{
-				SessionID: session.ID,
-				ActionID:  action.ID,
-				Step:      "ROLLBACK_COMPLETED",
-				ItemPath:  action.ItemPath,
-				Type:      action.Type,
-				Timestamp: time.Now().UTC().Format(time.RFC3339Nano),
+				SessionID:  session.ID,
+				ActionID:   action.ID,
+				Step:       "ROLLBACK_COMPLETED",
+				ItemPath:   action.ItemPath,
+				Type:       action.Type,
+				TargetSide: action.TargetSide,
+				Timestamp:  time.Now().UTC().Format(time.RFC3339Nano),
 			})
 		}
 		action.Status = "rolled_back"

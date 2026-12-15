@@ -1557,4 +1557,3 @@ func TestStopJob_NonIdempotentPolicy(t *testing.T) {
 		t.Fatalf("expected exactly 1 attempt for non-idempotent StopJob, got %d", got)
 	}
 }
-

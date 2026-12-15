@@ -102,9 +102,13 @@ func (e *ResolutionExecutor) ExecuteSession(ctx context.Context, session *models
 	return Transition(session, models.ReviewStatusReady)
 }
 
-func (e *ResolutionExecutor) logWAL(sessionID, actionID, step, itemPath string, decision models.ActionDecision, backupPath string, isDir bool, errStr string) {
+func (e *ResolutionExecutor) logWAL(sessionID, actionID, step, itemPath string, decision models.ActionDecision, backupPath string, isDir bool, errStr string, targetSide ...models.CandidateSide) {
 	if e.WALPath == "" {
 		return
+	}
+	var side models.CandidateSide
+	if len(targetSide) > 0 {
+		side = targetSide[0]
 	}
 	_ = AppendWAL(e.WALPath, models.WALEntry{
 		SessionID:  sessionID,
@@ -112,6 +116,7 @@ func (e *ResolutionExecutor) logWAL(sessionID, actionID, step, itemPath string, 
 		Step:       step,
 		ItemPath:   itemPath,
 		Type:       decision,
+		TargetSide: side,
 		BackupPath: backupPath,
 		IsDir:      isDir,
 		Timestamp:  time.Now().UTC().Format(time.RFC3339Nano),
@@ -177,15 +182,16 @@ func (e *ResolutionExecutor) executeDeletion(ctx context.Context, session *model
 	switch cand.Decision {
 	case models.DecisionAcceptDelete:
 		if cand.Source == models.SideRemote {
+			action.TargetSide = models.SideLocal
 			if _, statErr := os.Stat(fullLocal); statErr == nil {
 				backupPath, bErr := LocalBackup(fullLocal, e.BackupDir, session.ID, cand.Path)
 				if bErr != nil {
 					return bErr
 				}
 				action.BackupPath = backupPath
-				e.logWAL(session.ID, actionID, "BACKUP_COMPLETED", cand.Path, cand.Decision, backupPath, isDir, "")
+				e.logWAL(session.ID, actionID, "BACKUP_COMPLETED", cand.Path, cand.Decision, backupPath, isDir, "", action.TargetSide)
 
-				e.logWAL(session.ID, actionID, "MUTATION_STARTED", cand.Path, cand.Decision, backupPath, isDir, "")
+				e.logWAL(session.ID, actionID, "MUTATION_STARTED", cand.Path, cand.Decision, backupPath, isDir, "", action.TargetSide)
 				var rmErr error
 				if isDir {
 					rmErr = os.RemoveAll(fullLocal)
@@ -193,192 +199,107 @@ func (e *ResolutionExecutor) executeDeletion(ctx context.Context, session *model
 					rmErr = os.Remove(fullLocal)
 				}
 				if rmErr != nil {
-					e.logWAL(session.ID, actionID, "MUTATION_FAILED", cand.Path, cand.Decision, backupPath, isDir, rmErr.Error())
+					e.logWAL(session.ID, actionID, "MUTATION_FAILED", cand.Path, cand.Decision, backupPath, isDir, rmErr.Error(), action.TargetSide)
 					return rmErr
 				}
-				e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, backupPath, isDir, "")
+				e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, backupPath, isDir, "", action.TargetSide)
 			}
 		} else {
+			action.TargetSide = models.SideRemote
 			if e.Client != nil {
-				if !isDir {
-					backupPath, bErr := RemoteBackup(ctx, e.Client, e.RemoteName, cand.Path, session.ID)
-					if bErr == nil {
-						action.BackupPath = backupPath
-						e.logWAL(session.ID, actionID, "BACKUP_COMPLETED", cand.Path, cand.Decision, backupPath, isDir, "")
+				backupPath, bErr := RemoteBackupItem(ctx, e.Client, e.RemoteName, cand.Path, session.ID, isDir)
+				if bErr != nil {
+					if ClassifyError(bErr) != ErrorClassIdempotent {
+						errMsg := fmt.Sprintf("remote backup failed before deletion: %v", bErr)
+						e.logWAL(session.ID, actionID, "BACKUP_FAILED", cand.Path, cand.Decision, "", isDir, errMsg, action.TargetSide)
+						return errors.New(errMsg)
 					}
+				} else if backupPath != "" {
+					action.BackupPath = backupPath
+					e.logWAL(session.ID, actionID, "BACKUP_COMPLETED", cand.Path, cand.Decision, backupPath, isDir, "", action.TargetSide)
 				}
-				e.logWAL(session.ID, actionID, "MUTATION_STARTED", cand.Path, cand.Decision, action.BackupPath, isDir, "")
+				e.logWAL(session.ID, actionID, "MUTATION_STARTED", cand.Path, cand.Decision, action.BackupPath, isDir, "", action.TargetSide)
 				if isDir {
 					if ok, err := e.Client.PurgeDir(ctx, e.RemoteFs(), cand.Path); err != nil || !ok {
 						if err != nil && (strings.Contains(err.Error(), "404") || strings.Contains(strings.ToLower(err.Error()), "not found")) {
-							e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, action.BackupPath, isDir, "already absent on remote")
+							e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, action.BackupPath, isDir, "already absent on remote", action.TargetSide)
 						} else {
 							errMsg := fmt.Sprintf("remote purge failed: %v", err)
-							e.logWAL(session.ID, actionID, "MUTATION_FAILED", cand.Path, cand.Decision, action.BackupPath, isDir, errMsg)
+							e.logWAL(session.ID, actionID, "MUTATION_FAILED", cand.Path, cand.Decision, action.BackupPath, isDir, errMsg, action.TargetSide)
 							return errors.New(errMsg)
 						}
 					}
 				} else {
 					if ok, err := e.Client.DeleteFile(ctx, e.RemoteFs(), cand.Path); err != nil || !ok {
 						if err != nil && (strings.Contains(err.Error(), "404") || strings.Contains(strings.ToLower(err.Error()), "not found")) {
-							e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, action.BackupPath, isDir, "already absent on remote")
+							e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, action.BackupPath, isDir, "already absent on remote", action.TargetSide)
 						} else {
 							errMsg := fmt.Sprintf("remote delete failed: %v", err)
-							e.logWAL(session.ID, actionID, "MUTATION_FAILED", cand.Path, cand.Decision, action.BackupPath, isDir, errMsg)
+							e.logWAL(session.ID, actionID, "MUTATION_FAILED", cand.Path, cand.Decision, action.BackupPath, isDir, errMsg, action.TargetSide)
 							return errors.New(errMsg)
 						}
 					}
 				}
-				e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, action.BackupPath, isDir, "")
+				e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, action.BackupPath, isDir, "", action.TargetSide)
 			}
 		}
 
 	case models.DecisionRestoreItem:
 		if cand.Source == models.SideRemote {
+			action.TargetSide = models.SideRemote
 			if isDir {
 				if e.Client != nil {
-					e.logWAL(session.ID, actionID, "MUTATION_STARTED", actualPath, cand.Decision, "", true, "")
+					e.logWAL(session.ID, actionID, "MUTATION_STARTED", actualPath, cand.Decision, "", true, "", action.TargetSide)
 					if ok, err := e.Client.Mkdir(ctx, e.RemoteFs(), actualPath); err != nil || !ok {
 						errMsg := fmt.Sprintf("restore mkdir on remote failed: %v", err)
-						e.logWAL(session.ID, actionID, "MUTATION_FAILED", actualPath, cand.Decision, "", true, errMsg)
+						e.logWAL(session.ID, actionID, "MUTATION_FAILED", actualPath, cand.Decision, "", true, errMsg, action.TargetSide)
 						return errors.New(errMsg)
 					}
-					e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", actualPath, cand.Decision, "", true, "")
+					e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", actualPath, cand.Decision, "", true, "", action.TargetSide)
 				}
 			} else {
 				if e.Client != nil {
-					e.logWAL(session.ID, actionID, "MUTATION_STARTED", actualPath, cand.Decision, "", false, "")
+					e.logWAL(session.ID, actionID, "MUTATION_STARTED", actualPath, cand.Decision, "", false, "", action.TargetSide)
 					if ok, err := e.Client.CopyFile(ctx, e.LocalRoot, actualPath, e.RemoteFs(), actualPath); err != nil || !ok {
 						if err != nil && (strings.Contains(err.Error(), "404") || strings.Contains(strings.ToLower(err.Error()), "not found")) {
-							e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", actualPath, cand.Decision, "", false, "already absent on local disk")
+							e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", actualPath, cand.Decision, "", false, "already absent on local disk", action.TargetSide)
 						} else {
 							errMsg := fmt.Sprintf("restore copy to remote failed: %v", err)
-							e.logWAL(session.ID, actionID, "MUTATION_FAILED", actualPath, cand.Decision, "", false, errMsg)
+							e.logWAL(session.ID, actionID, "MUTATION_FAILED", actualPath, cand.Decision, "", false, errMsg, action.TargetSide)
 							return errors.New(errMsg)
 						}
 					} else {
-						e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", actualPath, cand.Decision, "", false, "")
+						e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", actualPath, cand.Decision, "", false, "", action.TargetSide)
 					}
 				}
 			}
 		} else {
+			action.TargetSide = models.SideLocal
 			if isDir {
-				e.logWAL(session.ID, actionID, "MUTATION_STARTED", actualPath, cand.Decision, "", true, "")
+				e.logWAL(session.ID, actionID, "MUTATION_STARTED", actualPath, cand.Decision, "", true, "", action.TargetSide)
 				// #nosec G301 - restored local directory permissions
 				if err := os.MkdirAll(fullLocal, 0750); err != nil {
 					errMsg := fmt.Sprintf("restore mkdir on local failed: %v", err)
-					e.logWAL(session.ID, actionID, "MUTATION_FAILED", actualPath, cand.Decision, "", true, errMsg)
+					e.logWAL(session.ID, actionID, "MUTATION_FAILED", actualPath, cand.Decision, "", true, errMsg, action.TargetSide)
 					return errors.New(errMsg)
 				}
-				e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", actualPath, cand.Decision, "", true, "")
+				e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", actualPath, cand.Decision, "", true, "", action.TargetSide)
 			} else {
 				if e.Client != nil {
-					e.logWAL(session.ID, actionID, "MUTATION_STARTED", actualPath, cand.Decision, "", false, "")
+					e.logWAL(session.ID, actionID, "MUTATION_STARTED", actualPath, cand.Decision, "", false, "", action.TargetSide)
 					if ok, err := e.Client.CopyFile(ctx, e.RemoteFs(), actualPath, e.LocalRoot, actualPath); err != nil || !ok {
 						if err != nil && (strings.Contains(err.Error(), "404") || strings.Contains(strings.ToLower(err.Error()), "not found")) {
-							e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", actualPath, cand.Decision, "", false, "already absent on remote")
+							e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", actualPath, cand.Decision, "", false, "already absent on remote", action.TargetSide)
 						} else {
 							errMsg := fmt.Sprintf("restore copy from remote failed: %v", err)
-							e.logWAL(session.ID, actionID, "MUTATION_FAILED", actualPath, cand.Decision, "", false, errMsg)
+							e.logWAL(session.ID, actionID, "MUTATION_FAILED", actualPath, cand.Decision, "", false, errMsg, action.TargetSide)
 							return errors.New(errMsg)
 						}
 					} else {
-						e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", actualPath, cand.Decision, "", false, "")
+						e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", actualPath, cand.Decision, "", false, "", action.TargetSide)
 					}
 				}
 			}
-		}
-	}
-
-	return nil
-}
-
-func (e *ResolutionExecutor) executeConflict(ctx context.Context, session *models.ReviewSession, cand models.ConflictCandidate) (err error) {
-	actionID := nextActionID(session, "act-conf", cand.Path)
-	action := models.ResolutionAction{
-		ID:       actionID,
-		Type:     cand.Decision,
-		ItemPath: cand.Path,
-		Status:   "pending",
-	}
-
-	defer func() {
-		if err != nil && ClassifyError(err) != ErrorClassIdempotent {
-			action.Status = "failed"
-			action.Error = err.Error()
-			recordAction(session, action)
-		} else {
-			action.Status = "completed"
-			action.Error = ""
-			recordAction(session, action)
-		}
-	}()
-
-	fullLocal, rErr := ResolveSafePath(e.LocalRoot, cand.Path)
-	if rErr != nil {
-		return rErr
-	}
-
-	baseName := filepath.Base(fullLocal)
-
-	switch cand.Decision {
-	case models.DecisionKeepLocal:
-		if e.Client != nil {
-			backupPath, bErr := RemoteBackup(ctx, e.Client, e.RemoteName, cand.Path, session.ID)
-			if bErr != nil && ClassifyError(bErr) != ErrorClassIdempotent {
-				return fmt.Errorf("remote backup failed before overwrite: %w", bErr)
-			}
-			if bErr == nil {
-				action.BackupPath = backupPath
-				e.logWAL(session.ID, actionID, "BACKUP_COMPLETED", cand.Path, cand.Decision, backupPath, false, "")
-			}
-			e.logWAL(session.ID, actionID, "MUTATION_STARTED", cand.Path, cand.Decision, action.BackupPath, false, "")
-			if ok, err := e.Client.CopyFile(ctx, e.LocalRoot, cand.Path, e.RemoteFs(), cand.Path); err != nil || !ok {
-				errMsg := fmt.Sprintf("copy local to remote failed: %v", err)
-				e.logWAL(session.ID, actionID, "MUTATION_FAILED", cand.Path, cand.Decision, action.BackupPath, false, errMsg)
-				return errors.New(errMsg)
-			}
-			e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, action.BackupPath, false, "")
-		}
-
-	case models.DecisionKeepRemote:
-		if _, statErr := os.Stat(fullLocal); statErr == nil {
-			backupPath, bErr := LocalBackup(fullLocal, e.BackupDir, session.ID, cand.Path)
-			if bErr != nil {
-				return bErr
-			}
-			action.BackupPath = backupPath
-			e.logWAL(session.ID, actionID, "BACKUP_COMPLETED", cand.Path, cand.Decision, backupPath, false, "")
-		}
-		if e.Client != nil {
-			e.logWAL(session.ID, actionID, "MUTATION_STARTED", cand.Path, cand.Decision, action.BackupPath, false, "")
-			if ok, err := e.Client.CopyFile(ctx, e.RemoteFs(), cand.Path, e.LocalRoot, cand.Path); err != nil || !ok {
-				errMsg := fmt.Sprintf("copy remote to local failed: %v", err)
-				e.logWAL(session.ID, actionID, "MUTATION_FAILED", cand.Path, cand.Decision, action.BackupPath, false, errMsg)
-				return errors.New(errMsg)
-			}
-			e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, action.BackupPath, false, "")
-		}
-
-	case models.DecisionKeepBoth:
-		ext := filepath.Ext(cand.Path)
-		baseWithoutExt := strings.TrimSuffix(baseName, ext)
-		altName := fmt.Sprintf("%s.remote-conflict%s", baseWithoutExt, ext)
-		altRemotePath := filepath.Join(filepath.Dir(cand.Path), altName)
-
-		if e.Client != nil {
-			e.logWAL(session.ID, actionID, "MUTATION_STARTED", cand.Path, cand.Decision, "", false, "")
-			if ok, err := e.Client.CopyFile(ctx, e.RemoteFs(), cand.Path, e.RemoteFs(), altRemotePath); err != nil || !ok {
-				errMsg := fmt.Sprintf("preserve both on remote failed: %v", err)
-				e.logWAL(session.ID, actionID, "MUTATION_FAILED", cand.Path, cand.Decision, "", false, errMsg)
-				return errors.New(errMsg)
-			}
-			if ok, err := e.Client.CopyFile(ctx, e.LocalRoot, cand.Path, e.RemoteFs(), cand.Path); err != nil || !ok {
-				errMsg := fmt.Sprintf("overwrite primary remote with local failed: %v", err)
-				e.logWAL(session.ID, actionID, "MUTATION_FAILED", cand.Path, cand.Decision, "", false, errMsg)
-				return errors.New(errMsg)
-			}
-			e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, "", false, "")
 		}
 	}
 
