@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -347,10 +348,11 @@ func TestExecutor_RollbackRemoteAndRestore(t *testing.T) {
 				BackupPath: ".review_backups/sess-remote-rev/doc.pdf",
 			},
 			{
-				ID:       "act-2",
-				ItemPath: "new_file.txt",
-				Type:     models.DecisionRestoreItem,
-				Status:   "completed",
+				ID:         "act-2",
+				ItemPath:   "new_file.txt",
+				Type:       models.DecisionRestoreItem,
+				TargetSide: models.SideRemote,
+				Status:     "completed",
 			},
 		},
 	}
@@ -756,5 +758,193 @@ func TestExecutor_QueueTopologicalOrderAndErrorIsolation(t *testing.T) {
 		if ops[i] != exp {
 			t.Errorf("at position %d: expected %s, got %s", i, exp, ops[i])
 		}
+	}
+}
+
+func TestExecutor_TargetSideRollbackConfinement(t *testing.T) {
+	tmpDir := t.TempDir()
+	localRoot := filepath.Join(tmpDir, "local")
+	backupDir := filepath.Join(tmpDir, "backups")
+	_ = os.MkdirAll(localRoot, 0755)
+
+	// Create local file
+	localPath := filepath.Join(localRoot, "surviving_local.txt")
+	_ = os.WriteFile(localPath, []byte("surviving local"), 0644)
+
+	var remoteDeletes []string
+	mockClient := &mockRemoteClient{
+		deleteFileFunc: func(ctx context.Context, fs, remote string) (bool, error) {
+			remoteDeletes = append(remoteDeletes, remote)
+			return true, nil
+		},
+	}
+
+	exec := NewResolutionExecutor(localRoot, "gdrive", backupDir, "", mockClient)
+
+	// Session where Remote was restored (so rollback should ONLY delete on Remote, never local!)
+	sess := &models.ReviewSession{
+		ID:     "sess-target-side-remote",
+		Status: models.ReviewStatusApplying,
+		Actions: []models.ResolutionAction{
+			{
+				ID:         "act-restore-remote",
+				ItemPath:   "surviving_local.txt",
+				Type:       models.DecisionRestoreItem,
+				TargetSide: models.SideRemote,
+				Status:     "completed",
+			},
+		},
+	}
+
+	if err := RollbackSession(context.Background(), sess, exec); err != nil {
+		t.Fatalf("RollbackSession failed: %v", err)
+	}
+
+	// Remote file must be deleted
+	if len(remoteDeletes) != 1 || remoteDeletes[0] != "surviving_local.txt" {
+		t.Fatalf("expected remote delete for surviving_local.txt, got: %v", remoteDeletes)
+	}
+
+	// Surviving local file MUST NOT be deleted!
+	if _, err := os.Stat(localPath); os.IsNotExist(err) {
+		t.Fatal("safety regression: surviving local file was deleted during remote rollback!")
+	}
+}
+
+func TestJournal_RecoverInterruptedActions_TargetSide(t *testing.T) {
+	walEntries := []models.WALEntry{
+		{
+			Step:       "MUTATION_COMPLETED",
+			ActionID:   "act-1",
+			ItemPath:   "folder/doc.txt",
+			Type:       models.DecisionRestoreItem,
+			TargetSide: models.SideRemote,
+		},
+		{
+			Step:       "MUTATION_COMPLETED",
+			ActionID:   "act-2",
+			ItemPath:   "folder/local.txt",
+			Type:       models.DecisionRestoreItem,
+			TargetSide: models.SideLocal,
+		},
+	}
+
+	recovered := RecoverInterruptedActions(walEntries)
+	if len(recovered) != 2 {
+		t.Fatalf("expected 2 recovered actions, got %d", len(recovered))
+	}
+	if recovered[0].TargetSide != models.SideRemote {
+		t.Errorf("expected TargetSide SideRemote for act-1, got %s", recovered[0].TargetSide)
+	}
+	if recovered[1].TargetSide != models.SideLocal {
+		t.Errorf("expected TargetSide SideLocal for act-2, got %s", recovered[1].TargetSide)
+	}
+}
+
+func TestExecutor_RollbackKeepBoth(t *testing.T) {
+	tmpDir := t.TempDir()
+	localRoot := filepath.Join(tmpDir, "local")
+	backupDir := filepath.Join(tmpDir, "backups")
+	walPath := filepath.Join(tmpDir, "review.wal")
+	_ = os.MkdirAll(localRoot, 0755)
+
+	localFile := filepath.Join(localRoot, "report.pdf")
+	_ = os.WriteFile(localFile, []byte("local version of report"), 0644)
+
+	var copyOps []string
+	var deleteOps []string
+	mockClient := &mockRemoteClient{
+		copyFileFunc: func(ctx context.Context, srcFs, srcRemote, dstFs, dstRemote string) (bool, error) {
+			copyOps = append(copyOps, fmt.Sprintf("%s -> %s", srcRemote, dstRemote))
+			return true, nil
+		},
+		deleteFileFunc: func(ctx context.Context, fs, remote string) (bool, error) {
+			deleteOps = append(deleteOps, remote)
+			return true, nil
+		},
+	}
+
+	exec := NewResolutionExecutor(localRoot, "gdrive", backupDir, walPath, mockClient)
+
+	sess := NewSession("CONFLICT", "Keep Both Review", nil, []models.ConflictCandidate{
+		{
+			ID:       "conf-keepboth",
+			Path:     "report.pdf",
+			Decision: models.DecisionKeepBoth,
+			Resolved: true,
+		},
+	})
+
+	// 1. Execute DecisionKeepBoth
+	if err := exec.ExecuteSession(context.Background(), sess); err != nil {
+		t.Fatalf("ExecuteSession failed: %v", err)
+	}
+
+	if sess.Status != models.ReviewStatusReady {
+		t.Fatalf("expected status READY, got %s", sess.Status)
+	}
+
+	// Verify backup was captured and operations performed
+	if len(sess.Actions) != 1 {
+		t.Fatalf("expected 1 action, got %d", len(sess.Actions))
+	}
+	if sess.Actions[0].BackupPath == "" {
+		t.Fatal("expected BackupPath to be set for DecisionKeepBoth")
+	}
+
+	// 2. Rollback the session
+	if err := RollbackSession(context.Background(), sess, exec); err != nil {
+		t.Fatalf("RollbackSession failed: %v", err)
+	}
+
+	if sess.Status != models.ReviewStatusReviewing {
+		t.Fatalf("expected status REVIEWING after rollback, got %s", sess.Status)
+	}
+	if sess.Actions[0].Status != "rolled_back" {
+		t.Fatalf("expected action status 'rolled_back', got %s", sess.Actions[0].Status)
+	}
+
+	// Verify alt conflict copy was purged from remote
+	deletedAlt := false
+	for _, del := range deleteOps {
+		if strings.Contains(del, "report.remote-conflict.pdf") {
+			deletedAlt = true
+			break
+		}
+	}
+	if !deletedAlt {
+		t.Fatalf("expected report.remote-conflict.pdf to be deleted on remote during rollback, got deletes: %v", deleteOps)
+	}
+}
+
+func TestRollbackSession_UnsafePathFailsClosed(t *testing.T) {
+	tmpDir := t.TempDir()
+	localRoot := filepath.Join(tmpDir, "local")
+	backupDir := filepath.Join(tmpDir, "backups")
+	_ = os.MkdirAll(localRoot, 0755)
+
+	fakeBackup := filepath.Join(backupDir, "backup.txt")
+	_ = os.MkdirAll(backupDir, 0755)
+	_ = os.WriteFile(fakeBackup, []byte("backup content"), 0644)
+
+	exec := NewResolutionExecutor(localRoot, "gdrive", backupDir, "", nil)
+
+	// Action referencing illegal path traversal
+	sess := &models.ReviewSession{
+		ID:     "sess-unsafe",
+		Status: models.ReviewStatusApplying,
+		Actions: []models.ResolutionAction{
+			{
+				ID:         "act-bad",
+				ItemPath:   "../outside_jail.txt",
+				BackupPath: fakeBackup,
+				Status:     "completed",
+			},
+		},
+	}
+
+	err := RollbackSession(context.Background(), sess, exec)
+	if err == nil {
+		t.Fatal("expected RollbackSession to fail closed on path traversal, got nil")
 	}
 }

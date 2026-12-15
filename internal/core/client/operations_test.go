@@ -248,3 +248,48 @@ func TestTriggerCheck_Error(t *testing.T) {
 		t.Fatalf("expected error, got jobID %d", jobID)
 	}
 }
+
+func TestOperations_ValidateDestructivePath_PreventsCalls(t *testing.T) {
+	called := false
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer ts.Close()
+
+	c := NewRcloneClient(ts.URL, "", "")
+	ctx := context.Background()
+
+	// 1. Purge with dangerous paths
+	if err := c.Purge(ctx, "gdrive:", ".."); err == nil {
+		t.Error("expected Purge to reject '..'")
+	}
+	if err := c.Purge(ctx, "", "folder"); err == nil {
+		t.Error("expected Purge to reject empty fs")
+	}
+
+	// 2. MoveFile with dangerous paths
+	if err := c.MoveFile(ctx, "gdrive:", "../escape.txt", "gdrive:", "dest.txt"); err == nil {
+		t.Error("expected MoveFile to reject traversal srcRemote")
+	}
+	if err := c.MoveFile(ctx, "gdrive:", "src.txt", "gdrive:", "../escape.txt"); err == nil {
+		t.Error("expected MoveFile to reject traversal dstRemote")
+	}
+
+	// 3. MoveDir with dangerous paths
+	if err := c.MoveDir(ctx, "gdrive:../escape", "gdrive:dest"); err == nil {
+		t.Error("expected MoveDir to reject traversal in srcFs")
+	}
+	if err := c.MoveDir(ctx, "", "gdrive:dest"); err == nil {
+		t.Error("expected MoveDir to reject empty srcFs")
+	}
+	if err := c.MoveDir(ctx, "-flag", "gdrive:dest"); err == nil {
+		t.Error("expected MoveDir to reject leading hyphen in srcFs")
+	}
+
+	// Verify server was NEVER contacted
+	if called {
+		t.Error("expected zero HTTP calls to reach server for rejected destructive paths")
+	}
+}

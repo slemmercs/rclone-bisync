@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -134,9 +135,37 @@ func MigrateEnvFile(deployedPath, templatePath string, dryRun bool) (*MigrationR
 	cleanDeployed := filepath.Clean(deployedPath)
 	cleanTemplate := filepath.Clean(templatePath)
 
+	// Resolve symlinks to preserve underlying target
+	if target, err := filepath.EvalSymlinks(cleanDeployed); err == nil {
+		cleanDeployed = target
+	}
+
 	templateEntries, err := ParseTemplateEntries(cleanTemplate)
 	if err != nil {
 		return nil, err
+	}
+
+	if !dryRun {
+		destDir := filepath.Dir(cleanDeployed)
+		if err := os.MkdirAll(destDir, 0750); err != nil {
+			return nil, fmt.Errorf("failed to create directory for deployed env file: %w", err)
+		}
+
+		// Lock file to protect read-modify-write cycle against concurrent migrations
+		lockPath := cleanDeployed + ".lock"
+		// #nosec G304 - lock file adjacent to clean path
+		lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			return nil, fmt.Errorf("failed to open env migration lock file: %w", err)
+		}
+		defer lockFile.Close()
+
+		if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
+			return nil, fmt.Errorf("failed to flock env migration lock file: %w", err)
+		}
+		defer func() {
+			_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+		}()
 	}
 
 	missingEntries, err := DetectMissingEntries(cleanDeployed, templateEntries)

@@ -249,6 +249,50 @@ func TestJournal_EdgeCases(t *testing.T) {
 	}
 }
 
+func TestRecoverInterruptedActions_InFlightCrash(t *testing.T) {
+	entries := []models.WALEntry{
+		{
+			ActionID:   "act-in-flight",
+			ItemPath:   "half_written.dat",
+			Step:       "MUTATION_STARTED",
+			Type:       models.DecisionAcceptDelete,
+			TargetSide: models.SideRemote,
+		},
+		{
+			ActionID:   "act-completed",
+			ItemPath:   "fully_written.dat",
+			Step:       "MUTATION_STARTED",
+			Type:       models.DecisionAcceptDelete,
+			TargetSide: models.SideLocal,
+		},
+		{
+			ActionID:   "act-completed",
+			ItemPath:   "fully_written.dat",
+			Step:       "MUTATION_COMPLETED",
+			Type:       models.DecisionAcceptDelete,
+			TargetSide: models.SideLocal,
+		},
+	}
+
+	recovered := RecoverInterruptedActions(entries)
+	if len(recovered) != 2 {
+		t.Fatalf("expected 2 recovered actions, got %d", len(recovered))
+	}
+
+	// First should be interrupted
+	if recovered[0].ID != "act-in-flight" || recovered[0].Status != "interrupted" {
+		t.Errorf("expected act-in-flight to have status 'interrupted', got %+v", recovered[0])
+	}
+	if recovered[0].TargetSide != models.SideRemote {
+		t.Errorf("expected TargetSide SideRemote, got %s", recovered[0].TargetSide)
+	}
+
+	// Second should be completed
+	if recovered[1].ID != "act-completed" || recovered[1].Status != "completed" {
+		t.Errorf("expected act-completed to have status 'completed', got %+v", recovered[1])
+	}
+}
+
 func TestJournal_DismissActiveSessionFileAndRemoveWAL(t *testing.T) {
 	tmpDir := t.TempDir()
 	activeFile := filepath.Join(tmpDir, "active.json")

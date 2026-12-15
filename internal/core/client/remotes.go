@@ -208,7 +208,12 @@ func (c *RcloneClient) OAuthStatus(ctx context.Context) (status string, authURL 
 
 // OAuthStop stops any running OAuth authentication web server in rclone.
 func (c *RcloneClient) OAuthStop(ctx context.Context) error {
-	resp, body, err := c.post(ctx, "config/oauthstop", nil, 5*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    5 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "config/oauthstop", nil, policy)
 	if err != nil {
 		return err
 	}
@@ -300,7 +305,12 @@ func (c *RcloneClient) Obscure(ctx context.Context, clear string) (string, error
 	if clear == "" {
 		return "", nil
 	}
-	resp, body, err := c.post(ctx, "core/obscure", map[string]string{"clear": clear}, 5*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    5 * time.Second,
+		UseGrace:   false,
+	}
+	resp, body, err := c.postWithPolicy(ctx, "core/obscure", map[string]string{"clear": clear}, policy)
 	if err != nil {
 		return "", err
 	}

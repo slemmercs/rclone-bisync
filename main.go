@@ -260,8 +260,10 @@ func runSync(resync, force, dryRun, noNotify bool, origin, envFile string, debug
 	}
 
 	syncRunner := runner.NewSyncRunner(cfg)
+	defer syncRunner.Close()
 	success := syncRunner.Run(context.Background(), resync, force, dryRun, origin, "", noNotify)
 	if !success {
+		_ = syncRunner.Close()
 		os.Exit(1)
 	}
 
@@ -269,6 +271,7 @@ func runSync(resync, force, dryRun, noNotify bool, origin, envFile string, debug
 		fmt.Println("\n✅ Baseline preview completed without modifying remote or local files.")
 		fmt.Println("To execute the live resync run, provide the confirmation flag:")
 		fmt.Println("  bisync-hub sync --resync --confirm-resync")
+		_ = syncRunner.Close()
 		os.Exit(2)
 	}
 }

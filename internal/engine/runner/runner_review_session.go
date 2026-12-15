@@ -1,6 +1,9 @@
 package runner
 
 import (
+	"os"
+	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/core/state"
@@ -13,6 +16,9 @@ func (r *SyncRunner) buildAndSaveReviewSession(
 	deletions []models.DeletionCandidate,
 	conflicts []models.ConflictCandidate,
 ) {
+	if r == nil || r.Config == nil {
+		return
+	}
 	profID, _ := r.profileIdentity()
 	var fileList []string
 	for _, d := range deletions {
@@ -31,9 +37,21 @@ func (r *SyncRunner) buildAndSaveReviewSession(
 	})
 
 	if r.Config.ActiveReviewFile != "" && (len(deletions) > 0 || len(conflicts) > 0) {
-		// Do not overwrite an ongoing resolution session if it is in APPLYING state
+		lockPath := filepath.Clean(r.Config.ActiveReviewFile) + ".lock"
+		_ = os.MkdirAll(filepath.Dir(lockPath), 0750)
+		// #nosec G304 - lock file adjacent to clean active review file path
+		if lockFile, lErr := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600); lErr == nil {
+			defer lockFile.Close()
+			if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err == nil {
+				defer func() {
+					_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+				}()
+			}
+		}
+
+		// Do not overwrite an ongoing resolution session if it is in APPLYING, READY, or RUNNING_BISYNC state
 		if existing, err := review.LoadActiveSession(r.Config.ActiveReviewFile); err == nil && existing != nil {
-			if existing.Status == models.ReviewStatusApplying {
+			if existing.Status == models.ReviewStatusApplying || existing.Status == models.ReviewStatusReady || existing.Status == models.ReviewStatusRunningBisync {
 				return
 			}
 			sess := review.NewSession(errType, errMsg, deletions, conflicts)

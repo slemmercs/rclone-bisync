@@ -195,6 +195,19 @@ func LocalBackup(srcPath, backupDir, sessionID, relPath string) (string, error) 
 			if rErr != nil || rel == "." {
 				return nil
 			}
+			if info.Mode()&os.ModeSymlink != 0 {
+				evalPath, evalErr := filepath.EvalSymlinks(p)
+				if evalErr != nil {
+					return fmt.Errorf("failed to evaluate symlink %s: %w", p, evalErr)
+				}
+				realSrc, srcErr := filepath.EvalSymlinks(srcPath)
+				if srcErr == nil {
+					relDest, relErr := filepath.Rel(realSrc, evalPath)
+					if relErr != nil || strings.HasPrefix(relDest, "..") {
+						return fmt.Errorf("symlink traversal escapes backup directory: %q points to %q", p, evalPath)
+					}
+				}
+			}
 			nestedDest := filepath.Join(destPath, rel)
 			if info.IsDir() {
 				return os.MkdirAll(nestedDest, 0700)
@@ -244,40 +257,6 @@ func LocalBackup(srcPath, backupDir, sessionID, relPath string) (string, error) 
 	return destPath, nil
 }
 
-// FormatRemoteFs formats a remote identifier or local path into a valid rclone fs string.
-// Local absolute or relative paths are preserved without a trailing colon.
-// Remote identifiers are given a trailing colon (e.g., "gdrive:").
-func FormatRemoteFs(remote string) string {
-	clean := strings.TrimSpace(remote)
-	if strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, ".") {
-		return strings.TrimSuffix(clean, ":")
-	}
-	if !strings.HasSuffix(clean, ":") {
-		return clean + ":"
-	}
-	return clean
-}
-
-// RemoteBackup initiates a cloud server-side copy for backup with zero local bandwidth.
-func RemoteBackup(ctx context.Context, client RemoteClient, remoteName, remotePath, sessionID string) (string, error) {
-	if client == nil {
-		return "", fmt.Errorf("remote client is nil")
-	}
-	if !IsValidSessionID(sessionID) {
-		return "", fmt.Errorf("invalid session ID for remote backup: %q", sessionID)
-	}
-
-	remoteFs := FormatRemoteFs(remoteName)
-	backupRemotePath := fmt.Sprintf(".review_backups/%s/%s", sessionID, filepath.Clean(remotePath))
-
-	ok, err := client.CopyFile(ctx, remoteFs, remotePath, remoteFs, backupRemotePath)
-	if err != nil || !ok {
-		return "", fmt.Errorf("server-side remote backup failed: %w", err)
-	}
-
-	return backupRemotePath, nil
-}
-
 // RestoreLocalBackup restores a local file or directory from its backup copy.
 func RestoreLocalBackup(backupPath, targetPath string) error {
 	fi, err := os.Stat(backupPath)
@@ -296,6 +275,19 @@ func RestoreLocalBackup(backupPath, targetPath string) error {
 			rel, rErr := filepath.Rel(backupPath, p)
 			if rErr != nil || rel == "." {
 				return nil
+			}
+			if info.Mode()&os.ModeSymlink != 0 {
+				evalPath, evalErr := filepath.EvalSymlinks(p)
+				if evalErr != nil {
+					return fmt.Errorf("failed to evaluate symlink %s: %w", p, evalErr)
+				}
+				realBackup, bErr := filepath.EvalSymlinks(backupPath)
+				if bErr == nil {
+					relDest, relErr := filepath.Rel(realBackup, evalPath)
+					if relErr != nil || strings.HasPrefix(relDest, "..") {
+						return fmt.Errorf("symlink traversal escapes backup directory: %q points to %q", p, evalPath)
+					}
+				}
 			}
 			nestedTarget := filepath.Join(targetPath, rel)
 			if info.IsDir() {

@@ -3,6 +3,8 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -308,5 +310,99 @@ func TestLoadConfig_LockExplorerRemote(t *testing.T) {
 	}
 	if cfg2.GlobalDefaults.LockExplorerRemote {
 		t.Errorf("expected LockExplorerRemote false when overridden, got true")
+	}
+}
+
+func TestFormatEnvValue_QuoteEscaping(t *testing.T) {
+	cases := []struct {
+		input    string
+		expected string
+	}{
+		{"true", "true"},
+		{"false", "false"},
+		{"12345", "12345"},
+		{`"already_escaped"`, `"already_escaped"`},
+		{`"internal "quotes" unescaped"`, `"internal \"quotes\" unescaped"`},
+		{`hello\world`, `"hello\\world"`},
+	}
+
+	for _, c := range cases {
+		got := FormatEnvValue(c.input)
+		if got != c.expected {
+			t.Errorf("FormatEnvValue(%q) = %q, want %q", c.input, got, c.expected)
+		}
+	}
+}
+
+func TestMigrateEnvFile_SymlinkPreservation(t *testing.T) {
+	tmpDir := t.TempDir()
+	realDeployed := filepath.Join(tmpDir, "real_deployed.env")
+	symlinkDeployed := filepath.Join(tmpDir, "symlink_deployed.env")
+	templatePath := filepath.Join(tmpDir, "template.env")
+
+	_ = os.WriteFile(realDeployed, []byte("EXISTING_KEY=1\n"), 0600)
+	_ = os.WriteFile(templatePath, []byte("EXISTING_KEY=1\nNEW_KEY=2\n"), 0600)
+
+	if err := os.Symlink(realDeployed, symlinkDeployed); err != nil {
+		t.Fatalf("failed to create symlink: %v", err)
+	}
+
+	res, err := MigrateEnvFile(symlinkDeployed, templatePath, false)
+	if err != nil {
+		t.Fatalf("MigrateEnvFile failed on symlink: %v", err)
+	}
+	if res.AddedCount != 1 {
+		t.Errorf("expected 1 added key, got %d", res.AddedCount)
+	}
+
+	// Verify symlink is still a symlink pointing to realDeployed
+	fi, err := os.Lstat(symlinkDeployed)
+	if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("expected %s to remain a symlink", symlinkDeployed)
+	}
+
+	// Verify realDeployed was updated with the new key
+	content, err := os.ReadFile(realDeployed)
+	if err != nil || !strings.Contains(string(content), "NEW_KEY=2") {
+		t.Fatalf("expected realDeployed to contain NEW_KEY=2, got: %s", string(content))
+	}
+}
+
+func TestMigrateEnvFile_ConcurrentLocking(t *testing.T) {
+	tmpDir := t.TempDir()
+	deployedPath := filepath.Join(tmpDir, "concurrent_deployed.env")
+	templatePath := filepath.Join(tmpDir, "concurrent_template.env")
+
+	_ = os.WriteFile(deployedPath, []byte("BASE_KEY=initial\n"), 0600)
+	_ = os.WriteFile(templatePath, []byte("BASE_KEY=initial\nCONCURRENT_NEW=added\n"), 0600)
+
+	var wg sync.WaitGroup
+	errCount := 0
+	var mu sync.Mutex
+
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := MigrateEnvFile(deployedPath, templatePath, false)
+			if err != nil {
+				mu.Lock()
+				errCount++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+
+	if errCount > 0 {
+		t.Fatalf("expected 0 errors during concurrent migrations, got %d", errCount)
+	}
+
+	content, err := os.ReadFile(deployedPath)
+	if err != nil {
+		t.Fatalf("failed to read migrated file: %v", err)
+	}
+	if !strings.Contains(string(content), "CONCURRENT_NEW=added") {
+		t.Errorf("expected CONCURRENT_NEW=added in migrated file, got: %s", string(content))
 	}
 }

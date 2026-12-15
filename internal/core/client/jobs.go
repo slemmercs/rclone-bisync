@@ -52,7 +52,7 @@ func (c *RcloneClient) GetJobStatus(ctx context.Context, jobID int) (map[string]
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("query job status failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return nil, ExtractRCError("job/status", resp.StatusCode, body)
 	}
 
 	var res map[string]interface{}
@@ -64,7 +64,12 @@ func (c *RcloneClient) GetJobStatus(ctx context.Context, jobID int) (map[string]
 
 // StopJob stops a running job via /job/stop.
 func (c *RcloneClient) StopJob(ctx context.Context, jobID int) bool {
-	resp, _, err := c.post(ctx, "job/stop", map[string]interface{}{"jobid": jobID}, 10*time.Second)
+	policy := CallPolicy{
+		Idempotent: false,
+		Timeout:    10 * time.Second,
+		UseGrace:   false,
+	}
+	resp, _, err := c.postWithPolicy(ctx, "job/stop", map[string]interface{}{"jobid": jobID}, policy)
 	if err != nil {
 		return false
 	}

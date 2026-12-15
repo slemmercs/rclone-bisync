@@ -191,7 +191,9 @@ func (c *RcloneClient) postWithPolicy(ctx context.Context, endpoint string, payl
 				}
 			}
 			if attempt < maxAttempts-1 {
-				_ = c.sleep(ctx, backoffWithJitter(attempt, baseDelay))
+				if err := c.sleep(ctx, backoffWithJitter(attempt, baseDelay)); err != nil {
+					return nil, nil, err
+				}
 				continue
 			}
 			return nil, nil, err
@@ -209,7 +211,9 @@ func (c *RcloneClient) postWithPolicy(ctx context.Context, endpoint string, payl
 		if readErr != nil {
 			lastErr = fmt.Errorf("failed to read response: %w", readErr)
 			if policy.Idempotent && attempt < maxAttempts-1 {
-				_ = c.sleep(ctx, backoffWithJitter(attempt, baseDelay))
+				if err := c.sleep(ctx, backoffWithJitter(attempt, baseDelay)); err != nil {
+					return resp, nil, err
+				}
 				continue
 			}
 			return resp, nil, lastErr

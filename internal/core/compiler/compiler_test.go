@@ -258,6 +258,47 @@ func TestCompileVerboseFlags(t *testing.T) {
 	}
 }
 
+func TestCompileFlagsToParams_StrictBoolAndEmptyValues(t *testing.T) {
+	// 1. Invalid boolean values should fail validation
+	invalidBoolArgs := []string{"--dry-run=invalid_bool", "--resync=notabool"}
+	res, err := CompileFlagsToParams(invalidBoolArgs)
+	if err == nil {
+		t.Fatal("expected error for invalid boolean flag values")
+	}
+	if len(res.Errors) < 2 {
+		t.Fatalf("expected at least 2 error messages, got: %v", res.Errors)
+	}
+
+	// 2. Empty flag values should fail validation
+	emptyValArgs := []string{"--compare=", "--filters-file=", "--exclude", "", "--exclude", "   "}
+	resEmpty, errEmpty := CompileFlagsToParams(emptyValArgs)
+	if errEmpty == nil {
+		t.Fatal("expected error for empty flag values")
+	}
+	if len(resEmpty.Errors) < 4 {
+		t.Fatalf("expected at least 4 errors for empty flag values, got %d: %v", len(resEmpty.Errors), resEmpty.Errors)
+	}
+}
+
+func TestCanaryGuard_NonRegularFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	canaryPath := filepath.Join(tmpDir, "RCLONE_TEST")
+
+	// Create RCLONE_TEST as a directory instead of a regular file
+	if err := os.Mkdir(canaryPath, 0755); err != nil {
+		t.Fatalf("failed to create directory: %v", err)
+	}
+
+	args := []string{"--check-access"}
+	_, err := CompileBisyncPayload(args, tmpDir, "gdrive:", false, false, false)
+	if err == nil {
+		t.Fatal("expected canary guard to reject directory canary")
+	}
+	if !strings.Contains(err.Error(), "must be a regular file") {
+		t.Fatalf("expected 'must be a regular file' error, got: %v", err)
+	}
+}
+
 func TestCompileBisyncParams_MaxDelete(t *testing.T) {
 	tests := []struct {
 		name     string

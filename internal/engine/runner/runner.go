@@ -243,23 +243,25 @@ func (r *SyncRunner) RunWithError(
 
 	// Cancellation / timeout cleanup: ensure running job is stopped before releaseLock defer runs
 	if !monitorRes.Success && (ctx.Err() != nil || monitorRes.ErrorType == "JOB_TIMEOUT" || monitorRes.ErrorType == "TIMEOUT" || monitorRes.ErrorType == "MONITOR_ERROR") {
-		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		_ = r.Client.StopJob(stopCtx, jobID)
+		if r.Client != nil {
+			stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			_ = r.Client.StopJob(stopCtx, jobID)
 
-		// Poll GetJobStatus until confirmed finished or context elapsed to ensure subprocess is terminated before lock is freed
-	pollLoop:
-		for {
-			status, err := r.Client.GetJobStatus(stopCtx, jobID)
-			if err != nil || (status != nil && status["finished"] == true) {
-				break pollLoop
+			// Poll GetJobStatus until confirmed finished or context elapsed to ensure subprocess is terminated before lock is freed
+		pollLoop:
+			for {
+				status, err := r.Client.GetJobStatus(stopCtx, jobID)
+				if err != nil || (status != nil && status["finished"] == true) {
+					break pollLoop
+				}
+				select {
+				case <-stopCtx.Done():
+					break pollLoop
+				case <-time.After(50 * time.Millisecond):
+				}
 			}
-			select {
-			case <-stopCtx.Done():
-				break pollLoop
-			case <-time.After(50 * time.Millisecond):
-			}
+			cancel()
 		}
-		cancel()
 	}
 
 	duration := time.Since(startTime).Seconds()

@@ -109,6 +109,7 @@ type ResolutionAction struct {
 	Status     string         `json:"status"` // "pending", "completed", "failed", "rolled_back"
 	BackupPath string         `json:"backup_path,omitempty"`
 	BackupSide CandidateSide  `json:"backup_side,omitempty"`
+	TargetSide CandidateSide  `json:"target_side,omitempty"`
 	ExecutedAt *time.Time     `json:"executed_at,omitempty"`
 	Error      string         `json:"error,omitempty"`
 }
@@ -137,6 +138,7 @@ type WALEntry struct {
 	Step       string         `json:"step"` // "BACKUP_COMPLETED", "MUTATION_STARTED", "MUTATION_COMPLETED", "ROLLBACK_COMPLETED"
 	ItemPath   string         `json:"item_path"`
 	Type       ActionDecision `json:"type"`
+	TargetSide CandidateSide  `json:"target_side,omitempty"`
 	BackupPath string         `json:"backup_path,omitempty"`
 	IsDir      bool           `json:"is_dir,omitempty"`
 	BackupRef  string         `json:"backup_ref,omitempty"`

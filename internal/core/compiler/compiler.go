@@ -2,8 +2,6 @@ package compiler
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -115,6 +113,18 @@ type FlagCompilationResult struct {
 	Errors            []string               `json:"errors,omitempty"`
 }
 
+// parseStrictBoolFlag validates boolean CLI flag values, failing closed on malformed values.
+func parseStrictBoolFlag(flagName, rawVal string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(rawVal)) {
+	case "true", "1", "yes", "on", "t":
+		return true, nil
+	case "false", "0", "no", "off", "f":
+		return false, nil
+	default:
+		return false, fmt.Errorf("invalid boolean value %q for flag %s (expected true/false, 1/0)", rawVal, flagName)
+	}
+}
+
 // CompileFlagsToParams parses and compiles CLI flags into bisync parameters, engine config,
 // and backend options without requiring local filesystem presence or canary validation.
 func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
@@ -134,6 +144,8 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 				pattern := strings.TrimSpace(argsList[i])
 				if pattern != "" {
 					excludeRules = append(excludeRules, pattern)
+				} else {
+					errMsgs = append(errMsgs, "flag --exclude requires a non-empty value")
 				}
 				i++
 			} else {
@@ -172,10 +184,18 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 		// Helper to consume next argument as flag value if not using =
 		consumeValue := func() (string, bool) {
 			if hasEqual {
+				if strings.TrimSpace(flagVal) == "" {
+					errMsgs = append(errMsgs, fmt.Sprintf("flag %s requires a non-empty value", flagName))
+					return "", false
+				}
 				return flagVal, true
 			}
 			if i+1 < len(argsList) && !strings.HasPrefix(argsList[i+1], "-") {
 				i++
+				if strings.TrimSpace(argsList[i]) == "" {
+					errMsgs = append(errMsgs, fmt.Sprintf("flag %s requires a non-empty value", flagName))
+					return "", false
+				}
 				return argsList[i], true
 			}
 			errMsgs = append(errMsgs, fmt.Sprintf("flag %s requires a value", flagName))
@@ -189,15 +209,23 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 					i++
 				}
 			case TypeParamBool:
+				valBool := true
 				if hasEqual {
-					bisyncParams[mapping.TargetKey] = (flagVal == "true" || flagVal == "1")
-				} else {
-					bisyncParams[mapping.TargetKey] = true
+					var bErr error
+					valBool, bErr = parseStrictBoolFlag(flagName, flagVal)
+					if bErr != nil {
+						errMsgs = append(errMsgs, bErr.Error())
+					}
 				}
+				bisyncParams[mapping.TargetKey] = valBool
 			case TypeConfigBool:
 				valBool := true
 				if hasEqual {
-					valBool = (flagVal == "true" || flagVal == "1")
+					var bErr error
+					valBool, bErr = parseStrictBoolFlag(flagName, flagVal)
+					if bErr != nil {
+						errMsgs = append(errMsgs, bErr.Error())
+					}
 				}
 				if mapping.TargetKey == "Verbose" {
 					if valBool {
@@ -211,7 +239,11 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 			case TypeBackendBool:
 				valStr := "true"
 				if hasEqual {
-					valStr = strings.ToLower(strings.TrimSpace(flagVal))
+					b, bErr := parseStrictBoolFlag(flagName, flagVal)
+					if bErr != nil {
+						errMsgs = append(errMsgs, bErr.Error())
+					}
+					valStr = strconv.FormatBool(b)
 				}
 				backendOptions = append(backendOptions, fmt.Sprintf("%s=%s", mapping.TargetKey, valStr))
 			case TypeBackendStr:
@@ -296,83 +328,4 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 		err = fmt.Errorf("flag validation failed: %s", strings.Join(errMsgs, "; "))
 	}
 	return result, err
-}
-
-// CompileBisyncPayload translates CLI arguments into /sync/bisync parameters.
-// If any unrecognized or disallowed flags are encountered, it fails closed with an error.
-func CompileBisyncPayload(
-	argsList []string,
-	localPath string,
-	remotePath string,
-	resyncAttempt bool,
-	forceAttempt bool,
-	dryRunAttempt bool,
-) (map[string]interface{}, error) {
-	compiled, err := CompileFlagsToParams(argsList)
-	if err != nil {
-		return nil, err
-	}
-
-	// Fail closed on unrecognized flags
-	if len(compiled.UnrecognizedFlags) > 0 {
-		return nil, fmt.Errorf("unrecognized flag(s) rejected: %s", strings.Join(compiled.UnrecognizedFlags, ", "))
-	}
-
-	bisyncParams := compiled.Params
-	if bisyncParams == nil {
-		bisyncParams = make(map[string]interface{})
-	}
-	bisyncParams["path1"] = remotePath
-	bisyncParams["path2"] = localPath
-	if resyncAttempt {
-		bisyncParams["resync"] = true
-	} else if _, ok := bisyncParams["resync"]; !ok {
-		bisyncParams["resync"] = false
-	}
-	if forceAttempt {
-		bisyncParams["force"] = true
-	} else if _, ok := bisyncParams["force"]; !ok {
-		bisyncParams["force"] = false
-	}
-	if dryRunAttempt {
-		bisyncParams["dryRun"] = true
-	} else if _, ok := bisyncParams["dryRun"]; !ok {
-		bisyncParams["dryRun"] = false
-	}
-
-	// Attach backend connection string options to path1
-	if len(compiled.BackendOptions) > 0 {
-		currRemote := bisyncParams["path1"].(string)
-		if colonIdx := strings.Index(currRemote, ":"); colonIdx != -1 {
-			baseRemote := currRemote[:colonIdx]
-			subPath := currRemote[colonIdx+1:]
-			optsStr := strings.Join(compiled.BackendOptions, ",")
-			bisyncParams["path1"] = fmt.Sprintf("%s,%s:%s", baseRemote, optsStr, subPath)
-		}
-	}
-
-	// Strict Canary Guard
-	if checkAccess, ok := bisyncParams["checkAccess"].(bool); ok && checkAccess {
-		testFile := filepath.Join(localPath, "RCLONE_TEST")
-		if _, err := os.Stat(testFile); os.IsNotExist(err) {
-			return nil, fmt.Errorf("safety guard triggered: --check-access is enabled, but '%s' was not found - aborting sync to prevent unintended deletions or sync of an unmounted filesystem", testFile)
-		}
-	}
-
-	// Ensure filtersFile is an absolute path if explicitly provided
-	if ff, ok := bisyncParams["filtersFile"].(string); ok && ff != "" {
-		if abs, err := filepath.Abs(ff); err == nil {
-			bisyncParams["filtersFile"] = abs
-		}
-	}
-
-	if len(compiled.Filter) > 0 {
-		bisyncParams["_filter"] = compiled.Filter
-	}
-
-	if len(compiled.Config) > 0 {
-		bisyncParams["_config"] = compiled.Config
-	}
-
-	return bisyncParams, nil
 }

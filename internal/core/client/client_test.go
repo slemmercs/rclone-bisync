@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -1473,6 +1474,8 @@ func TestValidateDestructivePath(t *testing.T) {
 		{"gdrive:", "folder/../escape", false},
 		{"gdrive:", "folder/../../etc/passwd", false},
 		{"-injected-flag", "valid/path", false},
+		{"", "valid/path", false},
+		{"   ", "valid/path", false},
 	}
 
 	for _, c := range cases {
@@ -1482,5 +1485,75 @@ func TestValidateDestructivePath(t *testing.T) {
 		} else if !c.valid && err == nil {
 			t.Errorf("expected invalid path for fs=%q, remote=%q, got nil error", c.fs, c.remote)
 		}
+	}
+}
+
+func TestDestructiveOperations_ValidationAndRCError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error": "not found on server"}`))
+	}))
+	defer server.Close()
+
+	c := NewRcloneClient(server.URL, "user", "pass")
+
+	// 1. DeleteFile path traversal rejection
+	if _, err := c.DeleteFile(context.Background(), "gdrive:", "../escape.txt"); err == nil {
+		t.Fatal("expected DeleteFile to reject path traversal")
+	}
+
+	// 2. PurgeDir root wipe rejection
+	if _, err := c.PurgeDir(context.Background(), "gdrive:", ""); err == nil {
+		t.Fatal("expected PurgeDir to reject empty/root remote")
+	}
+
+	// 3. DeleteFile non-200 returns *RCError
+	_, err := c.DeleteFile(context.Background(), "gdrive:", "missing.txt")
+	if err == nil {
+		t.Fatal("expected error on 404")
+	}
+	var rcErr *RCError
+	if !errors.As(err, &rcErr) {
+		t.Fatalf("expected *RCError from DeleteFile, got %T: %v", err, err)
+	}
+	if rcErr.Status != http.StatusNotFound {
+		t.Errorf("expected status 404, got %d", rcErr.Status)
+	}
+
+	// 4. PurgeDir non-200 returns *RCError
+	_, err = c.PurgeDir(context.Background(), "gdrive:", "missing_dir")
+	if err == nil {
+		t.Fatal("expected error on 404")
+	}
+	if !errors.As(err, &rcErr) {
+		t.Fatalf("expected *RCError from PurgeDir, got %T: %v", err, err)
+	}
+}
+
+func TestStopJob_NonIdempotentPolicy(t *testing.T) {
+	var callCount atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount.Add(1)
+		hj, ok := w.(http.Hijacker)
+		if ok {
+			conn, _, _ := hj.Hijack()
+			_ = conn.Close()
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer ts.Close()
+
+	c := NewRcloneClient(ts.URL, "user", "pass")
+	c.MaxRetries = 3
+	c.BaseDelay = 5 * time.Millisecond
+
+	// StopJob should not retry when connection is dropped
+	ok := c.StopJob(context.Background(), 999)
+	if ok {
+		t.Fatal("expected StopJob to return false on connection error")
+	}
+	if got := callCount.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 attempt for non-idempotent StopJob, got %d", got)
 	}
 }

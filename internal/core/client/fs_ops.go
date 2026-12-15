@@ -62,6 +62,9 @@ func ValidateDestructivePath(fs, remote string) error {
 		}
 	}
 	cleanFs := strings.TrimSpace(fs)
+	if cleanFs == "" {
+		return fmt.Errorf("destructive operation with empty fs identifier is forbidden")
+	}
 	if strings.HasPrefix(cleanFs, "-") {
 		return fmt.Errorf("invalid fs identifier %q: leading hyphens forbidden", fs)
 	}
@@ -91,7 +94,8 @@ func (c *RcloneClient) ListDirectory(ctx context.Context, remote, path string) D
 		return listing
 	}
 	if resp.StatusCode != http.StatusOK {
-		listing.Error = fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(body))
+		rcErr := ExtractRCError("operations/list", resp.StatusCode, body)
+		listing.Error = rcErr.Error()
 		return listing
 	}
 
@@ -278,7 +282,7 @@ func (c *RcloneClient) CopyFile(ctx context.Context, srcFs, srcRemote, dstFs, ds
 		return false, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("copyfile failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return false, ExtractRCError("operations/copyfile", resp.StatusCode, body)
 	}
 	return true, nil
 }
@@ -304,13 +308,16 @@ func (c *RcloneClient) CopyDir(ctx context.Context, srcFs, dstFs string, exclude
 		return false, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("copy dir failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return false, ExtractRCError("sync/copy", resp.StatusCode, body)
 	}
 	return true, nil
 }
 
 // DeleteFile calls /operations/deletefile to delete a single file.
 func (c *RcloneClient) DeleteFile(ctx context.Context, fs, remote string) (bool, error) {
+	if err := ValidateDestructivePath(fs, remote); err != nil {
+		return false, err
+	}
 	cleanFs := NormalizeFs(fs)
 	payload := map[string]string{
 		"fs":     cleanFs,
@@ -326,13 +333,16 @@ func (c *RcloneClient) DeleteFile(ctx context.Context, fs, remote string) (bool,
 		return false, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("deletefile failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return false, ExtractRCError("operations/deletefile", resp.StatusCode, body)
 	}
 	return true, nil
 }
 
 // PurgeDir calls /operations/purge to delete an entire directory.
 func (c *RcloneClient) PurgeDir(ctx context.Context, fs, remote string) (bool, error) {
+	if err := ValidateDestructivePath(fs, remote); err != nil {
+		return false, err
+	}
 	cleanFs := NormalizeFs(fs)
 	payload := map[string]string{
 		"fs":     cleanFs,
@@ -348,7 +358,7 @@ func (c *RcloneClient) PurgeDir(ctx context.Context, fs, remote string) (bool, e
 		return false, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("purge failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return false, ExtractRCError("operations/purge", resp.StatusCode, body)
 	}
 	return true, nil
 }
@@ -356,9 +366,17 @@ func (c *RcloneClient) PurgeDir(ctx context.Context, fs, remote string) (bool, e
 // Mkdir calls /operations/mkdir to create a directory on a remote.
 func (c *RcloneClient) Mkdir(ctx context.Context, fs, remote string) (bool, error) {
 	cleanFs := NormalizeFs(fs)
+	cleanRemote := strings.Trim(strings.TrimSpace(remote), "/")
+	if cleanRemote != "" && strings.Contains(cleanRemote, "..") {
+		for _, seg := range strings.Split(cleanRemote, "/") {
+			if seg == ".." {
+				return false, fmt.Errorf("path traversal (..) is forbidden in remote path %q", remote)
+			}
+		}
+	}
 	payload := map[string]string{
 		"fs":     cleanFs,
-		"remote": strings.Trim(remote, "/"),
+		"remote": cleanRemote,
 	}
 	policy := CallPolicy{
 		Idempotent: false,
@@ -370,7 +388,7 @@ func (c *RcloneClient) Mkdir(ctx context.Context, fs, remote string) (bool, erro
 		return false, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("mkdir failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return false, ExtractRCError("operations/mkdir", resp.StatusCode, body)
 	}
 	return true, nil
 }

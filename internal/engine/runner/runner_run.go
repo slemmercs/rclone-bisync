@@ -16,8 +16,10 @@ func (r *SyncRunner) prepareRun(runID string) (profID, profName string) {
 	profID, profName = r.profileIdentity()
 	if r.FSM == nil {
 		r.FSM = engine.NewSyncFSM(profID, engine.StateIdle)
-	} else if r.FSM.Current() == engine.StateCompleted || r.FSM.Current() == engine.StateAborted || r.FSM.Current() == engine.StateReviewRequired {
-		_ = r.FSM.Reset()
+	} else if r.FSM.Current() != engine.StateIdle {
+		if err := r.FSM.Reset(); err != nil {
+			r.FSM = engine.NewSyncFSM(profID, engine.StateIdle)
+		}
 	}
 	_, _ = r.FSM.Transition(engine.StateQueued, runID, "sync dispatched", "")
 	return profID, profName

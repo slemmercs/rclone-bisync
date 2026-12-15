@@ -13,10 +13,18 @@ import (
 
 type mockRemoteClient struct {
 	copyFileFunc          func(ctx context.Context, srcFs, srcRemote, dstFs, dstRemote string) (bool, error)
+	copyDirFunc           func(ctx context.Context, srcFs, dstFs string, excludeRules ...[]string) (bool, error)
 	deleteFileFunc        func(ctx context.Context, fs, remote string) (bool, error)
 	mkdirFunc             func(ctx context.Context, fs, remote string) (bool, error)
 	purgeDirFunc          func(ctx context.Context, fs, remote string) (bool, error)
 	listRemoteEntriesFunc func(ctx context.Context, remote, path string) ([]models.RemoteDirEntry, error)
+}
+
+func (m *mockRemoteClient) CopyDir(ctx context.Context, srcFs, dstFs string, excludeRules ...[]string) (bool, error) {
+	if m.copyDirFunc != nil {
+		return m.copyDirFunc(ctx, srcFs, dstFs, excludeRules...)
+	}
+	return true, nil
 }
 
 func (m *mockRemoteClient) CopyFile(ctx context.Context, srcFs, srcRemote, dstFs, dstRemote string) (bool, error) {
@@ -437,5 +445,99 @@ func TestBackup_SymlinkConfinement(t *testing.T) {
 	_, err := ResolveSafePath(jailRoot, "symlink_escape")
 	if err == nil {
 		t.Fatal("expected symlink escape outside root to be rejected, got nil")
+	}
+}
+
+func TestBackup_LocalBackup_SymlinkEscape(t *testing.T) {
+	tmpDir := t.TempDir()
+	srcDir := filepath.Join(tmpDir, "source")
+	backupDir := filepath.Join(tmpDir, "backups")
+	outsideDir := filepath.Join(tmpDir, "outside")
+	_ = os.MkdirAll(srcDir, 0755)
+	_ = os.MkdirAll(outsideDir, 0755)
+
+	secretFile := filepath.Join(outsideDir, "secret.txt")
+	_ = os.WriteFile(secretFile, []byte("forbidden data"), 0600)
+
+	// Symlink inside srcDir pointing to outsideDir
+	symlinkPath := filepath.Join(srcDir, "bad_link")
+	_ = os.Symlink(secretFile, symlinkPath)
+
+	_, err := LocalBackup(srcDir, backupDir, "sess-symlink", "source")
+	if err == nil {
+		t.Fatal("expected LocalBackup to reject directory containing escaping symlink")
+	}
+}
+
+func TestBackup_RemoteDirectory_BackupAndRestore(t *testing.T) {
+	ctx := context.Background()
+	var copiedDirSrc, copiedDirDst string
+	mock := &mockRemoteClient{
+		copyDirFunc: func(ctx context.Context, srcFs, dstFs string, excludeRules ...[]string) (bool, error) {
+			copiedDirSrc = srcFs
+			copiedDirDst = dstFs
+			return true, nil
+		},
+	}
+
+	backupPath, err := RemoteBackupItem(ctx, mock, "gdrive:", "data/subfolder", "sess-dir-1", true)
+	if err != nil {
+		t.Fatalf("RemoteBackupItem dir failed: %v", err)
+	}
+	expectedBackup := ".review_backups/sess-dir-1/data/subfolder"
+	if backupPath != expectedBackup {
+		t.Fatalf("expected backupPath %s, got %s", expectedBackup, backupPath)
+	}
+	if copiedDirSrc != "gdrive:data/subfolder" || copiedDirDst != "gdrive:"+expectedBackup {
+		t.Fatalf("unexpected copy dir arguments: src=%s, dst=%s", copiedDirSrc, copiedDirDst)
+	}
+
+	// Test Restore
+	if err := RestoreRemoteBackup(ctx, mock, "gdrive:", expectedBackup, "data/subfolder", true); err != nil {
+		t.Fatalf("RestoreRemoteBackup dir failed: %v", err)
+	}
+	if copiedDirSrc != "gdrive:"+expectedBackup || copiedDirDst != "gdrive:data/subfolder" {
+		t.Fatalf("unexpected restore dir arguments: src=%s, dst=%s", copiedDirSrc, copiedDirDst)
+	}
+}
+
+func TestFormatRemoteFs_Subpaths(t *testing.T) {
+	cases := []struct {
+		input    string
+		expected string
+	}{
+		{"gdrive", "gdrive:"},
+		{"gdrive:", "gdrive:"},
+		{"gdrive:bucket/subpath", "gdrive:bucket/subpath"},
+		{"myremote:path/to/folder", "myremote:path/to/folder"},
+		{"/var/local/dir", "/var/local/dir"},
+		{"./relative/dir", "./relative/dir"},
+	}
+	for _, tc := range cases {
+		got := FormatRemoteFs(tc.input)
+		if got != tc.expected {
+			t.Errorf("FormatRemoteFs(%q) = %q, want %q", tc.input, got, tc.expected)
+		}
+	}
+}
+
+func TestJoinRemoteFs_Conventions(t *testing.T) {
+	cases := []struct {
+		remoteFs string
+		relPath  string
+		expected string
+	}{
+		{"gdrive:", "folder/file.txt", "gdrive:folder/file.txt"},
+		{"gdrive:bucket", "folder/file.txt", "gdrive:bucket/folder/file.txt"},
+		{"gdrive:bucket/", "folder/file.txt", "gdrive:bucket/folder/file.txt"},
+		{"gdrive:", "", "gdrive:"},
+		{"gdrive:", ".", "gdrive:"},
+		{"/var/tmp", "file.txt", filepath.Join("/var/tmp", "file.txt")},
+	}
+	for _, tc := range cases {
+		got := joinRemoteFs(tc.remoteFs, tc.relPath)
+		if got != tc.expected {
+			t.Errorf("joinRemoteFs(%q, %q) = %q, want %q", tc.remoteFs, tc.relPath, got, tc.expected)
+		}
 	}
 }

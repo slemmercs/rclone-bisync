@@ -114,7 +114,7 @@ func (c *RcloneClient) ValidateCredentials(ctx context.Context) error {
 		return fmt.Errorf("invalid daemon credentials: HTTP %d", resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("daemon responded with HTTP %d: %s", resp.StatusCode, string(body))
+		return ExtractRCError("core/stats", resp.StatusCode, body)
 	}
 	return nil
 }
