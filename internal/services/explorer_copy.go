@@ -46,19 +46,15 @@ func copyLocalDirRecursive(srcDir, dstDir string) error {
 			return nil
 		}
 		rel, err := filepath.Rel(cleanSrc, p)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		if err != nil || strings.HasPrefix(rel, "..") {
 			return err
 		}
 		if rel == "." {
-			relDst, err := filepath.Rel(filepath.Dir(cleanDst), cleanDst)
-			if err != nil || relDst == ".." || strings.HasPrefix(relDst, ".."+string(os.PathSeparator)) || filepath.IsAbs(relDst) {
-				return fmt.Errorf("destination directory traversal forbidden")
-			}
 			return os.MkdirAll(cleanDst, 0750)
 		}
 		target := filepath.Join(cleanDst, rel)
 		targetRel, err := filepath.Rel(cleanDst, target)
-		if err != nil || targetRel == ".." || strings.HasPrefix(targetRel, ".."+string(os.PathSeparator)) || filepath.IsAbs(targetRel) {
+		if err != nil || strings.HasPrefix(targetRel, "..") {
 			return fmt.Errorf("target path escapes destination directory")
 		}
 		if fi.IsDir() {
@@ -74,7 +70,7 @@ func copyLocalFile(src, dst string) error {
 
 	srcDir := filepath.Dir(cleanSrc)
 	relSrc, err := filepath.Rel(srcDir, cleanSrc)
-	if err != nil || relSrc == ".." || strings.HasPrefix(relSrc, ".."+string(os.PathSeparator)) || filepath.IsAbs(relSrc) {
+	if err != nil || strings.HasPrefix(relSrc, "..") {
 		return fmt.Errorf("source path traversal forbidden")
 	}
 
@@ -88,7 +84,7 @@ func copyLocalFile(src, dst string) error {
 	dstDir := filepath.Dir(cleanDst)
 	cleanDstDir := filepath.Clean(dstDir)
 	relDstDir, err := filepath.Rel(filepath.Dir(cleanDstDir), cleanDstDir)
-	if err != nil || relDstDir == ".." || strings.HasPrefix(relDstDir, ".."+string(os.PathSeparator)) || filepath.IsAbs(relDstDir) {
+	if err != nil || strings.HasPrefix(relDstDir, "..") {
 		return fmt.Errorf("destination directory traversal forbidden")
 	}
 	if err := os.MkdirAll(cleanDstDir, 0750); err != nil {
@@ -96,7 +92,7 @@ func copyLocalFile(src, dst string) error {
 	}
 
 	relDst, err := filepath.Rel(cleanDstDir, cleanDst)
-	if err != nil || relDst == ".." || strings.HasPrefix(relDst, ".."+string(os.PathSeparator)) || filepath.IsAbs(relDst) {
+	if err != nil || strings.HasPrefix(relDst, "..") {
 		return fmt.Errorf("destination path traversal forbidden")
 	}
 	// #nosec G304 - internal caller within jailed path
@@ -160,11 +156,17 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 		if !ok {
 			return models.CopyResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
 		}
-		cleanBaseSrc = filepath.Clean(baseSrc)
+		cleanBaseSrc = filepath.Clean(rawBase)
+		if strings.HasPrefix(cleanBaseSrc, "~") {
+			home, _ := os.UserHomeDir()
+			cleanBaseSrc = filepath.Join(home, strings.TrimPrefix(cleanBaseSrc, "~"))
+		}
+		cleanBaseSrc, _ = filepath.Abs(cleanBaseSrc)
 		relSrc, err := filepath.Rel(cleanBaseSrc, targetSrc)
-		if err != nil || relSrc == ".." || strings.HasPrefix(relSrc, ".."+string(os.PathSeparator)) || filepath.IsAbs(relSrc) {
+		if err != nil || strings.HasPrefix(relSrc, "..") {
 			return models.CopyResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
 		}
+		_ = baseSrc
 		srcPrefix := cleanBaseSrc + string(filepath.Separator)
 		if targetSrc != cleanBaseSrc && !strings.HasPrefix(targetSrc, srcPrefix) {
 			return models.CopyResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
@@ -214,11 +216,17 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 		if !ok {
 			return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
 		}
-		cleanBaseDst = filepath.Clean(baseDst)
+		cleanBaseDst = filepath.Clean(rawBase)
+		if strings.HasPrefix(cleanBaseDst, "~") {
+			home, _ := os.UserHomeDir()
+			cleanBaseDst = filepath.Join(home, strings.TrimPrefix(cleanBaseDst, "~"))
+		}
+		cleanBaseDst, _ = filepath.Abs(cleanBaseDst)
 		relDst, err := filepath.Rel(cleanBaseDst, targetDst)
-		if err != nil || relDst == ".." || strings.HasPrefix(relDst, ".."+string(os.PathSeparator)) || filepath.IsAbs(relDst) {
+		if err != nil || strings.HasPrefix(relDst, "..") {
 			return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
 		}
+		_ = baseDst
 		dstPrefix := cleanBaseDst + string(filepath.Separator)
 		if targetDst != cleanBaseDst && !strings.HasPrefix(targetDst, dstPrefix) {
 			return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
@@ -288,11 +296,11 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 	if srcIsLocal && dstIsLocal && e.Client == nil {
 		if isDir {
 			relSrcDir, err := filepath.Rel(cleanBaseSrc, srcFs)
-			if err != nil || relSrcDir == ".." || strings.HasPrefix(relSrcDir, ".."+string(os.PathSeparator)) || filepath.IsAbs(relSrcDir) {
+			if err != nil || strings.HasPrefix(relSrcDir, "..") {
 				return models.CopyResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
 			}
 			relDstDir, err := filepath.Rel(cleanBaseDst, dstFs)
-			if err != nil || relDstDir == ".." || strings.HasPrefix(relDstDir, ".."+string(os.PathSeparator)) || filepath.IsAbs(relDstDir) {
+			if err != nil || strings.HasPrefix(relDstDir, "..") {
 				return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
 			}
 			if err := copyLocalDirRecursive(srcFs, dstFs); err != nil {
@@ -302,12 +310,12 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 		}
 		srcJoined := filepath.Join(srcFs, srcFile)
 		relSrcJoined, err := filepath.Rel(cleanBaseSrc, srcJoined)
-		if err != nil || relSrcJoined == ".." || strings.HasPrefix(relSrcJoined, ".."+string(os.PathSeparator)) || filepath.IsAbs(relSrcJoined) {
+		if err != nil || strings.HasPrefix(relSrcJoined, "..") {
 			return models.CopyResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
 		}
 		dstJoined := filepath.Join(dstFs, dstFile)
 		relDstJoined, err := filepath.Rel(cleanBaseDst, dstJoined)
-		if err != nil || relDstJoined == ".." || strings.HasPrefix(relDstJoined, ".."+string(os.PathSeparator)) || filepath.IsAbs(relDstJoined) {
+		if err != nil || strings.HasPrefix(relDstJoined, "..") {
 			return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
 		}
 		if err := copyLocalFile(srcJoined, dstJoined); err != nil {
