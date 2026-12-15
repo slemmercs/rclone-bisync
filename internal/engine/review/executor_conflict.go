@@ -90,18 +90,30 @@ func (e *ResolutionExecutor) executeConflict(ctx context.Context, session *model
 		altRemotePath := filepath.Join(filepath.Dir(cand.Path), altName)
 
 		if e.Client != nil {
-			e.logWAL(session.ID, actionID, "MUTATION_STARTED", cand.Path, cand.Decision, "", false, "", action.TargetSide)
+			backupPath, bErr := RemoteBackup(ctx, e.Client, e.RemoteName, cand.Path, session.ID)
+			if bErr != nil {
+				if ClassifyError(bErr) != ErrorClassIdempotent {
+					errMsg := fmt.Sprintf("remote backup failed before keep-both: %v", bErr)
+					e.logWAL(session.ID, actionID, "BACKUP_FAILED", cand.Path, cand.Decision, "", false, errMsg, action.TargetSide)
+					return errors.New(errMsg)
+				}
+			} else {
+				action.BackupPath = backupPath
+				e.logWAL(session.ID, actionID, "BACKUP_COMPLETED", cand.Path, cand.Decision, backupPath, false, "", action.TargetSide)
+			}
+
+			e.logWAL(session.ID, actionID, "MUTATION_STARTED", cand.Path, cand.Decision, action.BackupPath, false, "", action.TargetSide)
 			if ok, err := e.Client.CopyFile(ctx, e.RemoteFs(), cand.Path, e.RemoteFs(), altRemotePath); err != nil || !ok {
 				errMsg := fmt.Sprintf("preserve both on remote failed: %v", err)
-				e.logWAL(session.ID, actionID, "MUTATION_FAILED", cand.Path, cand.Decision, "", false, errMsg, action.TargetSide)
+				e.logWAL(session.ID, actionID, "MUTATION_FAILED", cand.Path, cand.Decision, action.BackupPath, false, errMsg, action.TargetSide)
 				return errors.New(errMsg)
 			}
 			if ok, err := e.Client.CopyFile(ctx, e.LocalRoot, cand.Path, e.RemoteFs(), cand.Path); err != nil || !ok {
 				errMsg := fmt.Sprintf("overwrite primary remote with local failed: %v", err)
-				e.logWAL(session.ID, actionID, "MUTATION_FAILED", cand.Path, cand.Decision, "", false, errMsg, action.TargetSide)
+				e.logWAL(session.ID, actionID, "MUTATION_FAILED", cand.Path, cand.Decision, action.BackupPath, false, errMsg, action.TargetSide)
 				return errors.New(errMsg)
 			}
-			e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, "", false, "", action.TargetSide)
+			e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, action.BackupPath, false, "", action.TargetSide)
 		}
 	}
 

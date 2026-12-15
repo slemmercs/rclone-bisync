@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -364,5 +365,44 @@ func TestMigrateEnvFile_SymlinkPreservation(t *testing.T) {
 	content, err := os.ReadFile(realDeployed)
 	if err != nil || !strings.Contains(string(content), "NEW_KEY=2") {
 		t.Fatalf("expected realDeployed to contain NEW_KEY=2, got: %s", string(content))
+	}
+}
+
+func TestMigrateEnvFile_ConcurrentLocking(t *testing.T) {
+	tmpDir := t.TempDir()
+	deployedPath := filepath.Join(tmpDir, "concurrent_deployed.env")
+	templatePath := filepath.Join(tmpDir, "concurrent_template.env")
+
+	_ = os.WriteFile(deployedPath, []byte("BASE_KEY=initial\n"), 0600)
+	_ = os.WriteFile(templatePath, []byte("BASE_KEY=initial\nCONCURRENT_NEW=added\n"), 0600)
+
+	var wg sync.WaitGroup
+	errCount := 0
+	var mu sync.Mutex
+
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := MigrateEnvFile(deployedPath, templatePath, false)
+			if err != nil {
+				mu.Lock()
+				errCount++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+
+	if errCount > 0 {
+		t.Fatalf("expected 0 errors during concurrent migrations, got %d", errCount)
+	}
+
+	content, err := os.ReadFile(deployedPath)
+	if err != nil {
+		t.Fatalf("failed to read migrated file: %v", err)
+	}
+	if !strings.Contains(string(content), "CONCURRENT_NEW=added") {
+		t.Errorf("expected CONCURRENT_NEW=added in migrated file, got: %s", string(content))
 	}
 }

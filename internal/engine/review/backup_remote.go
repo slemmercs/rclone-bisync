@@ -20,7 +20,7 @@ func FormatRemoteFs(remote string) string {
 	if strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, ".") {
 		return strings.TrimSuffix(clean, ":")
 	}
-	if !strings.HasSuffix(clean, ":") {
+	if !strings.Contains(clean, ":") {
 		return clean + ":"
 	}
 	return clean
@@ -31,8 +31,11 @@ func joinRemoteFs(remoteFs, path string) string {
 	if cleanPath == "" || cleanPath == "." {
 		return remoteFs
 	}
-	if strings.HasSuffix(remoteFs, ":") {
-		return remoteFs + cleanPath
+	if strings.Contains(remoteFs, ":") {
+		if strings.HasSuffix(remoteFs, ":") || strings.HasSuffix(remoteFs, "/") {
+			return remoteFs + cleanPath
+		}
+		return remoteFs + "/" + cleanPath
 	}
 	return filepath.Join(remoteFs, cleanPath)
 }

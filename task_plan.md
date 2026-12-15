@@ -32,6 +32,21 @@ Resolve all 18 verified code audit findings across Batch A and Batch B, enforcin
     - Unit tests in `internal/engine/review/...` and sandbox integration tests
   - **Verification**: `go test -race -count=1 ./internal/engine/review/... ./tests/integration -run TestRcloneSandbox_Idempotent404Handling`
 
+- [x] Task 2b: Batch B Audit Remediation & Batch A/B Regression Tests
+  - **Scope**:
+    - `internal/engine/review/executor_conflict.go`
+    - `internal/engine/review/rollback.go`
+    - `internal/engine/review/backup_remote.go`
+    - `internal/engine/review/journal.go`
+    - `internal/engine/review/journal_reconcile.go`
+    - `internal/engine/review/backup_test.go`
+    - `internal/engine/review/executor_test.go`
+    - `internal/engine/review/journal_test.go`
+    - `internal/core/client/operations.go`
+    - `internal/core/client/operations_test.go`
+    - `internal/config/config_test.go`
+  - **Verification**: `go test -race -count=1 ./internal/core/... ./internal/config/... ./internal/engine/review/... && ./scripts/check.sh all`
+
 - [ ] Task 3: Batch B Hardening — SyncRunner FSM, Review Session & Completion Lifecycle
   - **Scope**:
     - `internal/engine/runner/runner_run.go`
@@ -45,3 +60,4 @@ Resolve all 18 verified code audit findings across Batch A and Batch B, enforcin
 - 2026-12-15: Initialized unified audit remediation plan for Batch A & Batch B.
 - 2026-12-15: Completed Task 1 (Batch A core client, security, compiler, config, main).
 - 2026-12-15: Completed Task 2 (Batch B review engine hardening: TargetSide WAL tracking, RemoteDirCopier backup/restore, fail-closed remote backup errors, detached rollback context, symlink confinement).
+- 2026-12-15: Completed Task 2b (Batch B audit findings BUG-B1 through BUG-B5 resolved with regression tests; Batch A MoveDir traversal fix and concurrency/destructive path regression tests added; all 8 quality gate stages passed).

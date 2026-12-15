@@ -41,6 +41,17 @@ Resolve all 18 verified adversarial code audit findings across Batch A (`interna
 - `internal/engine/review/executor.go`: Record TargetSide; fail-closed on non-404 RemoteBackup error.
 - `internal/engine/review/rollback.go`: Detached rbCtx; restore directories with CopyDir; rollback via TargetSide.
 
+### Task 2b Files (Batch B Audit Remediation & Batch A/B Regression Tests)
+- `internal/engine/review/executor_conflict.go`: Capture remote backup on `DecisionKeepBoth` before overwriting remote; record `altRemotePath`.
+- `internal/engine/review/rollback.go`: Revert `DecisionKeepBoth` by restoring primary path and deleting `altRemotePath`; fail closed when `fullLocal == ""` on local rollback.
+- `internal/engine/review/backup_remote.go`: Fix `FormatRemoteFs` subpath handling; enforce forward-slash joining in `joinRemoteFs`.
+- `internal/engine/review/journal.go`: Track in-flight `MUTATION_STARTED` entries as `Status: "interrupted"` in `RecoverInterruptedActions`.
+- `internal/engine/review/backup_test.go`: Add `TestFormatRemoteFs_Subpaths` and `TestJoinRemoteFs_Conventions`.
+- `internal/engine/review/executor_test.go`: Add `TestExecutor_RollbackKeepBoth` and `TestRollbackSession_UnsafePathFailsClosed`.
+- `internal/engine/review/journal_test.go`: Add `TestRecoverInterruptedActions_InFlightCrash`.
+- `internal/core/client/operations_test.go`: Add `TestOperations_ValidateDestructivePath_PreventsCalls`.
+- `internal/config/config_test.go`: Add `TestMigrateEnvFile_ConcurrentLocking`.
+
 ### Task 3 Files (Batch B — `internal/engine/runner`)
 - `internal/engine/runner/runner_run.go`: Reset non-IDLE FSM states (COMPLETED, FAILED, ABORTED, REVIEW_REQUIRED).
 - `internal/engine/runner/runner_review_session.go`: File lock around activeReviewFile; preserve RESOLVED status.
@@ -56,4 +67,5 @@ Resolve all 18 verified adversarial code audit findings across Batch A (`interna
 ## Implementation Order
 1. Task 1: Batch A Hardening (Core Client, Security, Compiler, Config, main.go) + tests.
 2. Task 2: Batch B Review Engine Hardening (Review models, WAL, Backup, Executor, Rollback) + tests.
-3. Task 3: Batch B SyncRunner Hardening (FSM reset, Session lock, Success cleanup) + tests.
+3. Task 2b: Batch B Audit Remediation & Batch A/B Regression Tests.
+4. Task 3: Batch B SyncRunner Hardening (FSM reset, Session lock, Success cleanup) + tests.

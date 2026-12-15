@@ -500,3 +500,44 @@ func TestBackup_RemoteDirectory_BackupAndRestore(t *testing.T) {
 		t.Fatalf("unexpected restore dir arguments: src=%s, dst=%s", copiedDirSrc, copiedDirDst)
 	}
 }
+
+func TestFormatRemoteFs_Subpaths(t *testing.T) {
+	cases := []struct {
+		input    string
+		expected string
+	}{
+		{"gdrive", "gdrive:"},
+		{"gdrive:", "gdrive:"},
+		{"gdrive:bucket/subpath", "gdrive:bucket/subpath"},
+		{"myremote:path/to/folder", "myremote:path/to/folder"},
+		{"/var/local/dir", "/var/local/dir"},
+		{"./relative/dir", "./relative/dir"},
+	}
+	for _, tc := range cases {
+		got := FormatRemoteFs(tc.input)
+		if got != tc.expected {
+			t.Errorf("FormatRemoteFs(%q) = %q, want %q", tc.input, got, tc.expected)
+		}
+	}
+}
+
+func TestJoinRemoteFs_Conventions(t *testing.T) {
+	cases := []struct {
+		remoteFs string
+		relPath  string
+		expected string
+	}{
+		{"gdrive:", "folder/file.txt", "gdrive:folder/file.txt"},
+		{"gdrive:bucket", "folder/file.txt", "gdrive:bucket/folder/file.txt"},
+		{"gdrive:bucket/", "folder/file.txt", "gdrive:bucket/folder/file.txt"},
+		{"gdrive:", "", "gdrive:"},
+		{"gdrive:", ".", "gdrive:"},
+		{"/var/tmp", "file.txt", filepath.Join("/var/tmp", "file.txt")},
+	}
+	for _, tc := range cases {
+		got := joinRemoteFs(tc.remoteFs, tc.relPath)
+		if got != tc.expected {
+			t.Errorf("joinRemoteFs(%q, %q) = %q, want %q", tc.remoteFs, tc.relPath, got, tc.expected)
+		}
+	}
+}

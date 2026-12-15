@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -47,9 +48,11 @@ func RollbackSession(ctx context.Context, session *models.ReviewSession, executo
 				}
 			} else {
 				// Local file backup
-				if _, err := os.Stat(action.BackupPath); err != nil {
+				if fullLocal == "" {
+					itemErr = fmt.Errorf("cannot restore local backup: unsafe or invalid item path %q", action.ItemPath)
+				} else if _, err := os.Stat(action.BackupPath); err != nil {
 					itemErr = fmt.Errorf("local backup file missing: %s: %w", action.BackupPath, err)
-				} else if fullLocal != "" {
+				} else {
 					if err := RestoreLocalBackup(action.BackupPath, fullLocal); err != nil {
 						itemErr = fmt.Errorf("failed restoring local backup %s: %w", action.BackupPath, err)
 					}
@@ -95,12 +98,12 @@ func RollbackSession(ctx context.Context, session *models.ReviewSession, executo
 			if targetSide == models.SideLocal {
 				// Original deletion was on Local; restore copied Remote -> Local.
 				// Rollback must remove the restored local copy only!
-				if fullLocal != "" {
-					if action.IsDir {
-						_ = os.RemoveAll(fullLocal)
-					} else {
-						_ = os.Remove(fullLocal)
-					}
+				if fullLocal == "" {
+					itemErr = fmt.Errorf("cannot safely rollback restore-item: unsafe local path %q", action.ItemPath)
+				} else if action.IsDir {
+					_ = os.RemoveAll(fullLocal)
+				} else {
+					_ = os.Remove(fullLocal)
 				}
 			} else if targetSide == models.SideRemote {
 				// Original deletion was on Remote; restore copied Local -> Remote.
@@ -114,6 +117,20 @@ func RollbackSession(ctx context.Context, session *models.ReviewSession, executo
 				}
 			} else {
 				itemErr = fmt.Errorf("cannot safely rollback restore-item: target side ambiguous for %s", action.ItemPath)
+			}
+		}
+
+		// If keep-both created a conflict duplicate on remote, clean up that duplicate
+		if action.Type == models.DecisionKeepBoth && executor.Client != nil {
+			ext := filepath.Ext(action.ItemPath)
+			baseName := filepath.Base(action.ItemPath)
+			baseWithoutExt := strings.TrimSuffix(baseName, ext)
+			altName := fmt.Sprintf("%s.remote-conflict%s", baseWithoutExt, ext)
+			altRemotePath := filepath.Join(filepath.Dir(action.ItemPath), altName)
+			if ok, err := executor.Client.DeleteFile(rbCtx, executor.RemoteFs(), altRemotePath); err != nil || !ok {
+				if ClassifyError(err) != ErrorClassIdempotent && itemErr == nil {
+					itemErr = fmt.Errorf("failed deleting conflict copy on remote %s: %w", altRemotePath, err)
+				}
 			}
 		}
 

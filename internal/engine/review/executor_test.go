@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -837,5 +838,113 @@ func TestJournal_RecoverInterruptedActions_TargetSide(t *testing.T) {
 	}
 	if recovered[1].TargetSide != models.SideLocal {
 		t.Errorf("expected TargetSide SideLocal for act-2, got %s", recovered[1].TargetSide)
+	}
+}
+
+func TestExecutor_RollbackKeepBoth(t *testing.T) {
+	tmpDir := t.TempDir()
+	localRoot := filepath.Join(tmpDir, "local")
+	backupDir := filepath.Join(tmpDir, "backups")
+	walPath := filepath.Join(tmpDir, "review.wal")
+	_ = os.MkdirAll(localRoot, 0755)
+
+	localFile := filepath.Join(localRoot, "report.pdf")
+	_ = os.WriteFile(localFile, []byte("local version of report"), 0644)
+
+	var copyOps []string
+	var deleteOps []string
+	mockClient := &mockRemoteClient{
+		copyFileFunc: func(ctx context.Context, srcFs, srcRemote, dstFs, dstRemote string) (bool, error) {
+			copyOps = append(copyOps, fmt.Sprintf("%s -> %s", srcRemote, dstRemote))
+			return true, nil
+		},
+		deleteFileFunc: func(ctx context.Context, fs, remote string) (bool, error) {
+			deleteOps = append(deleteOps, remote)
+			return true, nil
+		},
+	}
+
+	exec := NewResolutionExecutor(localRoot, "gdrive", backupDir, walPath, mockClient)
+
+	sess := NewSession("CONFLICT", "Keep Both Review", nil, []models.ConflictCandidate{
+		{
+			ID:       "conf-keepboth",
+			Path:     "report.pdf",
+			Decision: models.DecisionKeepBoth,
+			Resolved: true,
+		},
+	})
+
+	// 1. Execute DecisionKeepBoth
+	if err := exec.ExecuteSession(context.Background(), sess); err != nil {
+		t.Fatalf("ExecuteSession failed: %v", err)
+	}
+
+	if sess.Status != models.ReviewStatusReady {
+		t.Fatalf("expected status READY, got %s", sess.Status)
+	}
+
+	// Verify backup was captured and operations performed
+	if len(sess.Actions) != 1 {
+		t.Fatalf("expected 1 action, got %d", len(sess.Actions))
+	}
+	if sess.Actions[0].BackupPath == "" {
+		t.Fatal("expected BackupPath to be set for DecisionKeepBoth")
+	}
+
+	// 2. Rollback the session
+	if err := RollbackSession(context.Background(), sess, exec); err != nil {
+		t.Fatalf("RollbackSession failed: %v", err)
+	}
+
+	if sess.Status != models.ReviewStatusReviewing {
+		t.Fatalf("expected status REVIEWING after rollback, got %s", sess.Status)
+	}
+	if sess.Actions[0].Status != "rolled_back" {
+		t.Fatalf("expected action status 'rolled_back', got %s", sess.Actions[0].Status)
+	}
+
+	// Verify alt conflict copy was purged from remote
+	deletedAlt := false
+	for _, del := range deleteOps {
+		if strings.Contains(del, "report.remote-conflict.pdf") {
+			deletedAlt = true
+			break
+		}
+	}
+	if !deletedAlt {
+		t.Fatalf("expected report.remote-conflict.pdf to be deleted on remote during rollback, got deletes: %v", deleteOps)
+	}
+}
+
+func TestRollbackSession_UnsafePathFailsClosed(t *testing.T) {
+	tmpDir := t.TempDir()
+	localRoot := filepath.Join(tmpDir, "local")
+	backupDir := filepath.Join(tmpDir, "backups")
+	_ = os.MkdirAll(localRoot, 0755)
+
+	fakeBackup := filepath.Join(backupDir, "backup.txt")
+	_ = os.MkdirAll(backupDir, 0755)
+	_ = os.WriteFile(fakeBackup, []byte("backup content"), 0644)
+
+	exec := NewResolutionExecutor(localRoot, "gdrive", backupDir, "", nil)
+
+	// Action referencing illegal path traversal
+	sess := &models.ReviewSession{
+		ID:     "sess-unsafe",
+		Status: models.ReviewStatusApplying,
+		Actions: []models.ResolutionAction{
+			{
+				ID:         "act-bad",
+				ItemPath:   "../outside_jail.txt",
+				BackupPath: fakeBackup,
+				Status:     "completed",
+			},
+		},
+	}
+
+	err := RollbackSession(context.Background(), sess, exec)
+	if err == nil {
+		t.Fatal("expected RollbackSession to fail closed on path traversal, got nil")
 	}
 }

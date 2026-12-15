@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -52,7 +53,11 @@ func (c *RcloneClient) MoveDir(ctx context.Context, srcFs, dstFs string) error {
 		return fmt.Errorf("leading hyphens forbidden in fs identifier")
 	}
 	for _, part := range []string{cleanSrc, cleanDst} {
-		for _, seg := range strings.Split(part, "/") {
+		pathPart := part
+		if idx := strings.Index(part, ":"); idx != -1 {
+			pathPart = part[idx+1:]
+		}
+		for _, seg := range strings.Split(filepath.ToSlash(filepath.Clean(pathPart)), "/") {
 			if seg == ".." {
 				return fmt.Errorf("path traversal (..) forbidden in MoveDir: %q", part)
 			}
