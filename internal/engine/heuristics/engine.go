@@ -198,6 +198,7 @@ func (e *Engine) EvaluateBatch(ctx context.Context, candidates []Candidate) map[
 	sem := make(chan struct{}, concurrency)
 	var wg sync.WaitGroup
 
+candLoop:
 	for _, cand := range candidates {
 		if ctx.Err() != nil {
 			break
@@ -206,7 +207,7 @@ func (e *Engine) EvaluateBatch(ctx context.Context, candidates []Candidate) map[
 		select {
 		case sem <- struct{}{}:
 		case <-ctx.Done():
-			break
+			break candLoop
 		}
 
 		if ctx.Err() != nil {

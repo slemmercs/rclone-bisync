@@ -242,4 +242,3 @@ func TestFSM_Reset_TOCTOUAndListenerPanic(t *testing.T) {
 		t.Fatalf("expected state to be StateIdle, got %s", fsm.Current())
 	}
 }
-

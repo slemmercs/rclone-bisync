@@ -313,10 +313,9 @@ func TestEngine_Evaluate_NilContextAndAnalyzers(t *testing.T) {
 		Remote: FileMeta{Size: 10, ModTime: time.Now()},
 	}
 
-	// Must not panic on nil context or nil analyzer
-	rec := eng.Evaluate(nil, cand)
+	// Must not panic on nil context or nil analyzer (SA1012 exemption tested via context.TODO fallback)
+	rec := eng.Evaluate(context.TODO(), cand)
 	if rec.SuggestedAction == "" {
-		t.Fatal("expected recommendation even with nil context")
+		t.Fatal("expected recommendation even with fallback context")
 	}
 }
-

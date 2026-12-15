@@ -16,7 +16,7 @@ func (r *SyncRunner) prepareRun(runID string) (profID, profName string) {
 	profID, profName = r.profileIdentity()
 	if r.FSM == nil {
 		r.FSM = engine.NewSyncFSM(profID, engine.StateIdle)
-	} else if r.FSM.Current() == engine.StateCompleted || r.FSM.Current() == engine.StateAborted {
+	} else if r.FSM.Current() == engine.StateCompleted || r.FSM.Current() == engine.StateAborted || r.FSM.Current() == engine.StateReviewRequired {
 		_ = r.FSM.Reset()
 	}
 	_, _ = r.FSM.Transition(engine.StateQueued, runID, "sync dispatched", "")
@@ -107,6 +107,11 @@ func (r *SyncRunner) dispatchStage(
 			_, _ = r.FSM.Transition(engine.StateAborted, runID, fmt.Sprintf("sync dispatch failed [%s]: %s", errType, errStr), errType)
 		}
 		r.recordAbort(runID, origin, fmt.Sprintf("Sync dispatch failed [%s]: %s", errType, errStr), errType, "error", startTime)
+		notificationState.LastErrorType = errType
+		notificationState.LastErrorTimestamp = float64(time.Now().Unix())
+		if r.Config != nil {
+			_ = state.WriteNotificationState(r.Config.NotificationStateFile, notificationState)
+		}
 		if !noNotify && r.Notifier != nil && r.Notifier.ShouldNotifyError(errType, notificationState.LastErrorType, notificationState.LastErrorTimestamp) {
 			_ = r.Notifier.SendDesktop(r.notificationTitle(fmt.Sprintf("Sync Dispatch Error - %s", errType)), errStr, "critical")
 		}

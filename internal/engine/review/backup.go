@@ -340,4 +340,3 @@ func RestoreLocalBackup(backupPath, targetPath string) error {
 	_ = os.Chtimes(targetPath, fi.ModTime(), fi.ModTime())
 	return nil
 }
-

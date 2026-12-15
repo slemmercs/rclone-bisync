@@ -223,4 +223,3 @@ func TestDiscoverCandidates_ConflictNormalizationVariants(t *testing.T) {
 		}
 	}
 }
-

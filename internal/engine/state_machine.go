@@ -46,7 +46,7 @@ func CanTransition(from, to SyncFSMState) bool {
 	case StateRunning:
 		return to == StateCompleted || to == StateReviewRequired || to == StateAborted
 	case StateReviewRequired:
-		return to == StateResolving || to == StateAborted
+		return to == StateResolving || to == StateAborted || to == StateIdle
 	case StateResolving:
 		return to == StateRunning || to == StateCompleted || to == StateAborted
 	case StateCompleted, StateAborted:

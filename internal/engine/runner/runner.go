@@ -3,7 +3,9 @@ package runner
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"time"
 
@@ -33,16 +35,41 @@ type IntegrityVerifier interface {
 
 // SyncRunner coordinates bidirectional synchronization runs.
 type SyncRunner struct {
-	mu        sync.Mutex
-	Config    *config.Config
-	LockMgr   *lock.LockManager
-	Client    *client.RcloneClient
-	Notifier  *notifier.Dispatcher
-	Logger    *logger.Logger
-	Audit     AuditRecorder
-	FSM       *engine.SyncFSM
-	Tickets   *security.TicketManager
-	Integrity IntegrityVerifier
+	mu         sync.Mutex
+	Config     *config.Config
+	LockMgr    *lock.LockManager
+	Client     *client.RcloneClient
+	Notifier   *notifier.Dispatcher
+	Logger     *logger.Logger
+	Audit      AuditRecorder
+	FSM        *engine.SyncFSM
+	Tickets    *security.TicketManager
+	Integrity  IntegrityVerifier
+	ownsLogger bool
+	ownsAudit  bool
+}
+
+// Close releases any resources instantiated exclusively by this SyncRunner.
+func (r *SyncRunner) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var errs []error
+	if r.ownsAudit && r.Audit != nil {
+		if closer, ok := r.Audit.(io.Closer); ok {
+			if err := closer.Close(); err != nil {
+				errs = append(errs, fmt.Errorf("audit close: %w", err))
+			}
+		}
+		r.Audit = nil
+	}
+	if r.ownsLogger && r.Logger != nil {
+		if err := r.Logger.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("logger close: %w", err))
+		}
+		r.Logger = nil
+	}
+	return errors.Join(errs...)
 }
 
 // SetTicketManager attaches a shared confirmation ticket manager to the runner.
@@ -87,16 +114,22 @@ func NewSyncRunnerWithDeps(
 		cfg.ErrorNotificationRepeatHours,
 		"",
 	)
+	ownsLogger := false
 	if runLogger == nil {
 		runLogger, _ = logger.New(cfg.LogFile, true)
-		if runLogger != nil && cfg.DebugMode {
-			runLogger.SetDebug(true)
+		if runLogger != nil {
+			ownsLogger = true
+			if cfg.DebugMode {
+				runLogger.SetDebug(true)
+			}
 		}
 	}
 
+	ownsAudit := false
 	if auditRec == nil && cfg.AuditDBPath != "" {
 		if db, err := audit.OpenDB(cfg.AuditDBPath); err == nil && db != nil {
 			auditRec = services.NewAuditService(db, runLogger)
+			ownsAudit = true
 		}
 	}
 
@@ -107,13 +140,15 @@ func NewSyncRunnerWithDeps(
 	fsm := engine.NewSyncFSM(profID, engine.StateIdle)
 
 	return &SyncRunner{
-		Config:   cfg,
-		LockMgr:  lockMgr,
-		Client:   rcClient,
-		Notifier: dispatcher,
-		Logger:   runLogger,
-		Audit:    auditRec,
-		FSM:      fsm,
+		Config:     cfg,
+		LockMgr:    lockMgr,
+		Client:     rcClient,
+		Notifier:   dispatcher,
+		Logger:     runLogger,
+		Audit:      auditRec,
+		FSM:        fsm,
+		ownsLogger: ownsLogger,
+		ownsAudit:  ownsAudit,
 	}
 }
 
@@ -207,9 +242,23 @@ func (r *SyncRunner) RunWithError(
 	)
 
 	// Cancellation / timeout cleanup: ensure running job is stopped before releaseLock defer runs
-	if !monitorRes.Success && (ctx.Err() != nil || monitorRes.ErrorType == "JOB_TIMEOUT") {
+	if !monitorRes.Success && (ctx.Err() != nil || monitorRes.ErrorType == "JOB_TIMEOUT" || monitorRes.ErrorType == "TIMEOUT" || monitorRes.ErrorType == "MONITOR_ERROR") {
 		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		_ = r.Client.StopJob(stopCtx, jobID)
+
+		// Poll GetJobStatus until confirmed finished or context elapsed to ensure subprocess is terminated before lock is freed
+	pollLoop:
+		for {
+			status, err := r.Client.GetJobStatus(stopCtx, jobID)
+			if err != nil || (status != nil && status["finished"] == true) {
+				break pollLoop
+			}
+			select {
+			case <-stopCtx.Done():
+				break pollLoop
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
 		cancel()
 	}
 

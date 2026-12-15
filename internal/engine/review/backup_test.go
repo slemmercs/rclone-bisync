@@ -439,4 +439,3 @@ func TestBackup_SymlinkConfinement(t *testing.T) {
 		t.Fatal("expected symlink escape outside root to be rejected, got nil")
 	}
 }
-

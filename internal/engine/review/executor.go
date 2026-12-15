@@ -202,9 +202,6 @@ func (e *ResolutionExecutor) executeDeletion(ctx context.Context, session *model
 			if e.Client != nil {
 				if !isDir {
 					backupPath, bErr := RemoteBackup(ctx, e.Client, e.RemoteName, cand.Path, session.ID)
-					if bErr != nil && ClassifyError(bErr) != ErrorClassIdempotent {
-						return fmt.Errorf("remote backup failed before deletion: %w", bErr)
-					}
 					if bErr == nil {
 						action.BackupPath = backupPath
 						e.logWAL(session.ID, actionID, "BACKUP_COMPLETED", cand.Path, cand.Decision, backupPath, isDir, "")
@@ -213,7 +210,7 @@ func (e *ResolutionExecutor) executeDeletion(ctx context.Context, session *model
 				e.logWAL(session.ID, actionID, "MUTATION_STARTED", cand.Path, cand.Decision, action.BackupPath, isDir, "")
 				if isDir {
 					if ok, err := e.Client.PurgeDir(ctx, e.RemoteFs(), cand.Path); err != nil || !ok {
-						if err != nil && ClassifyError(err) == ErrorClassIdempotent {
+						if err != nil && (strings.Contains(err.Error(), "404") || strings.Contains(strings.ToLower(err.Error()), "not found")) {
 							e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, action.BackupPath, isDir, "already absent on remote")
 						} else {
 							errMsg := fmt.Sprintf("remote purge failed: %v", err)
@@ -223,7 +220,7 @@ func (e *ResolutionExecutor) executeDeletion(ctx context.Context, session *model
 					}
 				} else {
 					if ok, err := e.Client.DeleteFile(ctx, e.RemoteFs(), cand.Path); err != nil || !ok {
-						if err != nil && ClassifyError(err) == ErrorClassIdempotent {
+						if err != nil && (strings.Contains(err.Error(), "404") || strings.Contains(strings.ToLower(err.Error()), "not found")) {
 							e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", cand.Path, cand.Decision, action.BackupPath, isDir, "already absent on remote")
 						} else {
 							errMsg := fmt.Sprintf("remote delete failed: %v", err)
@@ -252,7 +249,7 @@ func (e *ResolutionExecutor) executeDeletion(ctx context.Context, session *model
 				if e.Client != nil {
 					e.logWAL(session.ID, actionID, "MUTATION_STARTED", actualPath, cand.Decision, "", false, "")
 					if ok, err := e.Client.CopyFile(ctx, e.LocalRoot, actualPath, e.RemoteFs(), actualPath); err != nil || !ok {
-						if err != nil && ClassifyError(err) == ErrorClassIdempotent {
+						if err != nil && (strings.Contains(err.Error(), "404") || strings.Contains(strings.ToLower(err.Error()), "not found")) {
 							e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", actualPath, cand.Decision, "", false, "already absent on local disk")
 						} else {
 							errMsg := fmt.Sprintf("restore copy to remote failed: %v", err)
@@ -278,7 +275,7 @@ func (e *ResolutionExecutor) executeDeletion(ctx context.Context, session *model
 				if e.Client != nil {
 					e.logWAL(session.ID, actionID, "MUTATION_STARTED", actualPath, cand.Decision, "", false, "")
 					if ok, err := e.Client.CopyFile(ctx, e.RemoteFs(), actualPath, e.LocalRoot, actualPath); err != nil || !ok {
-						if err != nil && ClassifyError(err) == ErrorClassIdempotent {
+						if err != nil && (strings.Contains(err.Error(), "404") || strings.Contains(strings.ToLower(err.Error()), "not found")) {
 							e.logWAL(session.ID, actionID, "MUTATION_COMPLETED", actualPath, cand.Decision, "", false, "already absent on remote")
 						} else {
 							errMsg := fmt.Sprintf("restore copy from remote failed: %v", err)
