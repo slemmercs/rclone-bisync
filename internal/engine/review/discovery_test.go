@@ -202,3 +202,24 @@ func TestDiscoverCandidates_LogVariants(t *testing.T) {
 		t.Fatalf("expected 2 deletions from nested log, got %d", len(deletions))
 	}
 }
+
+func TestDiscoverCandidates_ConflictNormalizationVariants(t *testing.T) {
+	cases := []struct {
+		input    string
+		expected string
+	}{
+		{"report.pdf.conflict1", "report.pdf"},
+		{"report.pdf.conflict12", "report.pdf"},
+		{"notes.sync-conflict-20261024-123456.txt", "notes.txt"},
+		{"notes.sync-conflict-20261024-123456-ABCDEF.txt", "notes.txt"},
+		{"document.conflict-1.docx", "document.docx"},
+		{"sub/data.sync-conflict-20261024-123456.csv", "sub/data.csv"},
+	}
+
+	for _, tc := range cases {
+		got := normalizeConflictPath(tc.input)
+		if got != tc.expected {
+			t.Errorf("normalizeConflictPath(%q) = %q; want %q", tc.input, got, tc.expected)
+		}
+	}
+}

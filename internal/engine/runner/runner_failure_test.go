@@ -642,3 +642,153 @@ func TestSyncRunner_RateLimitBackoffHours(t *testing.T) {
 		t.Fatal("expected rate limit flag to be active")
 	}
 }
+
+func TestSyncRunner_JobTimeout_StopAndPolled(t *testing.T) {
+	stopCalled := make(chan struct{}, 1)
+	statusCalls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/sync/bisync":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"jobid":200}`))
+		case "/job/stop":
+			select {
+			case stopCalled <- struct{}{}:
+			default:
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+		case "/job/status":
+			statusCalls++
+			w.Header().Set("Content-Type", "application/json")
+			// Return unfinished so monitor loop times out
+			_, _ = w.Write([]byte(`{"finished":false}`))
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	defer srv.Close()
+
+	tmpDir := t.TempDir()
+	cfg := &config.Config{
+		RCAPIURL:                 srv.URL,
+		LocalPath:                tmpDir,
+		RemotePath:               "remote:bucket",
+		LockFile:                 filepath.Join(tmpDir, "timeout.lock"),
+		JobPollInitialSleepSec:   0.005,
+		JobPollMaxSleepSec:       0.01,
+		JobPollBackoffMultiplier: 1.0,
+		JobTimeoutSeconds:        1,
+	}
+	r := NewSyncRunner(cfg)
+
+	// Short timeout triggers TIMEOUT error in monitor
+	ok, err := r.RunWithError(context.Background(), false, false, false, "test", "run-timeout", true)
+	if ok {
+		t.Fatal("expected run to fail on timeout")
+	}
+	if err == nil {
+		t.Fatal("expected non-nil error")
+	}
+
+	select {
+	case <-stopCalled:
+		// StopJob was invoked on timeout
+	case <-time.After(1 * time.Second):
+		t.Fatal("expected StopJob to be called on timeout")
+	}
+}
+
+func TestSyncRunner_Close(t *testing.T) {
+	tmpDir := t.TempDir()
+	logFile := filepath.Join(tmpDir, "runner.log")
+	auditDB := filepath.Join(tmpDir, "runner_audit.db")
+
+	cfg := &config.Config{
+		LogFile:     logFile,
+		AuditDBPath: auditDB,
+	}
+
+	r := NewSyncRunner(cfg)
+	if r.Logger == nil || r.Audit == nil {
+		t.Fatal("expected runner to own Logger and Audit")
+	}
+
+	if err := r.Close(); err != nil {
+		t.Fatalf("SyncRunner.Close() failed: %v", err)
+	}
+
+	if r.Logger != nil || r.Audit != nil {
+		t.Fatal("expected Logger and Audit to be nil after Close")
+	}
+
+	// Idempotent close
+	if err := r.Close(); err != nil {
+		t.Fatalf("second SyncRunner.Close() failed: %v", err)
+	}
+}
+
+func TestSyncRunner_FSM_UnstuckFromReviewRequired(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := &config.Config{
+		ProfileID: "prof-review-unstuck",
+		LocalPath: tmpDir,
+	}
+
+	r := NewSyncRunner(cfg)
+	r.FSM = engine.NewSyncFSM("prof-review-unstuck", engine.StateIdle)
+	_, _ = r.FSM.Transition(engine.StateQueued, "run-1", "", "")
+	_, _ = r.FSM.Transition(engine.StateRunning, "run-1", "", "")
+	_, _ = r.FSM.Transition(engine.StateReviewRequired, "run-1", "conflicts found", "CONFLICT")
+
+	if r.FSM.Current() != engine.StateReviewRequired {
+		t.Fatalf("expected state %s, got %s", engine.StateReviewRequired, r.FSM.Current())
+	}
+
+	// Starting new run must reset FSM and transition to QUEUED without error
+	profID, _ := r.prepareRun("run-2")
+	if profID != "prof-review-unstuck" {
+		t.Fatalf("expected profID prof-review-unstuck, got %s", profID)
+	}
+	if r.FSM.Current() != engine.StateQueued {
+		t.Fatalf("expected state %s, got %s", engine.StateQueued, r.FSM.Current())
+	}
+}
+
+func TestSyncRunner_DoNotOverwriteApplyingSession(t *testing.T) {
+	tmpDir := t.TempDir()
+	activeReviewFile := filepath.Join(tmpDir, "active_review.json")
+	pendingDeletionsFile := filepath.Join(tmpDir, "pending.json")
+
+	// Save session in APPLYING status
+	applyingSess := review.NewSession("TOO_MANY_DELETES", "original error", nil, nil)
+	applyingSess.ProfileID = "prof-applying"
+	_ = review.Transition(applyingSess, models.ReviewStatusReviewing)
+	_ = review.Transition(applyingSess, models.ReviewStatusApplying)
+	if err := review.SaveActiveSession(activeReviewFile, applyingSess); err != nil {
+		t.Fatalf("failed to save applying session: %v", err)
+	}
+
+	cfg := &config.Config{
+		ProfileID:            "prof-applying",
+		ActiveReviewFile:     activeReviewFile,
+		PendingDeletionsFile: pendingDeletionsFile,
+	}
+	r := NewSyncRunner(cfg)
+
+	// Attempt to build and save review session with new candidates
+	cand := []models.DeletionCandidate{{Path: "file.txt"}}
+	r.buildAndSaveReviewSession("TOO_MANY_DELETES", "new error", cand, nil)
+
+	// Must remain the applying session, not overwritten
+	loaded, err := review.LoadActiveSession(activeReviewFile)
+	if err != nil || loaded == nil {
+		t.Fatalf("failed to load session: %v", err)
+	}
+	if loaded.Status != models.ReviewStatusApplying {
+		t.Fatalf("expected status to remain APPLYING, got %s", loaded.Status)
+	}
+	if len(loaded.Deletions) != 0 {
+		t.Fatalf("expected 0 deletions on original applying session, got %d", len(loaded.Deletions))
+	}
+}

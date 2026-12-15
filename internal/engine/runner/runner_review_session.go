@@ -13,6 +13,7 @@ func (r *SyncRunner) buildAndSaveReviewSession(
 	deletions []models.DeletionCandidate,
 	conflicts []models.ConflictCandidate,
 ) {
+	profID, _ := r.profileIdentity()
 	var fileList []string
 	for _, d := range deletions {
 		fileList = append(fileList, d.Path)
@@ -26,27 +27,49 @@ func (r *SyncRunner) buildAndSaveReviewSession(
 		ErrorType:    errType,
 		Files:        fileList,
 		TotalCount:   len(fileList),
-		ProfileID:    r.Config.ProfileID,
+		ProfileID:    profID,
 	})
 
 	if r.Config.ActiveReviewFile != "" && (len(deletions) > 0 || len(conflicts) > 0) {
+		// Do not overwrite an ongoing resolution session if it is in APPLYING state
+		if existing, err := review.LoadActiveSession(r.Config.ActiveReviewFile); err == nil && existing != nil {
+			if existing.Status == models.ReviewStatusApplying {
+				return
+			}
+			sess := review.NewSession(errType, errMsg, deletions, conflicts)
+			sess.ProfileID = profID
+			for i := range sess.Deletions {
+				sess.Deletions[i].ProfileID = profID
+			}
+			for i := range sess.Conflicts {
+				sess.Conflicts[i].ProfileID = profID
+			}
+			_ = review.Transition(sess, models.ReviewStatusReviewing)
+			mergeExistingSession(sess, existing)
+			_ = review.SaveActiveSession(r.Config.ActiveReviewFile, sess)
+			return
+		}
+
 		sess := review.NewSession(errType, errMsg, deletions, conflicts)
-		sess.ProfileID = r.Config.ProfileID
+		sess.ProfileID = profID
 		for i := range sess.Deletions {
-			sess.Deletions[i].ProfileID = r.Config.ProfileID
+			sess.Deletions[i].ProfileID = profID
 		}
 		for i := range sess.Conflicts {
-			sess.Conflicts[i].ProfileID = r.Config.ProfileID
+			sess.Conflicts[i].ProfileID = profID
 		}
 		_ = review.Transition(sess, models.ReviewStatusReviewing)
-		if existing, err := review.LoadActiveSession(r.Config.ActiveReviewFile); err == nil && existing != nil {
-			mergeExistingSession(sess, existing)
-		}
 		_ = review.SaveActiveSession(r.Config.ActiveReviewFile, sess)
 	}
 }
 
 func mergeExistingSession(sess, existing *models.ReviewSession) {
+	if existing == nil || sess == nil {
+		return
+	}
+	if existing.ProfileID != "" && sess.ProfileID != "" && existing.ProfileID != sess.ProfileID {
+		return
+	}
 	if existing.Status != models.ReviewStatusReviewing && existing.Status != models.ReviewStatusFailed {
 		return
 	}

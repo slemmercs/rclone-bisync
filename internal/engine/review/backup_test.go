@@ -384,3 +384,58 @@ func TestBackup_PruneExpiredRemoteBackups(t *testing.T) {
 		}
 	})
 }
+
+func TestBackup_DirectoryRecursion(t *testing.T) {
+	tmpDir := t.TempDir()
+	srcDir := filepath.Join(tmpDir, "source_folder")
+	_ = os.MkdirAll(filepath.Join(srcDir, "subfolder"), 0755)
+	_ = os.WriteFile(filepath.Join(srcDir, "file1.txt"), []byte("hello 1"), 0644)
+	_ = os.WriteFile(filepath.Join(srcDir, "subfolder", "file2.txt"), []byte("hello 2"), 0644)
+
+	backupDir := filepath.Join(tmpDir, "backups")
+	sessionID := "sess-rec-1"
+
+	destPath, err := LocalBackup(srcDir, backupDir, sessionID, "source_folder")
+	if err != nil {
+		t.Fatalf("LocalBackup directory failed: %v", err)
+	}
+
+	// Verify nested files exist in backup
+	f1Data, err := os.ReadFile(filepath.Join(destPath, "file1.txt"))
+	if err != nil || string(f1Data) != "hello 1" {
+		t.Fatalf("expected file1.txt backed up, got: %v", err)
+	}
+	f2Data, err := os.ReadFile(filepath.Join(destPath, "subfolder", "file2.txt"))
+	if err != nil || string(f2Data) != "hello 2" {
+		t.Fatalf("expected file2.txt backed up, got: %v", err)
+	}
+
+	// Test recursive restore
+	restoreTarget := filepath.Join(tmpDir, "restored_folder")
+	if err := RestoreLocalBackup(destPath, restoreTarget); err != nil {
+		t.Fatalf("RestoreLocalBackup directory failed: %v", err)
+	}
+
+	r2Data, err := os.ReadFile(filepath.Join(restoreTarget, "subfolder", "file2.txt"))
+	if err != nil || string(r2Data) != "hello 2" {
+		t.Fatalf("expected restored file2.txt, got: %v", err)
+	}
+}
+
+func TestBackup_SymlinkConfinement(t *testing.T) {
+	tmpDir := t.TempDir()
+	jailRoot := filepath.Join(tmpDir, "jail")
+	_ = os.MkdirAll(jailRoot, 0755)
+
+	outsideFile := filepath.Join(tmpDir, "outside_secret.txt")
+	_ = os.WriteFile(outsideFile, []byte("super secret"), 0600)
+
+	symlinkPath := filepath.Join(jailRoot, "symlink_escape")
+	_ = os.Symlink(outsideFile, symlinkPath)
+
+	// ResolveSafePath must reject symlink pointing outside jailRoot
+	_, err := ResolveSafePath(jailRoot, "symlink_escape")
+	if err == nil {
+		t.Fatal("expected symlink escape outside root to be rejected, got nil")
+	}
+}

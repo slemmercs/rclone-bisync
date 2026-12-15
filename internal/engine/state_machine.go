@@ -36,7 +36,7 @@ type TransitionHook func(event StateChangeEvent)
 // CanTransition validates whether transitioning from state 'from' to state 'to' is allowed.
 func CanTransition(from, to SyncFSMState) bool {
 	if from == to {
-		return true
+		return false
 	}
 	switch from {
 	case StateIdle:
@@ -46,7 +46,7 @@ func CanTransition(from, to SyncFSMState) bool {
 	case StateRunning:
 		return to == StateCompleted || to == StateReviewRequired || to == StateAborted
 	case StateReviewRequired:
-		return to == StateResolving || to == StateAborted
+		return to == StateResolving || to == StateAborted || to == StateIdle
 	case StateResolving:
 		return to == StateRunning || to == StateCompleted || to == StateAborted
 	case StateCompleted, StateAborted:
@@ -58,11 +58,12 @@ func CanTransition(from, to SyncFSMState) bool {
 
 // SyncFSM provides a thread-safe finite state machine for workload lifecycle coordination.
 type SyncFSM struct {
-	mu        sync.RWMutex
-	profileID string
-	current   SyncFSMState
-	lastEvent StateChangeEvent
-	listeners []TransitionHook
+	mu         sync.RWMutex
+	dispatchMu sync.Mutex
+	profileID  string
+	current    SyncFSMState
+	lastEvent  StateChangeEvent
+	listeners  []TransitionHook
 }
 
 // NewSyncFSM initializes a new thread-safe state machine for the specified profile.
@@ -89,6 +90,9 @@ func NewSyncFSM(profileID string, initial SyncFSMState) *SyncFSM {
 func (f *SyncFSM) Current() SyncFSMState {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
+	if f.current == "" {
+		return StateIdle
+	}
 	return f.current
 }
 
@@ -103,27 +107,58 @@ func (f *SyncFSM) LastEvent() StateChangeEvent {
 func (f *SyncFSM) IsActive() bool {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	return f.current == StateQueued || f.current == StateRunning || f.current == StateResolving
+	cur := f.current
+	if cur == "" {
+		cur = StateIdle
+	}
+	return cur == StateQueued || cur == StateRunning || cur == StateResolving
 }
 
 // CanTrigger returns true if a new synchronization run can be dispatched.
 func (f *SyncFSM) CanTrigger() bool {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	return f.current == StateIdle || f.current == StateCompleted || f.current == StateAborted
+	cur := f.current
+	if cur == "" {
+		cur = StateIdle
+	}
+	return cur == StateIdle || cur == StateCompleted || cur == StateAborted
 }
 
 // Reset transitions the FSM back to StateIdle if it is in StateCompleted or StateAborted.
 func (f *SyncFSM) Reset() error {
 	f.mu.Lock()
-	cur := f.current
-	if cur == StateIdle {
+	from := f.current
+	if from == "" {
+		from = StateIdle
+		f.current = StateIdle
+	}
+	if from == StateIdle {
 		f.mu.Unlock()
 		return nil
 	}
+	if !CanTransition(from, StateIdle) {
+		f.mu.Unlock()
+		return fmt.Errorf("illegal reset transition from %s to %s for profile %s", from, StateIdle, f.profileID)
+	}
+
+	event := StateChangeEvent{
+		ProfileID: f.profileID,
+		RunID:     "",
+		From:      from,
+		To:        StateIdle,
+		Reason:    "reset to idle",
+		Timestamp: time.Now().UTC(),
+	}
+	f.current = StateIdle
+	f.lastEvent = event
+
+	listenersCopy := make([]TransitionHook, len(f.listeners))
+	copy(listenersCopy, f.listeners)
 	f.mu.Unlock()
-	_, err := f.Transition(StateIdle, "", "reset to idle", "")
-	return err
+
+	f.dispatchEvents(listenersCopy, event)
+	return nil
 }
 
 // OnTransition registers a callback hook to be triggered on successful state transitions.
@@ -136,10 +171,31 @@ func (f *SyncFSM) OnTransition(hook TransitionHook) {
 	f.listeners = append(f.listeners, hook)
 }
 
+func (f *SyncFSM) dispatchEvents(hooks []TransitionHook, event StateChangeEvent) {
+	f.dispatchMu.Lock()
+	defer f.dispatchMu.Unlock()
+
+	for _, hook := range hooks {
+		if hook == nil {
+			continue
+		}
+		func(h TransitionHook) {
+			defer func() {
+				_ = recover()
+			}()
+			h(event)
+		}(hook)
+	}
+}
+
 // Transition attempts to transition the FSM to target state 'to'.
 func (f *SyncFSM) Transition(to SyncFSMState, runID string, reason string, errType string) (StateChangeEvent, error) {
 	f.mu.Lock()
 	from := f.current
+	if from == "" {
+		from = StateIdle
+		f.current = StateIdle
+	}
 	if !CanTransition(from, to) {
 		f.mu.Unlock()
 		return StateChangeEvent{}, fmt.Errorf("illegal transition from %s to %s for profile %s: %s", from, to, f.profileID, reason)
@@ -163,9 +219,7 @@ func (f *SyncFSM) Transition(to SyncFSMState, runID string, reason string, errTy
 	copy(listenersCopy, f.listeners)
 	f.mu.Unlock()
 
-	for _, hook := range listenersCopy {
-		hook(event)
-	}
+	f.dispatchEvents(listenersCopy, event)
 
 	return event, nil
 }

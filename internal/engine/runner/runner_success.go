@@ -3,9 +3,12 @@ package runner
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
+	"unicode/utf8"
 
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
 	"github.com/slemmercs/rclone-bisync/internal/core/state"
@@ -45,12 +48,7 @@ func (r *SyncRunner) handleSyncSuccess(
 	fileOps := monitorRes.TransferredFiles
 	if len(fileOps) == 0 && r.Config != nil && r.Config.BaseDir != "" && (monitorRes.FilesSynced > 0 || (dryRun && resync)) {
 		daemonLog := filepath.Join(r.Config.BaseDir, "rclone-daemon.log")
-		// #nosec G304 - reading configured daemon log file
-		if tailData, err := os.ReadFile(filepath.Clean(daemonLog)); err == nil && len(tailData) > 0 {
-			tailStr := string(tailData)
-			if len(tailStr) > 65536 {
-				tailStr = tailStr[len(tailStr)-65536:]
-			}
+		if tailStr := readBoundedTailString(daemonLog, 65536); tailStr != "" {
 			fileOps = client.ExtractTransferredFiles(tailStr, 50)
 		}
 	}
@@ -59,8 +57,15 @@ func (r *SyncRunner) handleSyncSuccess(
 
 	if dryRun && resync {
 		r.handleResyncPreviewOutcome(runID, profID, fileOps)
-	} else if r.Config != nil {
-		state.ClearPendingDeletions(r.Config.PendingDeletionsFile)
+	} else if r.Config != nil && r.Config.PendingDeletionsFile != "" {
+		// Only clear pending deletions if they belong to this profile or have no profile restriction
+		if pending, err := state.ReadPendingDeletions(r.Config.PendingDeletionsFile); err == nil && pending != nil {
+			if pending.ProfileID == "" || pending.ProfileID == profID {
+				state.ClearPendingDeletions(r.Config.PendingDeletionsFile)
+			}
+		} else {
+			state.ClearPendingDeletions(r.Config.PendingDeletionsFile)
+		}
 	}
 	if r.Config != nil {
 		state.ClearRateLimitBackoff(r.Config.RateLimitBackoffFile)
@@ -94,13 +99,65 @@ func (r *SyncRunner) handleSyncSuccess(
 		_, _ = r.FSM.Transition(engine.StateCompleted, runID, fmt.Sprintf("%s succeeded in %.1fs", action, duration), "")
 	}
 
-	if !dryRun && r.Integrity != nil && profID != "" {
+	if !dryRun && r.Integrity != nil && !isNilInterface(r.Integrity) && profID != "" {
 		go func() {
-			_, _ = r.Integrity.StartIntegrityCheck(context.Background(), models.IntegrityCheckRequest{
+			checkCtx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+			_, _ = r.Integrity.StartIntegrityCheck(checkCtx, models.IntegrityCheckRequest{
 				ProfileID: profID,
 			}, "SYSTEM")
 		}()
 	}
 
 	return true
+}
+
+// readBoundedTailString reads up to maxBytes from the tail of filePath, ensuring valid UTF-8 boundaries.
+func readBoundedTailString(filePath string, maxBytes int64) string {
+	f, err := os.Open(filepath.Clean(filePath))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+
+	fi, err := f.Stat()
+	if err != nil || fi.Size() == 0 {
+		return ""
+	}
+
+	size := fi.Size()
+	readBytes := size
+	if readBytes > maxBytes {
+		readBytes = maxBytes
+		if _, err := f.Seek(size-readBytes, io.SeekStart); err != nil {
+			return ""
+		}
+	}
+
+	buf := make([]byte, readBytes)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return ""
+	}
+	buf = buf[:n]
+
+	// Slice until the first valid UTF-8 rune start
+	for len(buf) > 0 && !utf8.RuneStart(buf[0]) {
+		buf = buf[1:]
+	}
+	return string(buf)
+}
+
+// isNilInterface checks if an interface value is either nil or holds a typed nil pointer.
+func isNilInterface(i interface{}) bool {
+	if i == nil {
+		return true
+	}
+	val := reflect.ValueOf(i)
+	switch val.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Map, reflect.Chan, reflect.Func:
+		return val.IsNil()
+	default:
+		return false
+	}
 }

@@ -1732,6 +1732,8 @@ export interface WALEntry {
   step: string
   item_path: string
   type: string
+  backup_path?: string
+  is_dir?: boolean
   backup_ref?: string
   error?: string
 }

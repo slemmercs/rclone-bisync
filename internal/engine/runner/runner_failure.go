@@ -2,7 +2,6 @@ package runner
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -82,22 +81,12 @@ func (r *SyncRunner) handleSyncFailure(
 		var logLines []string
 		if r.Config.BaseDir != "" {
 			daemonLog := filepath.Join(r.Config.BaseDir, "rclone-daemon.log")
-			// #nosec G304 - reading configured daemon log file
-			if data, err := os.ReadFile(filepath.Clean(daemonLog)); err == nil && len(data) > 0 {
-				str := string(data)
-				if len(str) > 65536 {
-					str = str[len(str)-65536:]
-				}
+			if str := readBoundedTailString(daemonLog, 65536); str != "" {
 				logLines = append(logLines, strings.Split(str, "\n")...)
 			}
 		}
 		if r.Config.LogFile != "" {
-			// #nosec G304 - reading configured log file
-			if data, err := os.ReadFile(filepath.Clean(r.Config.LogFile)); err == nil && len(data) > 0 {
-				str := string(data)
-				if len(str) > 65536 {
-					str = str[len(str)-65536:]
-				}
+			if str := readBoundedTailString(r.Config.LogFile, 65536); str != "" {
 				logLines = append(logLines, strings.Split(str, "\n")...)
 			}
 		}

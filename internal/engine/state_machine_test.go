@@ -194,3 +194,51 @@ func TestFSM_ConcurrentSafety(t *testing.T) {
 
 	wg.Wait()
 }
+
+func TestFSM_DisallowSelfTransition(t *testing.T) {
+	fsm := NewSyncFSM("self-trans", StateRunning)
+	_, err := fsm.Transition(StateRunning, "run-dup", "dup run", "")
+	if err == nil {
+		t.Fatal("expected error on self-transition RUNNING -> RUNNING, got nil")
+	}
+}
+
+func TestFSM_ZeroInitializedDefault(t *testing.T) {
+	var fsm SyncFSM
+	if fsm.Current() != StateIdle {
+		t.Fatalf("expected zero-initialized FSM to default to StateIdle, got %s", fsm.Current())
+	}
+	if fsm.IsActive() {
+		t.Fatal("expected zero-initialized FSM to not be active")
+	}
+	if !fsm.CanTrigger() {
+		t.Fatal("expected zero-initialized FSM to be triggerable")
+	}
+	evt, err := fsm.Transition(StateQueued, "r-zero", "test", "")
+	if err != nil {
+		t.Fatalf("expected transition from zero-initialized FSM to StateQueued to succeed, got %v", err)
+	}
+	if evt.From != StateIdle || evt.To != StateQueued {
+		t.Fatalf("unexpected event: %+v", evt)
+	}
+}
+
+func TestFSM_Reset_TOCTOUAndListenerPanic(t *testing.T) {
+	fsm := NewSyncFSM("prof-reset", StateCompleted)
+	panicked := false
+	fsm.OnTransition(func(evt StateChangeEvent) {
+		panicked = true
+		panic("boom")
+	})
+
+	err := fsm.Reset()
+	if err != nil {
+		t.Fatalf("expected reset to succeed, got %v", err)
+	}
+	if !panicked {
+		t.Fatal("expected listener to be called")
+	}
+	if fsm.Current() != StateIdle {
+		t.Fatalf("expected state to be StateIdle, got %s", fsm.Current())
+	}
+}

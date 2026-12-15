@@ -8,12 +8,7 @@ func (r *SyncRunner) recordAuditExecuted(runID string, jobID int, origin string,
 	if r.Audit == nil {
 		return nil
 	}
-	profileID := "default"
-	if r.Config != nil && r.Config.ProfileID != "" {
-		profileID = r.Config.ProfileID
-	} else if r.Config != nil && r.Config.RemotePath != "" {
-		profileID = r.Config.RemotePath
-	}
+	profileID, _ := r.profileIdentity()
 	actor := "SYSTEM"
 	if origin == "dashboard" || origin == "cli" {
 		actor = "USER"

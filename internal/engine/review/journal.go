@@ -106,8 +106,10 @@ func LoadActiveSession(activeFilePath string) (*models.ReviewSession, error) {
 	}
 
 	cleanPath := filepath.Clean(activeFilePath)
-	if strings.Contains(cleanPath, "..") {
-		return nil, fmt.Errorf("invalid review session path: directory traversal not allowed")
+	for _, seg := range strings.Split(cleanPath, string(filepath.Separator)) {
+		if seg == ".." {
+			return nil, fmt.Errorf("invalid review session path: directory traversal not allowed")
+		}
 	}
 
 	var session *models.ReviewSession
@@ -153,6 +155,9 @@ func DismissActiveSessionFile(activeFilePath string) error {
 func ArchiveSession(reviewDir, activeFilePath string, session *models.ReviewSession) error {
 	if session == nil {
 		return fmt.Errorf("session is nil")
+	}
+	if !IsValidSessionID(session.ID) {
+		return fmt.Errorf("invalid session ID for archive: %q", session.ID)
 	}
 	if reviewDir == "" {
 		return fmt.Errorf("reviewDir is empty")
@@ -235,8 +240,10 @@ func ReadWAL(walPath string) ([]models.WALEntry, error) {
 	}
 
 	cleanPath := filepath.Clean(walPath)
-	if strings.Contains(cleanPath, "..") {
-		return nil, fmt.Errorf("invalid wal path: directory traversal not allowed")
+	for _, seg := range strings.Split(cleanPath, string(filepath.Separator)) {
+		if seg == ".." {
+			return nil, fmt.Errorf("invalid wal path: directory traversal not allowed")
+		}
 	}
 
 	var entries []models.WALEntry
@@ -252,6 +259,7 @@ func ReadWAL(walPath string) ([]models.WALEntry, error) {
 		defer f.Close()
 
 		scanner := bufio.NewScanner(f)
+		scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 		for scanner.Scan() {
 			line := scanner.Bytes()
 			if len(line) == 0 {
@@ -273,7 +281,6 @@ func ReadWAL(walPath string) ([]models.WALEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-
 	return entries, nil
 }
 
@@ -299,6 +306,12 @@ func ReconcileSessionWithWAL(session *models.ReviewSession, walEntries []models.
 	for i := range session.Actions {
 		action := &session.Actions[i]
 		if entry, exists := latestStep[action.ID]; exists {
+			if entry.BackupPath != "" && action.BackupPath == "" {
+				action.BackupPath = entry.BackupPath
+			}
+			if entry.IsDir && !action.IsDir {
+				action.IsDir = true
+			}
 			switch entry.Step {
 			case "MUTATION_COMPLETED":
 				action.Status = "completed"
@@ -334,10 +347,12 @@ func ReconcileSessionWithWAL(session *models.ReviewSession, walEntries []models.
 			knownActionIDs[entry.ActionID] = true
 			knownPaths[entry.ItemPath] = true
 			session.Actions = append(session.Actions, models.ResolutionAction{
-				ID:       entry.ActionID,
-				Type:     entry.Type,
-				ItemPath: entry.ItemPath,
-				Status:   "completed",
+				ID:         entry.ActionID,
+				Type:       entry.Type,
+				ItemPath:   entry.ItemPath,
+				BackupPath: entry.BackupPath,
+				IsDir:      entry.IsDir,
+				Status:     "completed",
 			})
 		}
 	}

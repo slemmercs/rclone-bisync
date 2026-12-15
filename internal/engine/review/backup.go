@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/models"
 	"golang.org/x/sys/unix"
@@ -54,7 +53,7 @@ func CheckFreeDiskSpace(dir string, requiredBytes int64) error {
 		return fmt.Errorf("failed to check filesystem disk space: %w", err)
 	}
 
-	if stat.Bsize < 0 {
+	if stat.Bsize <= 0 {
 		return fmt.Errorf("invalid disk block size reported by filesystem")
 	}
 	if requiredBytes < 0 {
@@ -70,6 +69,7 @@ func CheckFreeDiskSpace(dir string, requiredBytes int64) error {
 }
 
 // ResolveSafePath confines relPath strictly within root, blocking traversal and canary files.
+// It also evaluates symlinks on existing paths to prevent symlink confinement escapes.
 func ResolveSafePath(root, relPath string) (string, error) {
 	if root == "" {
 		return "", fmt.Errorf("root path is empty")
@@ -79,21 +79,101 @@ func ResolveSafePath(root, relPath string) (string, error) {
 		return "", fmt.Errorf("path traversal rejected: %q", relPath)
 	}
 
+	for _, seg := range strings.Split(cleanRel, string(filepath.Separator)) {
+		if seg == ".." {
+			return "", fmt.Errorf("path traversal rejected: %q", relPath)
+		}
+	}
+
 	if strings.Contains(strings.ToUpper(cleanRel), "RCLONE_TEST") {
 		return "", fmt.Errorf("safety violation: forbidden modification of canary item %q", relPath)
 	}
 
-	full := filepath.Join(root, cleanRel)
-	rel, err := filepath.Rel(root, full)
+	cleanRoot := filepath.Clean(root)
+	full := filepath.Join(cleanRoot, cleanRel)
+	rel, err := filepath.Rel(cleanRoot, full)
 	if err != nil || strings.HasPrefix(rel, "..") {
 		return "", fmt.Errorf("path traversal rejected: %q", relPath)
+	}
+
+	// Symlink evaluation check: ensure symlinks along the path do not escape root
+	realRoot, rErr := filepath.EvalSymlinks(cleanRoot)
+	if rErr == nil {
+		realRootPrefix := realRoot + string(filepath.Separator)
+		curr := cleanRoot
+		for _, part := range strings.Split(rel, string(filepath.Separator)) {
+			if part == "" || part == "." {
+				continue
+			}
+			curr = filepath.Join(curr, part)
+			fi, lstatErr := os.Lstat(curr)
+			if lstatErr == nil {
+				if fi.Mode()&os.ModeSymlink != 0 {
+					realDest, evalErr := filepath.EvalSymlinks(curr)
+					if evalErr == nil {
+						if realDest != realRoot && !strings.HasPrefix(realDest, realRootPrefix) {
+							return "", fmt.Errorf("symlink traversal escapes root: %q points to %q", relPath, realDest)
+						}
+					} else {
+						// Link target doesn't exist yet, evaluate parent
+						parent := filepath.Dir(curr)
+						if realParent, pErr := filepath.EvalSymlinks(parent); pErr == nil {
+							if realParent != realRoot && !strings.HasPrefix(realParent, realRootPrefix) {
+								return "", fmt.Errorf("symlink traversal escapes root: %q parent points to %q", relPath, realParent)
+							}
+						}
+					}
+				}
+			} else {
+				// curr doesn't exist yet on disk; break intermediate inspection
+				break
+			}
+		}
 	}
 
 	return full, nil
 }
 
+func copyLocalFile(src, dst string) error {
+	fi, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	dstDir := filepath.Dir(dst)
+	if err := os.MkdirAll(dstDir, 0700); err != nil {
+		return err
+	}
+	_ = os.Remove(dst)
+	if err := os.Link(src, dst); err == nil {
+		return nil
+	}
+
+	srcFile, err := os.Open(filepath.Clean(src))
+	if err != nil {
+		return err
+	}
+	defer srcFile.Close()
+
+	destFile, err := os.OpenFile(filepath.Clean(dst), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+	if err != nil {
+		return err
+	}
+	defer destFile.Close()
+
+	if _, err := io.Copy(destFile, srcFile); err != nil {
+		return err
+	}
+	_ = os.Chtimes(dst, fi.ModTime(), fi.ModTime())
+	return nil
+}
+
 // LocalBackup creates a zero-byte hardlink or fallbacks to a copy under backupDir.
+// If srcPath is a directory, it recursively copies directory contents.
 func LocalBackup(srcPath, backupDir, sessionID, relPath string) (string, error) {
+	if !IsValidSessionID(sessionID) {
+		return "", fmt.Errorf("invalid session ID for local backup: %q", sessionID)
+	}
+
 	fi, err := os.Stat(srcPath)
 	if err != nil {
 		return "", fmt.Errorf("cannot backup non-existent file %s: %w", srcPath, err)
@@ -106,6 +186,23 @@ func LocalBackup(srcPath, backupDir, sessionID, relPath string) (string, error) 
 	if fi.IsDir() {
 		if err := os.MkdirAll(destPath, 0700); err != nil {
 			return "", fmt.Errorf("failed to create backup directory %s: %w", destPath, err)
+		}
+		walkErr := filepath.Walk(srcPath, func(p string, info os.FileInfo, err error) error {
+			if err != nil || info == nil {
+				return err
+			}
+			rel, rErr := filepath.Rel(srcPath, p)
+			if rErr != nil || rel == "." {
+				return nil
+			}
+			nestedDest := filepath.Join(destPath, rel)
+			if info.IsDir() {
+				return os.MkdirAll(nestedDest, 0700)
+			}
+			return copyLocalFile(p, nestedDest)
+		})
+		if walkErr != nil {
+			return "", fmt.Errorf("failed to recursively backup directory %s: %w", srcPath, walkErr)
 		}
 		return destPath, nil
 	}
@@ -166,6 +263,9 @@ func RemoteBackup(ctx context.Context, client RemoteClient, remoteName, remotePa
 	if client == nil {
 		return "", fmt.Errorf("remote client is nil")
 	}
+	if !IsValidSessionID(sessionID) {
+		return "", fmt.Errorf("invalid session ID for remote backup: %q", sessionID)
+	}
 
 	remoteFs := FormatRemoteFs(remoteName)
 	backupRemotePath := fmt.Sprintf(".review_backups/%s/%s", sessionID, filepath.Clean(remotePath))
@@ -178,7 +278,7 @@ func RemoteBackup(ctx context.Context, client RemoteClient, remoteName, remotePa
 	return backupRemotePath, nil
 }
 
-// RestoreLocalBackup restores a local file from its backup copy.
+// RestoreLocalBackup restores a local file or directory from its backup copy.
 func RestoreLocalBackup(backupPath, targetPath string) error {
 	fi, err := os.Stat(backupPath)
 	if err != nil {
@@ -186,8 +286,23 @@ func RestoreLocalBackup(backupPath, targetPath string) error {
 	}
 
 	if fi.IsDir() {
-		// #nosec G301 - restored directory permissions
-		return os.MkdirAll(targetPath, 0750)
+		if err := os.MkdirAll(targetPath, 0750); err != nil {
+			return err
+		}
+		return filepath.Walk(backupPath, func(p string, info os.FileInfo, err error) error {
+			if err != nil || info == nil {
+				return err
+			}
+			rel, rErr := filepath.Rel(backupPath, p)
+			if rErr != nil || rel == "." {
+				return nil
+			}
+			nestedTarget := filepath.Join(targetPath, rel)
+			if info.IsDir() {
+				return os.MkdirAll(nestedTarget, 0750)
+			}
+			return copyLocalFile(p, nestedTarget)
+		})
 	}
 
 	targetDir := filepath.Dir(targetPath)
@@ -224,111 +339,4 @@ func RestoreLocalBackup(backupPath, targetPath string) error {
 	// Preserve mod time
 	_ = os.Chtimes(targetPath, fi.ModTime(), fi.ModTime())
 	return nil
-}
-
-// PruneExpiredBackups removes review backups older than ttl.
-func PruneExpiredBackups(backupsDir string, ttl time.Duration) (int, error) {
-	if backupsDir == "" || ttl <= 0 {
-		return 0, nil
-	}
-
-	entries, err := os.ReadDir(backupsDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return 0, nil
-		}
-		return 0, err
-	}
-
-	cutoff := time.Now().Add(-ttl)
-	pruned := 0
-
-	for _, entry := range entries {
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		if info.ModTime().Before(cutoff) {
-			target := filepath.Join(backupsDir, entry.Name())
-			if err := os.RemoveAll(target); err == nil {
-				pruned++
-			}
-		}
-	}
-
-	return pruned, nil
-}
-
-// PruneExpiredRemoteBackups removes remote review backups older than ttl under .review_backups/ on the given remote.
-// If all backup sessions are pruned and .review_backups/ is left empty, the top-level directory is purged as well.
-func PruneExpiredRemoteBackups(ctx context.Context, client RemoteListingClient, remoteName string, ttl time.Duration) (int, error) {
-	if client == nil || remoteName == "" || ttl <= 0 {
-		return 0, nil
-	}
-
-	remoteFs := FormatRemoteFs(remoteName)
-	entries, err := client.ListRemoteEntries(ctx, remoteFs, ".review_backups")
-	if err != nil {
-		// Directory does not exist or remote does not respond
-		return 0, nil
-	}
-
-	cutoff := time.Now().Add(-ttl)
-	pruned := 0
-	remaining := 0
-
-	for _, entry := range entries {
-		if !entry.IsDir {
-			continue
-		}
-
-		sessionID := entry.Name
-		if !IsValidSessionID(sessionID) || strings.Contains(sessionID, "/") || strings.Contains(sessionID, "\\") || strings.Contains(sessionID, "..") {
-			remaining++
-			continue
-		}
-		if strings.Contains(strings.ToUpper(sessionID), "RCLONE_TEST") {
-			remaining++
-			continue
-		}
-
-		modTime := entry.ModTime
-		if modTime.IsZero() {
-			// Backend did not provide directory modtime; inspect items within session folder
-			subEntries, err := client.ListRemoteEntries(ctx, remoteFs, ".review_backups/"+sessionID)
-			if err == nil {
-				if len(subEntries) == 0 {
-					// Empty session folder - eligible for cleanup
-					modTime = cutoff.Add(-time.Hour)
-				} else {
-					var maxSub time.Time
-					for _, sub := range subEntries {
-						if sub.ModTime.After(maxSub) {
-							maxSub = sub.ModTime
-						}
-					}
-					modTime = maxSub
-				}
-			}
-		}
-
-		if !modTime.IsZero() && modTime.Before(cutoff) {
-			targetPath := ".review_backups/" + sessionID
-			ok, err := client.PurgeDir(ctx, remoteFs, targetPath)
-			if err == nil && ok {
-				pruned++
-			} else {
-				remaining++
-			}
-		} else {
-			remaining++
-		}
-	}
-
-	// If all sessions have been pruned and none remain, purge the parent .review_backups folder
-	if pruned > 0 && remaining == 0 {
-		_, _ = client.PurgeDir(ctx, remoteFs, ".review_backups")
-	}
-
-	return pruned, nil
 }
