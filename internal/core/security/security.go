@@ -51,10 +51,17 @@ var SensitiveValueRegexes = []*regexp.Regexp{
 
 const RedactedString = "********"
 
-// isRedactableValue checks if a value is of a type that can represent a secret string or byte sequence.
+// isRedactableValue checks if a value is of a type that can represent a secret string or byte sequence,
+// unwrapping pointers and interfaces.
 func isRedactableValue(val reflect.Value) bool {
 	if !val.IsValid() {
 		return false
+	}
+	for val.Kind() == reflect.Pointer || val.Kind() == reflect.Interface {
+		if val.IsNil() {
+			return false
+		}
+		val = val.Elem()
 	}
 	k := val.Kind()
 	return k == reflect.String || k == reflect.Slice || k == reflect.Array

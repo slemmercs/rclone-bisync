@@ -1,25 +1,45 @@
-# Task Plan: Batch B — Engine, Review & Runner Hardening (#161, #162, #163)
+# Task Plan: Unified Batch A & Batch B Post-Audit Hardening
 
 ## Goal
-Resolve all 24 verified bugs across `internal/engine`, `internal/engine/heuristics`, `internal/engine/review`, and `internal/engine/runner`.
+Resolve all 18 verified code audit findings across Batch A and Batch B, enforcing strict path confinement, secret masking on pointer values, fail-closed compiler validation, atomic file locking, directory-safe remote review backups, reliable rollback via TargetSide, and race-free runner FSM lifecycle management.
 
 ## Tasks
 
-- [x] Task 1: Harden `internal/engine` & `internal/engine/heuristics` (Issue #161 BUG-1 through BUG-7)
-  - **Scope**: `internal/engine/state_machine.go`, `internal/engine/state_machine_test.go`, `internal/engine/heuristics/analyzers.go`, `internal/engine/heuristics/analyzers_ext.go`, `internal/engine/heuristics/engine.go`, `internal/engine/heuristics/engine_test.go`
-  - **Verification**: `go test -race -count=1 ./internal/engine/...`
+- [x] Task 1: Batch A Hardening — Core Client, Security, Compiler, Config & Main
+  - **Scope**:
+    - `internal/core/client/fs_ops.go`
+    - `internal/core/client/operations.go`
+    - `internal/core/client/fs_read.go`
+    - `internal/core/client/jobs.go`
+    - `internal/core/client/remotes.go`
+    - `internal/core/client/client.go`
+    - `internal/core/client/client_http.go`
+    - `internal/core/security/security.go`
+    - `internal/core/compiler/compiler.go`
+    - `internal/config/env_writer.go`
+    - `internal/config/env_migrator.go`
+    - `main.go`
+    - Unit tests in `internal/core/...` and `internal/config/...`
+  - **Verification**: `go test -race -count=1 ./internal/core/... ./internal/config/...`
 
-- [x] Task 2: Harden `internal/engine/review` (Issue #162 BUG-1 through BUG-9)
-  - **Scope**: `internal/engine/review/backup.go`, `internal/engine/review/discovery.go`, `internal/engine/review/executor.go`, `internal/engine/review/journal.go`, `internal/engine/review/queue.go`, `internal/engine/review/rollback.go`, `internal/engine/review/session.go`, `internal/engine/review/*_test.go`
-  - **Verification**: `go test -race -count=1 ./internal/engine/review/...`
+- [ ] Task 2: Batch B Hardening — Review Engine Backup, Executor & Rollback
+  - **Scope**:
+    - `internal/models/review.go`
+    - `internal/engine/review/journal.go`
+    - `internal/engine/review/backup.go`
+    - `internal/engine/review/executor.go`
+    - `internal/engine/review/rollback.go`
+    - Unit tests in `internal/engine/review/...` and sandbox integration tests
+  - **Verification**: `go test -race -count=1 ./internal/engine/review/... ./tests/integration -run TestRcloneSandbox_Idempotent404Handling`
 
-- [x] Task 3: Harden `internal/engine/runner` & Quality Gate Verification (Issue #163 BUG-1 through BUG-8)
-  - **Scope**: `internal/engine/runner/runner.go`, `internal/engine/runner/runner_run.go`, `internal/engine/runner/runner_failure.go`, `internal/engine/runner/runner_success.go`, `internal/engine/runner/runner_review_session.go`, `internal/engine/runner/runner_audit.go`, `internal/engine/runner/runner_integrity.go`, `internal/engine/runner/*_test.go`
-  - **Verification**: `go test -race -count=1 ./internal/engine/runner/... && ./scripts/check.sh all`
+- [ ] Task 3: Batch B Hardening — SyncRunner FSM, Review Session & Completion Lifecycle
+  - **Scope**:
+    - `internal/engine/runner/runner_run.go`
+    - `internal/engine/runner/runner_review_session.go`
+    - `internal/engine/runner/runner_success.go`
+    - `internal/engine/runner/runner.go`
+    - Unit tests in `internal/engine/runner/...`
+  - **Verification**: `go test -race -count=1 ./internal/engine/... && ./scripts/check.sh all`
 
 ## Status Updates
-- 2026-12-14: Initialized Batch B plan for issues #161, #162, and #163.
-- 2026-12-14: Completed Task 1 (Issue #161: FSM concurrency, clock skew protection, heuristics pipeline).
-- 2026-12-14: Completed Task 2 (Issue #162: Review engine, recursive backup, symlink confinement, WAL logging).
-- 2026-12-14: Completed Task 3 (Issue #163: Runner resource closing, subprocess termination polling, active session protection, 404 idempotency). All 8 quality gate stages passed in `./scripts/check.sh all`. PR #173 created.
-
+- 2026-12-15: Initialized unified audit remediation plan for Batch A & Batch B.

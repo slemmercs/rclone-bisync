@@ -13,6 +13,12 @@ import (
 
 // MoveFile moves a single file between remote or local filesystems via rclone RC operations/movefile.
 func (c *RcloneClient) MoveFile(ctx context.Context, srcFs, srcRemote, dstFs, dstRemote string) error {
+	if err := ValidateDestructivePath(srcFs, srcRemote); err != nil {
+		return fmt.Errorf("invalid src path: %w", err)
+	}
+	if err := ValidateDestructivePath(dstFs, dstRemote); err != nil {
+		return fmt.Errorf("invalid dst path: %w", err)
+	}
 	payload := map[string]interface{}{
 		"srcFs":     NormalizeFs(srcFs),
 		"srcRemote": strings.Trim(strings.TrimSpace(srcRemote), "/"),
@@ -30,13 +36,28 @@ func (c *RcloneClient) MoveFile(ctx context.Context, srcFs, srcRemote, dstFs, ds
 		return fmt.Errorf("movefile request failed: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("movefile failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return ExtractRCError("operations/movefile", resp.StatusCode, body)
 	}
 	return nil
 }
 
 // MoveDir moves a directory from srcFs to dstFs via rclone RC operations/movedir.
 func (c *RcloneClient) MoveDir(ctx context.Context, srcFs, dstFs string) error {
+	cleanSrc := strings.TrimSpace(srcFs)
+	cleanDst := strings.TrimSpace(dstFs)
+	if cleanSrc == "" || cleanDst == "" {
+		return fmt.Errorf("source or destination fs cannot be empty")
+	}
+	if strings.HasPrefix(cleanSrc, "-") || strings.HasPrefix(cleanDst, "-") {
+		return fmt.Errorf("leading hyphens forbidden in fs identifier")
+	}
+	for _, part := range []string{cleanSrc, cleanDst} {
+		for _, seg := range strings.Split(part, "/") {
+			if seg == ".." {
+				return fmt.Errorf("path traversal (..) forbidden in MoveDir: %q", part)
+			}
+		}
+	}
 	payload := map[string]interface{}{
 		"srcFs": NormalizeFs(srcFs),
 		"dstFs": NormalizeFs(dstFs),
@@ -52,13 +73,16 @@ func (c *RcloneClient) MoveDir(ctx context.Context, srcFs, dstFs string) error {
 		return fmt.Errorf("movedir request failed: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("movedir failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return ExtractRCError("operations/movedir", resp.StatusCode, body)
 	}
 	return nil
 }
 
 // Purge recursively purges a directory and all its contents via rclone RC operations/purge.
 func (c *RcloneClient) Purge(ctx context.Context, fs, remote string) error {
+	if err := ValidateDestructivePath(fs, remote); err != nil {
+		return err
+	}
 	payload := map[string]interface{}{
 		"fs":     NormalizeFs(fs),
 		"remote": strings.Trim(strings.TrimSpace(remote), "/"),
@@ -74,7 +98,7 @@ func (c *RcloneClient) Purge(ctx context.Context, fs, remote string) error {
 		return fmt.Errorf("purge request failed: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("purge failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return ExtractRCError("operations/purge", resp.StatusCode, body)
 	}
 	return nil
 }

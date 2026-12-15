@@ -115,6 +115,18 @@ type FlagCompilationResult struct {
 	Errors            []string               `json:"errors,omitempty"`
 }
 
+// parseStrictBoolFlag validates boolean CLI flag values, failing closed on malformed values.
+func parseStrictBoolFlag(flagName, rawVal string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(rawVal)) {
+	case "true", "1", "yes", "on", "t":
+		return true, nil
+	case "false", "0", "no", "off", "f":
+		return false, nil
+	default:
+		return false, fmt.Errorf("invalid boolean value %q for flag %s (expected true/false, 1/0)", rawVal, flagName)
+	}
+}
+
 // CompileFlagsToParams parses and compiles CLI flags into bisync parameters, engine config,
 // and backend options without requiring local filesystem presence or canary validation.
 func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
@@ -172,10 +184,18 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 		// Helper to consume next argument as flag value if not using =
 		consumeValue := func() (string, bool) {
 			if hasEqual {
+				if strings.TrimSpace(flagVal) == "" {
+					errMsgs = append(errMsgs, fmt.Sprintf("flag %s requires a non-empty value", flagName))
+					return "", false
+				}
 				return flagVal, true
 			}
 			if i+1 < len(argsList) && !strings.HasPrefix(argsList[i+1], "-") {
 				i++
+				if strings.TrimSpace(argsList[i]) == "" {
+					errMsgs = append(errMsgs, fmt.Sprintf("flag %s requires a non-empty value", flagName))
+					return "", false
+				}
 				return argsList[i], true
 			}
 			errMsgs = append(errMsgs, fmt.Sprintf("flag %s requires a value", flagName))
@@ -189,15 +209,23 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 					i++
 				}
 			case TypeParamBool:
+				valBool := true
 				if hasEqual {
-					bisyncParams[mapping.TargetKey] = (flagVal == "true" || flagVal == "1")
-				} else {
-					bisyncParams[mapping.TargetKey] = true
+					var bErr error
+					valBool, bErr = parseStrictBoolFlag(flagName, flagVal)
+					if bErr != nil {
+						errMsgs = append(errMsgs, bErr.Error())
+					}
 				}
+				bisyncParams[mapping.TargetKey] = valBool
 			case TypeConfigBool:
 				valBool := true
 				if hasEqual {
-					valBool = (flagVal == "true" || flagVal == "1")
+					var bErr error
+					valBool, bErr = parseStrictBoolFlag(flagName, flagVal)
+					if bErr != nil {
+						errMsgs = append(errMsgs, bErr.Error())
+					}
 				}
 				if mapping.TargetKey == "Verbose" {
 					if valBool {
@@ -211,7 +239,11 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 			case TypeBackendBool:
 				valStr := "true"
 				if hasEqual {
-					valStr = strings.ToLower(strings.TrimSpace(flagVal))
+					b, bErr := parseStrictBoolFlag(flagName, flagVal)
+					if bErr != nil {
+						errMsgs = append(errMsgs, bErr.Error())
+					}
+					valStr = strconv.FormatBool(b)
 				}
 				backendOptions = append(backendOptions, fmt.Sprintf("%s=%s", mapping.TargetKey, valStr))
 			case TypeBackendStr:
@@ -354,8 +386,12 @@ func CompileBisyncPayload(
 	// Strict Canary Guard
 	if checkAccess, ok := bisyncParams["checkAccess"].(bool); ok && checkAccess {
 		testFile := filepath.Join(localPath, "RCLONE_TEST")
-		if _, err := os.Stat(testFile); os.IsNotExist(err) {
+		fi, err := os.Stat(testFile)
+		if err != nil {
 			return nil, fmt.Errorf("safety guard triggered: --check-access is enabled, but '%s' was not found - aborting sync to prevent unintended deletions or sync of an unmounted filesystem", testFile)
+		}
+		if !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("safety guard triggered: canary file '%s' must be a regular file, got mode %s", testFile, fi.Mode())
 		}
 	}
 

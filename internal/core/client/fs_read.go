@@ -28,7 +28,7 @@ func (c *RcloneClient) StatItem(ctx context.Context, remote, path string) (map[s
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("stat failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return nil, ExtractRCError("operations/stat", resp.StatusCode, body)
 	}
 
 	var res struct {
@@ -85,7 +85,7 @@ func (c *RcloneClient) CatStream(ctx context.Context, remote, path string, offse
 		return nil, 0, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, 0, fmt.Errorf("getfile failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return nil, 0, ExtractRCError("operations/getfile", resp.StatusCode, body)
 	}
 
 	var res struct {
@@ -121,6 +121,9 @@ func (c *RcloneClient) CatFile(ctx context.Context, remote, path string, offset,
 // it streams directly from Rclone's HTTP endpoint; otherwise it falls back to CatStream with explicit maxSize.
 func (c *RcloneClient) DownloadStream(ctx context.Context, remote, path string, size int64) (io.ReadCloser, int64, error) {
 	fs := NormalizeFs(remote)
+	if strings.ContainsAny(fs, "[]") {
+		return nil, 0, fmt.Errorf("invalid characters in fs identifier: %q", remote)
+	}
 	cleanPath := strings.Trim(path, "/")
 
 	// Reject path traversal attempts
@@ -185,7 +188,7 @@ func (c *RcloneClient) HashsumFile(ctx context.Context, remote, path, hashType s
 		return "", err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("hashsumfile failed (HTTP %d): %s", resp.StatusCode, string(body))
+		return "", ExtractRCError("operations/hashsumfile", resp.StatusCode, body)
 	}
 
 	var res struct {

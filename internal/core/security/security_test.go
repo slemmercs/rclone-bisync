@@ -221,6 +221,37 @@ func TestActorContext(t *testing.T) {
 	}
 }
 
+func TestRedactSecrets_PointerValues(t *testing.T) {
+	secretStr := "super-sensitive-token-123"
+	type PointerContainer struct {
+		AuthToken *string `json:"auth_token"`
+		NilToken  *string `json:"nil_token"`
+	}
+
+	pc := PointerContainer{
+		AuthToken: &secretStr,
+		NilToken:  nil,
+	}
+
+	res := RedactSecrets(pc).(map[string]interface{})
+	if res["auth_token"] != RedactedString {
+		t.Errorf("expected pointer auth_token to be redacted to %q, got %v", RedactedString, res["auth_token"])
+	}
+	if res["nil_token"] != nil {
+		t.Errorf("expected nil_token to remain nil, got %v", res["nil_token"])
+	}
+
+	// Also verify in map
+	mapData := map[string]interface{}{
+		"api_key":   &secretStr,
+		"other_val": &secretStr,
+	}
+	mapRes := RedactSecrets(mapData).(map[string]interface{})
+	if mapRes["api_key"] != RedactedString {
+		t.Errorf("expected map pointer api_key to be redacted, got %v", mapRes["api_key"])
+	}
+}
+
 func TestIsSensitiveKeyNamePrefixSuffix(t *testing.T) {
 	// Prefix ignore cases
 	if IsSensitiveKeyName("has_password") {

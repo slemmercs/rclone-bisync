@@ -27,12 +27,12 @@ func FormatEnvValue(val string) string {
 		return trimmed
 	}
 
-	// If already double quoted without embedded newlines or control chars, strip outer and re-escape
+	// If already double quoted, check if it's a valid escaped string
 	if len(trimmed) >= 2 && strings.HasPrefix(trimmed, `"`) && strings.HasSuffix(trimmed, `"`) {
-		// If inner was already properly escaped without raw newlines, check if it had unescaped quotes
-		// To be safely canonical and round-trippable:
-		// We can return trimmed if it contains valid escaped characters, or re-escape cleanly.
-		return trimmed
+		if _, err := strconv.Unquote(trimmed); err == nil && !strings.ContainsAny(trimmed, "\r\n") {
+			return trimmed
+		}
+		val = trimmed[1 : len(trimmed)-1]
 	}
 
 	escaped := strings.ReplaceAll(val, `\`, `\\`)
