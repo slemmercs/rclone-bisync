@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,17 +75,21 @@ func (c *CanaryService) CheckCanaryInDir(ctx context.Context, remote, path strin
 			return false, nil
 		}
 		found := false
-		err = filepath.Walk(targetDir, func(p string, info os.FileInfo, err error) error {
+		relPath := filepath.ToSlash(rel)
+		if relPath == "" || relPath == "/" {
+			relPath = "."
+		}
+		err = fs.WalkDir(os.DirFS(cleanBase), relPath, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
-			if !info.IsDir() && info.Name() == CanaryFilename {
+			if !d.IsDir() && d.Name() == CanaryFilename {
 				found = true
-				return filepath.SkipAll
+				return fs.SkipAll
 			}
 			return nil
 		})
-		if err != nil && err != filepath.SkipAll {
+		if err != nil && err != fs.SkipAll {
 			return true, err
 		}
 		return found, nil
@@ -220,14 +225,20 @@ func (c *CanaryService) CreateCanary(ctx context.Context, remote, path string, l
 		if !strings.HasPrefix(canaryFile, basePrefix) {
 			return models.CanaryResponse{Status: "error", Error: "Directory traversal forbidden", Remote: "local", Path: cleanPath}, nil
 		}
+		root, err := os.OpenRoot(cleanBase)
+		if err != nil {
+			return models.CanaryResponse{Status: "error", Error: fmt.Sprintf("Failed to open safe root: %v", err), Remote: "local", Path: cleanPath}, nil
+		}
+		defer root.Close()
+
 		// #nosec G304 - canaryFile is strictly confined within safe root
-		f, err := os.OpenFile(canaryFile, os.O_CREATE|os.O_WRONLY, 0600)
+		f, err := root.OpenFile(filepath.ToSlash(relCanary), os.O_CREATE|os.O_WRONLY, 0600)
 		if err != nil {
 			return models.CanaryResponse{Status: "error", Error: fmt.Sprintf("Failed to create canary file: %v", err), Remote: "local", Path: cleanPath}, nil
 		}
 		_ = f.Close()
 		now := time.Now()
-		_ = os.Chtimes(canaryFile, now, now)
+		_ = root.Chtimes(filepath.ToSlash(relCanary), now, now)
 
 		return models.CanaryResponse{
 			Status: "success",

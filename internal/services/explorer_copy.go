@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,79 +33,99 @@ func mergeCanaryExcludeRules(rules []string) []string {
 	return out
 }
 
-func copyLocalDirRecursive(srcDir, dstDir string) error {
-	cleanSrc := filepath.Clean(srcDir)
-	cleanDst := filepath.Clean(dstDir)
-	return filepath.Walk(cleanSrc, func(p string, fi os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if fi.Name() == CanaryFilename {
-			if fi.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, err := filepath.Rel(cleanSrc, p)
-		if err != nil || strings.HasPrefix(rel, "..") {
-			return err
-		}
-		if rel == "." {
-			return os.MkdirAll(cleanDst, 0750)
-		}
-		target := filepath.Join(cleanDst, rel)
-		targetRel, err := filepath.Rel(cleanDst, target)
-		if err != nil || strings.HasPrefix(targetRel, "..") {
-			return fmt.Errorf("target path escapes destination directory")
-		}
-		if fi.IsDir() {
-			return os.MkdirAll(target, 0750)
-		}
-		return copyLocalFile(p, target)
-	})
-}
+func copyLocalFile(cleanBaseSrc, relSrc, cleanBaseDst, relDst string) error {
+	srcRoot, err := os.OpenRoot(cleanBaseSrc)
+	if err != nil {
+		return err
+	}
+	defer srcRoot.Close()
 
-func copyLocalFile(src, dst string) error {
-	cleanSrc := filepath.Clean(src)
-	cleanDst := filepath.Clean(dst)
+	dstRoot, err := os.OpenRoot(cleanBaseDst)
+	if err != nil {
+		return err
+	}
+	defer dstRoot.Close()
 
-	srcDir := filepath.Dir(cleanSrc)
-	relSrc, err := filepath.Rel(srcDir, cleanSrc)
-	if err != nil || strings.HasPrefix(relSrc, "..") {
-		return fmt.Errorf("source path traversal forbidden")
+	normSrc := filepath.ToSlash(relSrc)
+	if normSrc == "" {
+		normSrc = "."
+	}
+	normDst := filepath.ToSlash(relDst)
+	if normDst == "" {
+		normDst = "."
 	}
 
-	// #nosec G304 - internal caller within jailed path
-	sf, err := os.Open(cleanSrc)
+	sf, err := srcRoot.Open(normSrc)
 	if err != nil {
 		return err
 	}
 	defer sf.Close()
 
-	dstDir := filepath.Dir(cleanDst)
-	cleanDstDir := filepath.Clean(dstDir)
-	relDstDir, err := filepath.Rel(filepath.Dir(cleanDstDir), cleanDstDir)
-	if err != nil || strings.HasPrefix(relDstDir, "..") {
-		return fmt.Errorf("destination directory traversal forbidden")
-	}
-	if err := os.MkdirAll(cleanDstDir, 0750); err != nil {
-		return err
+	dstParent := filepath.Dir(normDst)
+	if dstParent != "." && dstParent != "" && dstParent != "/" {
+		if err := dstRoot.MkdirAll(dstParent, 0750); err != nil {
+			return err
+		}
 	}
 
-	relDst, err := filepath.Rel(cleanDstDir, cleanDst)
-	if err != nil || strings.HasPrefix(relDst, "..") {
-		return fmt.Errorf("destination path traversal forbidden")
-	}
-	// #nosec G304 - internal caller within jailed path
-	df, err := os.OpenFile(cleanDst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	df, err := dstRoot.OpenFile(normDst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {
 		return err
 	}
 	defer df.Close()
-	if _, err := io.Copy(df, sf); err != nil {
+
+	_, err = io.Copy(df, sf)
+	return err
+}
+
+func copyLocalDirRecursive(cleanBaseSrc, relSrcDir, cleanBaseDst, relDstDir string) error {
+	srcRoot, err := os.OpenRoot(cleanBaseSrc)
+	if err != nil {
 		return err
 	}
-	return nil
+	defer srcRoot.Close()
+
+	dstRoot, err := os.OpenRoot(cleanBaseDst)
+	if err != nil {
+		return err
+	}
+	defer dstRoot.Close()
+
+	walkRoot := filepath.ToSlash(relSrcDir)
+	if walkRoot == "" {
+		walkRoot = "."
+	}
+	normDstDir := filepath.ToSlash(relDstDir)
+	if normDstDir == "" {
+		normDstDir = "."
+	}
+
+	return fs.WalkDir(srcRoot.FS(), walkRoot, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Name() == CanaryFilename {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(walkRoot, p)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			return err
+		}
+		if rel == "." {
+			if normDstDir != "." {
+				return dstRoot.MkdirAll(normDstDir, 0750)
+			}
+			return nil
+		}
+		targetRel := filepath.ToSlash(filepath.Join(normDstDir, rel))
+		if d.IsDir() {
+			return dstRoot.MkdirAll(targetRel, 0750)
+		}
+		return copyLocalFile(cleanBaseSrc, p, cleanBaseDst, targetRel)
+	})
 }
 
 // CopyItem transfers a file or directory with path jail enforcement.
@@ -303,7 +324,7 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 			if err != nil || strings.HasPrefix(relDstDir, "..") {
 				return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
 			}
-			if err := copyLocalDirRecursive(srcFs, dstFs); err != nil {
+			if err := copyLocalDirRecursive(cleanBaseSrc, relSrcDir, cleanBaseDst, relDstDir); err != nil {
 				return models.CopyResponse{Status: "error", Error: fmt.Sprintf("copy dir failed: %v", err)}, nil
 			}
 			return models.CopyResponse{Status: "success", Src: srcFs, Dst: dstFs}, nil
@@ -318,7 +339,7 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 		if err != nil || strings.HasPrefix(relDstJoined, "..") {
 			return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
 		}
-		if err := copyLocalFile(srcJoined, dstJoined); err != nil {
+		if err := copyLocalFile(cleanBaseSrc, relSrcJoined, cleanBaseDst, relDstJoined); err != nil {
 			return models.CopyResponse{Status: "error", Error: fmt.Sprintf("copy file failed: %v", err)}, nil
 		}
 		return models.CopyResponse{Status: "success", Src: fmt.Sprintf("%s/%s", srcFs, srcFile), Dst: fmt.Sprintf("%s/%s", dstFs, dstFile)}, nil
