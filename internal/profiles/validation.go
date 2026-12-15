@@ -141,34 +141,32 @@ func resolveAndEnsureLocalPath(localPath string) (string, error) {
 	}
 
 	// Verify existing path ancestor doesn't escape safe roots via symlink
-	curr := safePath
-	for {
-		if fi, err := os.Lstat(curr); err == nil {
-			realCurr, err := filepath.EvalSymlinks(curr)
-			if err != nil {
-				return "", fmt.Errorf("failed to evaluate symlinks for %q: %w", curr, err)
-			}
-			ancestorSafe := false
-			for _, root := range safeRoots {
-				rPref := root + string(filepath.Separator)
-				if realCurr == root || strings.HasPrefix(realCurr, rPref) {
-					ancestorSafe = true
-					break
+	realRoot, rErr := filepath.EvalSymlinks(matchedRoot)
+	if rErr != nil {
+		realRoot = matchedRoot
+	}
+	realRootPrefix := realRoot + string(filepath.Separator)
+
+	curr := matchedRoot
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == "" || part == "." {
+			continue
+		}
+		curr = filepath.Join(curr, part)
+		fi, lstatErr := os.Lstat(curr)
+		if lstatErr == nil {
+			realCurr, evalErr := filepath.EvalSymlinks(curr)
+			if evalErr == nil {
+				if realCurr != realRoot && !strings.HasPrefix(realCurr, realRootPrefix) {
+					return "", fmt.Errorf("path %q traverses symlink %q pointing outside safe roots", cleanPath, curr)
 				}
-			}
-			if !ancestorSafe {
-				return "", fmt.Errorf("path %q traverses symlink %q pointing outside safe roots", cleanPath, curr)
 			}
 			if !fi.IsDir() && curr == safePath {
 				return "", fmt.Errorf("local path %q exists and is not a directory", cleanPath)
 			}
+		} else {
 			break
 		}
-		parent := filepath.Dir(curr)
-		if parent == curr || parent == "." || parent == "/" {
-			break
-		}
-		curr = parent
 	}
 
 	if err := os.MkdirAll(safePath, 0750); err != nil {
