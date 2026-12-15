@@ -14,9 +14,14 @@ var ProhibitedFlags = map[string]string{
 	"--use-mmap": "System-level memory overrides are prohibited",
 	"--rc":       "Internal Remote Control server configuration cannot be overridden",
 	"--rc-addr":  "Internal Remote Control port cannot be overridden",
-	"--rc-user":  "RC authentication is managed internally",
-	"--rc-pass":  "RC authentication is managed internally",
-	"--log-file": "Logging is intercepted and handled by Bisync Hub Telemetry Engine",
+	"--rc-user":          "RC authentication is managed internally",
+	"--rc-pass":          "RC authentication is managed internally",
+	"--rc-web-gui":       "Remote control daemon flags cannot be passed inside sync arguments",
+	"--daemon":           "Daemon execution flags cannot be passed inside sync arguments",
+	"--pid-file":         "PID file management flags cannot be passed inside sync arguments",
+	"--password-command": "Disallowed external authentication flag",    // betterleaks:allow
+	"--ask-password":     "Disallowed interactive authentication flag", // betterleaks:allow
+	"--log-file":         "Logging is intercepted and handled by Bisync Hub Telemetry Engine",
 	"--json":     "Log formatting is managed internally for structured parsing",
 }
 

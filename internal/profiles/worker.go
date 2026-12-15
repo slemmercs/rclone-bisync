@@ -63,14 +63,14 @@ func (s *Scheduler) startWorkerLocked(p *Profile) {
 	s.workers[p.ID] = w
 
 	s.wg.Add(1)
-	go s.runWorker(wCtx, w, p)
+	go s.runWorker(wCtx, w, p.Schedule)
 }
 
-func (s *Scheduler) runWorker(ctx context.Context, w *profileWorker, initialProf *Profile) {
+func (s *Scheduler) runWorker(ctx context.Context, w *profileWorker, schedule string) {
 	defer s.wg.Done()
 
 	profileID := w.profileID
-	interval := ParseSchedule(initialProf.Schedule)
+	interval := ParseSchedule(schedule)
 	var ticker *time.Ticker
 	var tickerCh <-chan time.Time
 

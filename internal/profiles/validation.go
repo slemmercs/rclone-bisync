@@ -22,6 +22,11 @@ type RemoteConfigGetter interface {
 
 // ValidateRemote checks if a remote exists and ensures its backend type is compatible with bisync.
 func ValidateRemote(ctx context.Context, checker RemoteChecker, remote string) error {
+	cleanRemote := strings.TrimSuffix(strings.TrimSpace(remote), ":")
+	if strings.EqualFold(cleanRemote, "local") || cleanRemote == "" {
+		return nil
+	}
+
 	if checker == nil {
 		return nil
 	}
@@ -34,7 +39,6 @@ func ValidateRemote(ctx context.Context, checker RemoteChecker, remote string) e
 		return nil
 	}
 
-	cleanRemote := strings.TrimSuffix(strings.TrimSpace(remote), ":")
 	matched := false
 	for _, r := range remotes {
 		if strings.TrimSuffix(strings.TrimSpace(r), ":") == cleanRemote {
@@ -68,8 +72,10 @@ func resolveAndEnsureLocalPath(localPath string) (string, error) {
 	if cleanPath == "" {
 		return "", nil
 	}
-	if strings.Contains(cleanPath, "..") {
-		return "", errors.New("relative path traversal '..' is forbidden")
+	for _, part := range strings.Split(filepath.ToSlash(cleanPath), "/") {
+		if part == ".." {
+			return "", errors.New("relative path traversal '..' is forbidden")
+		}
 	}
 
 	homeDir, _ := os.UserHomeDir()
@@ -106,6 +112,9 @@ func resolveAndEnsureLocalPath(localPath string) (string, error) {
 	for _, mnt := range []string{"/mnt", "/media", "/Volumes"} {
 		if fi, err := os.Stat(mnt); err == nil && fi.IsDir() {
 			safeRoots = append(safeRoots, mnt)
+			if realM, err := filepath.EvalSymlinks(mnt); err == nil && realM != mnt {
+				safeRoots = append(safeRoots, realM)
+			}
 		}
 	}
 
@@ -121,21 +130,66 @@ func resolveAndEnsureLocalPath(localPath string) (string, error) {
 		return "", fmt.Errorf("local path %q must reside within your home directory, /tmp, /mnt, or /media", cleanPath)
 	}
 
+	// Verify existing path ancestor doesn't escape safe roots via symlink
+	curr := cleanPath
+	for {
+		if fi, err := os.Lstat(curr); err == nil {
+			realCurr, err := filepath.EvalSymlinks(curr)
+			if err != nil {
+				return "", fmt.Errorf("failed to evaluate symlinks for %q: %w", curr, err)
+			}
+			ancestorSafe := false
+			for _, root := range safeRoots {
+				rPref := root + string(filepath.Separator)
+				if realCurr == root || strings.HasPrefix(realCurr, rPref) {
+					ancestorSafe = true
+					break
+				}
+			}
+			if !ancestorSafe {
+				return "", fmt.Errorf("path %q traverses symlink %q pointing outside safe roots", cleanPath, curr)
+			}
+			if !fi.IsDir() && curr == cleanPath {
+				return "", fmt.Errorf("local path %q exists and is not a directory", cleanPath)
+			}
+			break
+		}
+		parent := filepath.Dir(curr)
+		if parent == curr || parent == "." || parent == "/" {
+			break
+		}
+		curr = parent
+	}
+
 	rootPrefix := matchedRoot + string(filepath.Separator)
 	rel, err := filepath.Rel(matchedRoot, cleanPath)
 	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
 		return "", fmt.Errorf("path traversal forbidden: %q", cleanPath)
 	}
 	safePath := filepath.Join(matchedRoot, rel)
-	if safePath == matchedRoot {
-		return matchedRoot, nil
-	}
-	if !strings.HasPrefix(safePath, rootPrefix) {
+	if safePath != matchedRoot && !strings.HasPrefix(safePath, rootPrefix) {
 		return "", fmt.Errorf("path traversal forbidden: %q", cleanPath)
 	}
 
 	if err := os.MkdirAll(safePath, 0750); err != nil {
 		return "", fmt.Errorf("failed to create local path %q: %w", safePath, err)
 	}
+
+	realFinal, err := filepath.EvalSymlinks(safePath)
+	if err != nil {
+		return "", fmt.Errorf("failed to verify created local path %q: %w", safePath, err)
+	}
+	finalSafe := false
+	for _, root := range safeRoots {
+		rPref := root + string(filepath.Separator)
+		if realFinal == root || strings.HasPrefix(realFinal, rPref) {
+			finalSafe = true
+			break
+		}
+	}
+	if !finalSafe {
+		return "", fmt.Errorf("path traversal forbidden: resolved path %q is outside safe roots", realFinal)
+	}
+
 	return safePath, nil
 }

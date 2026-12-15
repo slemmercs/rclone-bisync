@@ -146,6 +146,7 @@ func BuildCLIArgs(p *Profile, globals config.GlobalDefaults, overrides *Executio
 	if err != nil {
 		return nil, fmt.Errorf("failed to validate custom flags for profile %q: %w", p.ID, err)
 	}
+	customTokens = FilterProcessGlobalTokens(customTokens)
 	if len(customTokens) > 0 {
 		args = append(args, customTokens...)
 	}

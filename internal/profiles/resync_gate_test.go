@@ -3,6 +3,7 @@ package profiles_test
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -137,3 +138,38 @@ func TestResyncGate_InvalidToken(t *testing.T) {
 		t.Fatalf("expected ErrInvalidConfirmationToken, got %v", err)
 	}
 }
+
+func TestResyncGate_NilTicketAuthorityFailsClosed(t *testing.T) {
+	// Service initialized without TicketManager (tickets == nil)
+	tmpDir := t.TempDir()
+	store, _ := profiles.NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
+	sched := profiles.NewScheduler(store, nil)
+	_ = sched.Start(context.Background())
+	defer sched.Stop()
+
+	svc := profiles.NewService(store, nil, sched)
+
+	opts := profiles.SyncOptions{
+		Resync:            true,
+		DryRun:            false,
+		ConfirmationToken: "some-token",
+	}
+
+	_, err := svc.CheckResyncGate(context.Background(), "test-profile", &opts)
+	if err == nil {
+		t.Fatal("expected error when ticket authority is not configured")
+	}
+	if !errors.Is(err, profiles.ErrInvalidConfirmationToken) {
+		t.Fatalf("expected ErrInvalidConfirmationToken wrapped error, got: %v", err)
+	}
+
+	// TriggerSyncWithOptions should fail closed and return error directly
+	err = svc.TriggerSyncWithOptions(context.Background(), "test-profile", opts)
+	if err == nil {
+		t.Fatal("expected TriggerSyncWithOptions to fail closed on missing ticket authority")
+	}
+	if !errors.Is(err, profiles.ErrInvalidConfirmationToken) {
+		t.Fatalf("expected ErrInvalidConfirmationToken from TriggerSyncWithOptions, got: %v", err)
+	}
+}
+

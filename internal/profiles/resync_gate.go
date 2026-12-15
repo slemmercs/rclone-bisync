@@ -41,7 +41,7 @@ func (s *Service) CheckResyncGate(ctx context.Context, profileID string, opts *S
 	// Validate confirmation token if supplied
 	if opts.ConfirmationToken != "" {
 		if s.tickets == nil {
-			return nil, fmt.Errorf("ticket authority not configured")
+			return nil, fmt.Errorf("%w: ticket authority not configured", ErrInvalidConfirmationToken)
 		}
 		_, err := s.tickets.ConsumeTicket(opts.ConfirmationToken, "resync", profileID)
 		if err != nil {

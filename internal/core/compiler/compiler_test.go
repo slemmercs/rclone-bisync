@@ -466,3 +466,49 @@ func TestCompileBisyncPayload_FailClosed(t *testing.T) {
 		t.Fatalf("unexpected error message: %v", err)
 	}
 }
+
+func TestCompileBisyncPayload_OneDriveDeltaAndCommonFlags(t *testing.T) {
+	args := []string{
+		"--onedrive-delta",
+		"--checkers", "16",
+		"--transfers", "8",
+		"--bwlimit", "20M",
+		"--checksum",
+		"--slow-hash",
+	}
+
+	payload, err := CompileBisyncPayload(args, "/tmp/local", "onedrive:Documents", false, false, false)
+	if err != nil {
+		t.Fatalf("unexpected error compiling flags: %v", err)
+	}
+
+	// Verify onedrive-delta attached as backend option to path1
+	p1, ok := payload["path1"].(string)
+	if !ok || !strings.Contains(p1, "delta=true") {
+		t.Errorf("expected delta=true in path1, got: %v", payload["path1"])
+	}
+
+	// Verify slow-hash in params
+	if sh, ok := payload["slowHash"].(bool); !ok || !sh {
+		t.Errorf("expected slowHash=true in payload, got %v", payload["slowHash"])
+	}
+
+	// Verify config options
+	cfg, ok := payload["_config"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected _config map in payload, got %T", payload["_config"])
+	}
+	if cfg["Checkers"] != 16 {
+		t.Errorf("expected Checkers 16, got %v", cfg["Checkers"])
+	}
+	if cfg["Transfers"] != 8 {
+		t.Errorf("expected Transfers 8, got %v", cfg["Transfers"])
+	}
+	if cfg["BwLimit"] != "20M" {
+		t.Errorf("expected BwLimit 20M, got %v", cfg["BwLimit"])
+	}
+	if cfg["CheckSum"] != true {
+		t.Errorf("expected CheckSum true, got %v", cfg["CheckSum"])
+	}
+}
+

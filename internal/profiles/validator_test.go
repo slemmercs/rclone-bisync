@@ -149,3 +149,21 @@ func TestValidateCustomFlags(t *testing.T) {
 		})
 	}
 }
+
+
+func TestValidateCustomFlags_DisallowedParity(t *testing.T) {
+	disallowed := []string{
+		"--rc-web-gui",
+		"--daemon",
+		"--pid-file /tmp/rclone.pid",
+		"--password-command /bin/pass",
+		"--ask-password",
+	}
+
+	for _, flag := range disallowed {
+		_, err := ValidateCustomFlags(flag)
+		if err == nil {
+			t.Errorf("expected error for disallowed flag %q, got nil", flag)
+		}
+	}
+}

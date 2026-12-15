@@ -20,7 +20,11 @@ func (s *Store) GetHistory(id string) ([]ProfileVersion, error) {
 	}
 
 	out := make([]ProfileVersion, len(hist))
-	copy(out, hist)
+	for i, v := range hist {
+		vCopy := v
+		vCopy.Snapshot = *v.Snapshot.Clone()
+		out[i] = vCopy
+	}
 	return out, nil
 }
 
@@ -41,8 +45,8 @@ func (s *Store) Rollback(id string, targetVersion int) (*Profile, error) {
 		var targetSnapshot *Profile
 		for _, v := range s.history[id] {
 			if v.Version == targetVersion {
-				snap := v.Snapshot
-				targetSnapshot = &snap
+				snap := v.Snapshot.Clone()
+				targetSnapshot = snap
 				break
 			}
 		}
@@ -53,26 +57,28 @@ func (s *Store) Rollback(id string, targetVersion int) (*Profile, error) {
 		now := time.Now().UTC()
 		newVersion := p.Version + 1
 
-		restored := *targetSnapshot
+		restored := targetSnapshot.Clone()
 		restored.Version = newVersion
 		restored.UpdatedAt = now
-		restored.State = p.State
+		pStateClone := p.Clone().State
+		restored.State = pStateClone
 
 		snapshot := ProfileVersion{
 			Version:   newVersion,
 			ProfileID: id,
+			Action:    "ROLLED_BACK",
 			Timestamp: now,
 			Reason:    fmt.Sprintf("Rollback to version %d", targetVersion),
-			Snapshot:  restored,
+			Snapshot:  *restored.Clone(),
 		}
 		s.history[id] = append(s.history[id], snapshot)
-		s.profiles[id] = &restored
+		s.profiles[id] = restored
 
 		if err := s.persistLocked(); err != nil {
 			return err
 		}
 
-		ret = restored
+		ret = *restored.Clone()
 		return nil
 	})
 	if err != nil {

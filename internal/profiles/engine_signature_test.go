@@ -2,6 +2,7 @@ package profiles
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
@@ -306,5 +307,33 @@ func TestClusterProfiles(t *testing.T) {
 	}
 	if _, err := ClusterProfiles(malformed, fleetFlags); err == nil {
 		t.Fatal("expected error for malformed custom flag in ClusterProfiles")
+	}
+}
+
+
+func TestParseProcessGlobalFlags_NaNAndInf(t *testing.T) {
+	for _, invalid := range []string{"--tpslimit NaN", "--tpslimit +Inf", "--tpslimit -Inf", "--tpslimit nan"} {
+		_, err := ParseProcessGlobalFlags(invalid)
+		if err == nil {
+			t.Fatalf("expected error for %q, got nil", invalid)
+		}
+	}
+}
+
+func TestStripProcessGlobalFlags_PreservesQuotes(t *testing.T) {
+	input := `--checkers 8 --filter "+ /My Documents/**" --bwlimit 10M --tpslimit 4`
+	stripped, err := StripProcessGlobalFlags(input)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if strings.Contains(stripped, "--checkers") || strings.Contains(stripped, "--tpslimit") {
+		t.Fatalf("expected process global flags to be stripped, got: %s", stripped)
+	}
+	if !strings.Contains(stripped, `'+ /My Documents/**'`) && !strings.Contains(stripped, `"+ /My Documents/**"`) {
+		t.Fatalf("expected quoted path to be preserved, got: %s", stripped)
+	}
+	if !strings.Contains(stripped, "--bwlimit 10M") {
+		t.Fatalf("expected --bwlimit 10M preserved, got: %s", stripped)
 	}
 }

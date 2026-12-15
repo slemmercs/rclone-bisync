@@ -366,3 +366,65 @@ func TestSafetySettings_FlexibleUnmarshal(t *testing.T) {
 		}
 	})
 }
+
+func TestProfile_Validate_MaxDeleteAndCustomFlags(t *testing.T) {
+	validMaxDeletes := []MaxDeleteValue{"0", "15", "50%", "100%", ""}
+	for _, md := range validMaxDeletes {
+		p := Profile{
+			ID:        "prof_valid_md",
+			Name:      "Valid Max Delete",
+			Remote:    "myremote",
+			LocalPath: "/tmp",
+			Flags: ProfileFlags{
+				MaxDelete: &md,
+			},
+		}
+		if err := p.Validate(); err != nil {
+			t.Errorf("expected max_delete %q to be valid, got: %v", md, err)
+		}
+	}
+
+	invalidMaxDeletes := []MaxDeleteValue{"-1", "150%", "invalid", "-5%"}
+	for _, md := range invalidMaxDeletes {
+		p := Profile{
+			ID:        "prof_invalid_md",
+			Name:      "Invalid Max Delete",
+			Remote:    "myremote",
+			LocalPath: "/tmp",
+			Flags: ProfileFlags{
+				MaxDelete: &md,
+			},
+		}
+		if err := p.Validate(); !errors.Is(err, ErrInvalidMaxDelete) {
+			t.Errorf("expected ErrInvalidMaxDelete for %q, got: %v", md, err)
+		}
+	}
+
+	// Invalid CustomFlags
+	pBadFlag := Profile{
+		ID:        "prof_bad_flags",
+		Name:      "Bad Flags",
+		Remote:    "myremote",
+		LocalPath: "/tmp",
+		Flags: ProfileFlags{
+			CustomFlags: "--config /etc/evil.conf",
+		},
+	}
+	if err := pBadFlag.Validate(); err == nil {
+		t.Fatal("expected error for prohibited custom flag in Validate()")
+	}
+
+	pBadSyntax := Profile{
+		ID:        "prof_bad_syntax",
+		Name:      "Bad Syntax",
+		Remote:    "myremote",
+		LocalPath: "/tmp",
+		Flags: ProfileFlags{
+			CustomFlags: `--filter "unclosed quote`,
+		},
+	}
+	if err := pBadSyntax.Validate(); err == nil {
+		t.Fatal("expected error for unclosed quote custom flags in Validate()")
+	}
+}
+
