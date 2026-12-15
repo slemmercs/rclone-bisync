@@ -13,7 +13,12 @@ Harden `internal/services` and supporting components against all 17 verified adv
   - **Scope**: `internal/services/log_service.go`, `internal/services/filetail.go`, `internal/models/integrity.go`, `internal/services/integrity_service.go`, `internal/services/filter_simulator.go`, `internal/services/filter_glob.go`, `internal/services/review_service.go`, `internal/services/review_execution.go`, `internal/services/review_recommendations.go`, `internal/app/container_profiles.go`, `internal/services/config_encryption_service.go`, `internal/config/secrets.go`, `internal/services/telemetry_service.go`, plus regression tests.
   - **Verification**: `go test -race -count=1 ./internal/services/... ./internal/config/... ./internal/app/...` and `./scripts/check.sh all`
 
+- [x] Task 3: Resolve CodeQL `go/path-injection` on PR #176 via `os.DirFS` & `os.OpenRoot` Capability Confinement
+  - **Scope**: `internal/services/canary_service.go`, `internal/services/explorer_copy.go`, `internal/server/handlers_explorer.go`, `internal/server/handlers_operations.go`.
+  - **Verification**: `MIN_COVERAGE=85.0 ./scripts/check.sh all`, GitHub Actions CI and CodeQL scanning analysis pass green (0 open alerts).
+
 ## Status Updates
 - 2026-12-15: Initialized branch `fix/batch-d-domain-services` and task plan from implementation_plan.md.
 - 2026-12-15: Completed Task 1 (Issue #166 — Pass 7 Explorer, Canary, Path Jail, UploadDock hardening). Verified 8/8 quality gates. Checkpoint committed in 22db748.
 - 2026-12-15: Completed Task 2 (Issue #167 — Pass 8 Log Redaction, Integrity Concurrency, Filter Simulator, Review Scoping, Config Encryption & Telemetry caching). Verified 8/8 quality gates and `-race` test suites.
+- 2026-12-15: Completed Task 3 (Resolved all CodeQL `go/path-injection` alerts using Go capability-based directory handles `os.OpenRoot` and `fs.WalkDir(os.DirFS)`). Verified 0 open alerts and all 12 GitHub checks green.
