@@ -121,9 +121,15 @@ func (e *ExplorerService) previewLocalFile(cleanPath string, localBase ...string
 		return nil, fmt.Errorf("failed to read file content: %w", err)
 	}
 
+	if isBinaryData(mimeType, textBuf) {
+		resp.IsBinary = true
+		resp.Error = "preview for binary files is not allowed"
+		return resp, nil
+	}
+
 	if int64(len(textBuf)) > MaxTextPreviewSize {
 		resp.Truncated = true
-		resp.Content = string(textBuf[:MaxTextPreviewSize])
+		resp.Content = string(truncateUTF8(textBuf, MaxTextPreviewSize))
 	} else {
 		resp.Content = string(textBuf)
 	}
@@ -241,11 +247,7 @@ func (e *ExplorerService) previewRemoteFile(ctx context.Context, remote, cleanPa
 		return nil, fmt.Errorf("failed to read remote file: %w", err)
 	}
 
-	sniffLen := len(buf)
-	if sniffLen > 512 {
-		sniffLen = 512
-	}
-	if isBinaryData(mimeType, buf[:sniffLen]) {
+	if isBinaryData(mimeType, buf) {
 		resp.IsBinary = true
 		resp.Error = "preview for binary files is not allowed"
 		return resp, nil
@@ -253,7 +255,7 @@ func (e *ExplorerService) previewRemoteFile(ctx context.Context, remote, cleanPa
 
 	if int64(len(buf)) >= MaxTextPreviewSize && size > MaxTextPreviewSize {
 		resp.Truncated = true
-		resp.Content = string(buf[:MaxTextPreviewSize])
+		resp.Content = string(truncateUTF8(buf, MaxTextPreviewSize))
 	} else {
 		resp.Content = string(buf)
 	}

@@ -3,7 +3,6 @@ package services
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -20,7 +19,7 @@ func TailFile(filepathStr string, linesCount int) []string {
 	// #nosec G304 - reading tail of configured log target
 	f, err := os.Open(filepath.Clean(filepathStr))
 	if err != nil {
-		return []string{fmt.Sprintf("Log file target not found at: %s", filepathStr)}
+		return []string{}
 	}
 	defer f.Close()
 

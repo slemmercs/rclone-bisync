@@ -145,3 +145,35 @@ func TestExplorerService_CompareItems_ValidationAndJail(t *testing.T) {
 		t.Errorf("expected path traversal rejection, got: %+v", resTrav)
 	}
 }
+
+func TestExplorerService_CompareItems_ClientNotConfiguredAndDotDot(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := &config.Config{BaseDir: tmpDir, LocalPath: tmpDir}
+	svc := NewExplorerService(cfg, nil, nil)
+	ctx := context.Background()
+
+	// 1. Create a local file with ".." in the name (valid filename)
+	localFile := filepath.Join(tmpDir, "report..2026.txt")
+	_ = os.WriteFile(localFile, []byte("data"), 0600)
+
+	// Compare with nil client on remote
+	res, err := svc.CompareItems(ctx, []models.CompareItemRequest{
+		{Remote: "local", Path: "report..2026.txt"},
+		{Remote: "remoteDrive", Path: "report..2026.txt"},
+	}, tmpDir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Matches {
+		t.Fatal("expected Matches=false when remote client is unconfigured")
+	}
+
+	// Remote item must explicitly report "client not configured" error, NOT fake 1024 bytes or fake MD5
+	remoteItem := res.Items[1]
+	if remoteItem.Error != "client not configured" {
+		t.Fatalf("expected Error 'client not configured', got %q", remoteItem.Error)
+	}
+	if len(remoteItem.Hashes) > 0 {
+		t.Fatalf("expected empty hashes on error, got %v", remoteItem.Hashes)
+	}
+}

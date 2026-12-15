@@ -15,6 +15,7 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
 	"github.com/slemmercs/rclone-bisync/internal/engine/review"
 	"github.com/slemmercs/rclone-bisync/internal/models"
+	"github.com/slemmercs/rclone-bisync/internal/profiles"
 )
 
 func createTestConfig(t *testing.T) (*config.Config, string) {
@@ -675,6 +676,127 @@ func TestReviewService_PruneBackups_LocalAndRemote(t *testing.T) {
 	// Verify remote purge
 	if len(purgedRemotes) != 1 || purgedRemotes[0] != ".review_backups/rev-remote-old" {
 		t.Errorf("expected remote purge of .review_backups/rev-remote-old, got %v", purgedRemotes)
+	}
+}
+
+func TestReviewService_RollbackArchivedSessionDoesNotClobberActive(t *testing.T) {
+	cfg, tmpDir := createTestConfig(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+
+	rcClient := client.NewRcloneClient(server.URL, "", "")
+	svc := NewReviewService(cfg, rcClient)
+
+	// 1. Create an active session
+	activeSess := &models.ReviewSession{
+		ID:        "active-session-123",
+		Status:    models.ReviewStatusReviewing,
+		CreatedAt: time.Now().UTC(),
+	}
+	svc.session = activeSess
+	_ = review.SaveActiveSession(cfg.ActiveReviewFile, activeSess)
+
+	// 2. Create an archived session file in review_sessions/
+	reviewDir := filepath.Join(tmpDir, "review_sessions")
+	_ = os.MkdirAll(reviewDir, 0755)
+	cfg.ReviewDir = reviewDir
+
+	archivedSess := &models.ReviewSession{
+		ID:        "archived-session-456",
+		Status:    models.ReviewStatusReady,
+		CreatedAt: time.Now().UTC().Add(-2 * time.Hour),
+		Actions:   []models.ResolutionAction{},
+	}
+	archiveFile := filepath.Join(reviewDir, "archived-session-456.json")
+	_ = review.SaveActiveSession(archiveFile, archivedSess)
+
+	// 3. Rollback the archived session
+	rolledBack, err := svc.RollbackReviewSession(context.Background(), "archived-session-456")
+	if err != nil {
+		t.Fatalf("unexpected rollback error: %v", err)
+	}
+	if rolledBack == nil || rolledBack.ID != "archived-session-456" {
+		t.Fatalf("expected rolled back session ID archived-session-456, got: %+v", rolledBack)
+	}
+
+	// 4. Verify the active session was NOT clobbered in memory
+	if svc.session == nil || svc.session.ID != "active-session-123" {
+		t.Fatalf("active session in memory was clobbered: %+v", svc.session)
+	}
+
+	// 5. Verify active_review_session.json on disk was NOT overwritten
+	onDiskActive, err := review.LoadActiveSession(cfg.ActiveReviewFile)
+	if err != nil || onDiskActive == nil || onDiskActive.ID != "active-session-123" {
+		t.Fatalf("active review session file on disk was clobbered by archived rollback: %+v", onDiskActive)
+	}
+}
+
+func TestReviewService_ProfileScopedExecutionPaths(t *testing.T) {
+	cfg, tmpDir := createTestConfig(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+
+	rcClient := client.NewRcloneClient(server.URL, "", "")
+	pStore, _ := profiles.NewStore(filepath.Join(tmpDir, "profiles.json"), "")
+	profSvc := profiles.NewService(pStore, rcClient, nil)
+
+	profLocal := filepath.Join(tmpDir, "prof-local")
+	_ = os.MkdirAll(profLocal, 0755)
+	_, _ = profSvc.Create(context.Background(), &profiles.Profile{
+		ID:         "prof-custom",
+		Name:       "Custom Profile",
+		LocalPath:  profLocal,
+		Remote:     "remote-target",
+		RemotePath: "custom-path",
+	})
+
+	svc := NewReviewService(cfg, rcClient)
+	svc.Profiles = profSvc
+
+	auditSvc, _, _ := setupTestAuditService(t)
+	svc.Audit = auditSvc
+
+	// Session with ProfileID
+	sess := &models.ReviewSession{
+		ID:        "sess-profile-scoped",
+		ProfileID: "prof-custom",
+		Status:    models.ReviewStatusReviewing,
+		CreatedAt: time.Now().UTC(),
+		Conflicts: []models.ConflictCandidate{
+			{
+				ID:       "c1",
+				Path:     "file.txt",
+				Name:     "file.txt",
+				Resolved: true,
+				Decision: models.DecisionSkip,
+			},
+		},
+	}
+	svc.session = sess
+	_ = review.SaveActiveSession(cfg.ActiveReviewFile, sess)
+
+	// Apply review session
+	applied, err := svc.ApplyReviewSession(context.Background(), "sess-profile-scoped")
+	if err != nil {
+		t.Fatalf("apply failed: %v", err)
+	}
+	if applied == nil {
+		t.Fatal("expected non-nil applied session")
+	}
+
+	// Verify resolveSessionPaths
+	lPath, rPath := svc.resolveSessionPaths(sess)
+	if lPath != profLocal {
+		t.Errorf("expected local path %s, got %s", profLocal, lPath)
+	}
+	if rPath != "remote-target:custom-path" {
+		t.Errorf("expected remote target 'remote-target:custom-path', got %s", rPath)
 	}
 }
 

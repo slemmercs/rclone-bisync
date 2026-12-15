@@ -206,8 +206,9 @@ func (s *LogService) filterLine(line string, useWindow bool, windowStart, window
 	subEntries, isWrapper := extractNestedJSONLogs(line)
 	if isWrapper && len(subEntries) > 0 {
 		for _, subEntry := range subEntries {
+			maskedSub := logger.MaskLine(subEntry)
 			if !useWindow {
-				appendWithLimit(matchedLines, subEntry, limit)
+				appendWithLimit(matchedLines, maskedSub, limit)
 				continue
 			}
 
@@ -216,21 +217,22 @@ func (s *LogService) filterLine(line string, useWindow bool, windowStart, window
 				// Fall back to outer wrapper line timestamp if subEntry has no time
 				if wrapOk && (wrapTime.Equal(windowStart) || wrapTime.After(windowStart)) &&
 					(wrapTime.Equal(windowEnd) || wrapTime.Before(windowEnd)) {
-					appendWithLimit(matchedLines, subEntry, limit)
+					appendWithLimit(matchedLines, maskedSub, limit)
 				}
 				continue
 			}
 
 			if (subTime.Equal(windowStart) || subTime.After(windowStart)) &&
 				(subTime.Equal(windowEnd) || subTime.Before(windowEnd)) {
-				appendWithLimit(matchedLines, subEntry, limit)
+				appendWithLimit(matchedLines, maskedSub, limit)
 			}
 		}
 		return
 	}
 
+	maskedLine := logger.MaskLine(line)
 	if !useWindow {
-		appendWithLimit(matchedLines, line, limit)
+		appendWithLimit(matchedLines, maskedLine, limit)
 		return
 	}
 
@@ -240,6 +242,6 @@ func (s *LogService) filterLine(line string, useWindow bool, windowStart, window
 
 	if (wrapTime.Equal(windowStart) || wrapTime.After(windowStart)) &&
 		(wrapTime.Equal(windowEnd) || wrapTime.Before(windowEnd)) {
-		appendWithLimit(matchedLines, line, limit)
+		appendWithLimit(matchedLines, maskedLine, limit)
 	}
 }

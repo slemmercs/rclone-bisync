@@ -3,10 +3,12 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -463,5 +465,33 @@ func TestTelemetryService_OverlayResolution(t *testing.T) {
 	}
 	if underRemote, _ := hasher["underlying_remote"].(string); underRemote != "base_remote_crypt" {
 		t.Fatalf("expected underlying_remote 'base_remote_crypt', got %v", hasher["underlying_remote"])
+	}
+}
+
+func TestTelemetryService_GetCachedMetrics_RespectsLinesCount(t *testing.T) {
+	tmpDir := t.TempDir()
+	metricsPath := filepath.Join(tmpDir, "metrics.jsonl")
+
+	var sb strings.Builder
+	for i := 1; i <= 50; i++ {
+		sb.WriteString(fmt.Sprintf(`{"index": %d, "timestamp": %d}`+"\n", i, 1000+i))
+	}
+	if err := os.WriteFile(metricsPath, []byte(sb.String()), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &config.Config{MetricsFile: metricsPath}
+	telSvc := NewTelemetryService(cfg, nil)
+
+	// Fetch 10 metrics
+	m10 := telSvc.GetCachedMetrics(10)
+	if len(m10) != 10 {
+		t.Fatalf("expected 10 metrics, got %d", len(m10))
+	}
+
+	// Fetch 30 metrics - must NOT return cached 10-item slice
+	m30 := telSvc.GetCachedMetrics(30)
+	if len(m30) != 30 {
+		t.Fatalf("expected 30 metrics, got %d (cache key collision with 10)", len(m30))
 	}
 }

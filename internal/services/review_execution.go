@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/core/security"
@@ -196,9 +195,10 @@ func (s *ReviewService) ApplyReviewSession(ctx context.Context, sessionID string
 		return nil, fmt.Errorf("cannot apply review session: unresolved candidates remain")
 	}
 
+	localPath, remotePath := s.resolveSessionPaths(s.session)
 	executor := review.NewResolutionExecutor(
-		s.Config.LocalPath,
-		s.Config.RemotePath,
+		localPath,
+		remotePath,
 		s.backupsDirPath(),
 		s.walFilePath(),
 		s.Client,
@@ -232,7 +232,9 @@ func (s *ReviewService) ApplyReviewSession(ctx context.Context, sessionID string
 	if s.Audit != nil && s.session != nil {
 		actor := security.ActorFromContext(ctx, "USER")
 		profileID := "default"
-		if s.Config != nil && s.Config.RemotePath != "" {
+		if s.session.ProfileID != "" {
+			profileID = s.session.ProfileID
+		} else if s.Config != nil && s.Config.RemotePath != "" {
 			profileID = s.Config.RemotePath
 		}
 		for _, a := range s.session.Actions {
@@ -263,54 +265,68 @@ func (s *ReviewService) RollbackReviewSession(ctx context.Context, sessionID str
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	var targetSession *models.ReviewSession
+	isArchived := false
+	var archivePath string
+
 	s.ensureSessionLoadedLocked()
-	if s.session == nil || s.session.ID != sessionID {
+	if s.session != nil && s.session.ID == sessionID {
+		targetSession = s.session
+	} else if reviewDir := s.reviewDirPath(); reviewDir != "" && sessionID != "" {
 		// Attempt to load from review archives if session was already applied/archived
-		if reviewDir := s.reviewDirPath(); reviewDir != "" && sessionID != "" {
-			if !review.IsValidSessionID(sessionID) || strings.Contains(sessionID, "/") || strings.Contains(sessionID, "\\") || strings.Contains(sessionID, "..") {
-				return nil, fmt.Errorf("invalid review session ID: %s", sessionID)
-			}
-			cleanReviewDir := filepath.Clean(reviewDir)
-			archivePath := filepath.Join(cleanReviewDir, filepath.Base(sessionID)+".json")
-			rel, err := filepath.Rel(cleanReviewDir, archivePath)
-			if err == nil && !strings.HasPrefix(rel, "..") && !strings.Contains(rel, "/") && !strings.Contains(rel, "\\") {
-				if archSess, err := review.LoadActiveSession(archivePath); err == nil && archSess != nil {
-					s.session = archSess
-				}
+		if !review.IsValidSessionID(sessionID) || strings.Contains(sessionID, "/") || strings.Contains(sessionID, "\\") || strings.Contains(sessionID, "..") {
+			return nil, fmt.Errorf("invalid review session ID: %s", sessionID)
+		}
+		cleanReviewDir := filepath.Clean(reviewDir)
+		archivePath = filepath.Join(cleanReviewDir, filepath.Base(sessionID)+".json")
+		rel, err := filepath.Rel(cleanReviewDir, archivePath)
+		if err == nil && !strings.HasPrefix(rel, "..") && !strings.Contains(rel, "/") && !strings.Contains(rel, "\\") {
+			if archSess, err := review.LoadActiveSession(archivePath); err == nil && archSess != nil {
+				targetSession = archSess
+				isArchived = true
 			}
 		}
 	}
-	if s.session == nil || s.session.ID != sessionID {
+	if targetSession == nil || targetSession.ID != sessionID {
 		return nil, fmt.Errorf("review session %s not found or inactive", sessionID)
 	}
 
+	localPath, remotePath := s.resolveSessionPaths(targetSession)
 	executor := review.NewResolutionExecutor(
-		s.Config.LocalPath,
-		s.Config.RemotePath,
+		localPath,
+		remotePath,
 		s.backupsDirPath(),
 		s.walFilePath(),
 		s.Client,
 	)
 
-	err := review.RollbackSession(ctx, s.session, executor)
+	err := review.RollbackSession(ctx, targetSession, executor)
 
-	sessionFile := s.sessionFilePath()
-	if sessionFile != "" {
-		_ = review.SaveActiveSession(sessionFile, s.session)
+	if isArchived {
+		if archivePath != "" {
+			_ = review.SaveActiveSession(archivePath, targetSession)
+		}
+	} else {
+		sessionFile := s.sessionFilePath()
+		if sessionFile != "" {
+			_ = review.SaveActiveSession(sessionFile, targetSession)
+		}
 	}
 
-	if err == nil && s.Audit != nil && s.session != nil {
+	if err == nil && s.Audit != nil && targetSession != nil {
 		actor := security.ActorFromContext(ctx, "USER")
 		profileID := "default"
-		if s.Config != nil && s.Config.RemotePath != "" {
+		if targetSession.ProfileID != "" {
+			profileID = targetSession.ProfileID
+		} else if s.Config != nil && s.Config.RemotePath != "" {
 			profileID = s.Config.RemotePath
 		}
 		_, _ = s.Audit.RecordEvent(profileID, audit.ActionRollbackExecuted, actor, map[string]any{
-			"session_id": s.session.ID,
+			"session_id": targetSession.ID,
 		})
 	}
 
-	return s.session, err
+	return targetSession, err
 }
 
 // DismissReviewSession transitions the session to DISMISSED and archives it without executing mutations.
@@ -350,39 +366,4 @@ func (s *ReviewService) DismissReviewSession(sessionID string) error {
 
 	s.session = nil
 	return nil
-}
-
-// PruneBackups removes review backups older than configured TTL from local storage and remote targets.
-func (s *ReviewService) PruneBackups() (int, error) {
-	if s.Config == nil {
-		return 0, nil
-	}
-
-	ttlHours := s.Config.ReviewBackupTTLHours
-	if ttlHours <= 0 {
-		ttlHours = 48.0
-	}
-	ttl := time.Duration(ttlHours * float64(time.Hour))
-
-	prunedLocal := 0
-	backupsDir := s.backupsDirPath()
-	if backupsDir != "" {
-		n, err := review.PruneExpiredBackups(backupsDir, ttl)
-		if err != nil {
-			return 0, err
-		}
-		prunedLocal = n
-	}
-
-	prunedRemote := 0
-	if s.Client != nil && s.Config.RemotePath != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		n, err := review.PruneExpiredRemoteBackups(ctx, s.Client, s.Config.RemotePath, ttl)
-		if err == nil {
-			prunedRemote = n
-		}
-	}
-
-	return prunedLocal + prunedRemote, nil
 }

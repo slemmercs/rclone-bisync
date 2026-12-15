@@ -64,6 +64,20 @@ func (s *FilterSimulatorService) Simulate(
 		if len(req.FilterRules) == 0 && len(req.ExcludePatterns) == 0 && len(p.ExcludePatterns) > 0 {
 			req.ExcludePatterns = p.ExcludePatterns
 		}
+	} else {
+		if req.LocalPath != "" {
+			localPath = req.LocalPath
+		} else if s.Config != nil {
+			localPath = s.Config.LocalPath
+		}
+		if req.Remote != "" {
+			remoteTarget = req.Remote
+			if req.RemotePath != "" {
+				remoteTarget = strings.TrimSuffix(remoteTarget, ":") + ":" + strings.TrimPrefix(req.RemotePath, "/")
+			}
+		} else if s.Config != nil {
+			remoteTarget = s.Config.RemotePath
+		}
 	}
 
 	entries, compiled := s.ParseFilterRules(req.FilterRules, req.ExcludePatterns)
@@ -175,18 +189,59 @@ func (s *FilterSimulatorService) simulateRemote(
 	compiled []*CompiledRule,
 	resp *models.FilterSimulationResponse,
 ) {
-	resp.ScopeNote = fmt.Sprintf("remote simulation listed root folder for %s (non-recursive)", remoteTarget)
-	listing := s.Explorer.BrowsePathWithOptions(ctx, remoteTarget, cleanSub, BrowseOptions{})
+	remoteClean := strings.TrimSpace(remoteTarget)
+	remoteName := remoteClean
+	remotePath := ""
+	if idx := strings.Index(remoteClean, ":"); idx != -1 {
+		remoteName = remoteClean[:idx]
+		remotePath = strings.TrimPrefix(remoteClean[idx+1:], "/")
+	}
+	if cleanSub != "" {
+		if remotePath != "" {
+			remotePath = strings.TrimSuffix(remotePath, "/") + "/" + cleanSub
+		} else {
+			remotePath = cleanSub
+		}
+	}
+
+	var listing client.DirectoryListing
+	if s.Client != nil && remoteName != "" && strings.ToLower(remoteName) != "local" {
+		resp.ScopeNote = fmt.Sprintf("remote simulation listed entire tree for %s (recursive)", remoteTarget)
+		listing = s.Client.ListDirectoryRecursive(ctx, remoteName, remotePath)
+	} else if s.Explorer != nil {
+		resp.ScopeNote = fmt.Sprintf("remote simulation listed root folder for %s (non-recursive)", remoteTarget)
+		listing = s.Explorer.BrowsePathWithOptions(ctx, remoteTarget, cleanSub, BrowseOptions{})
+	}
+
+	if listing.Error != "" {
+		resp.Partial = true
+		resp.Warnings = append(resp.Warnings, fmt.Sprintf("cannot access remote %s: %s", remoteTarget, listing.Error))
+		return
+	}
+
 	for _, raw := range listing.Items {
 		if len(resp.Items) >= maxSimulatedItems {
 			resp.Truncated = true
 			break
 		}
-		name, _ := raw["name"].(string)
-		path, _ := raw["path"].(string)
-		isDir, _ := raw["is_dir"].(bool)
+		name, _ := raw["Name"].(string)
+		if name == "" {
+			name, _ = raw["name"].(string)
+		}
+		path, _ := raw["Path"].(string)
+		if path == "" {
+			path, _ = raw["path"].(string)
+		}
+		isDir, _ := raw["IsDir"].(bool)
+		if !isDir {
+			if id, ok := raw["is_dir"].(bool); ok {
+				isDir = id
+			}
+		}
 		var size int64
-		if sz, ok := raw["size"].(float64); ok {
+		if sz, ok := raw["Size"].(float64); ok {
+			size = int64(sz)
+		} else if sz, ok := raw["size"].(float64); ok {
 			size = int64(sz)
 		}
 		if path == "" {

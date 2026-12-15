@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -574,5 +575,192 @@ func TestExplorerOps_UploadFile(t *testing.T) {
 	respRemote, err := expRemote.UploadFile(context.Background(), "myremote:", "remote_sub", "cloud.txt", strings.NewReader("cloud data"), 10)
 	if err != nil || respRemote.Status != "success" {
 		t.Fatalf("expected remote upload success, got: %+v, err: %v", respRemote, err)
+	}
+}
+
+func TestExplorerOps_UploadFile_Hardening(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := &config.Config{LocalPath: tmpDir}
+	expSvc := NewExplorerService(cfg, nil, nil)
+	ctx := context.Background()
+
+	// 1. Declared size exceeds 64MB limit
+	respOverSize, _ := expSvc.UploadFile(ctx, "local", "", "huge.bin", strings.NewReader("data"), MaxUploadFileSize+1, tmpDir)
+	if respOverSize.Status != "error" || !strings.Contains(respOverSize.Error, "exceeds maximum allowed file size") {
+		t.Fatalf("expected size limit error, got: %+v", respOverSize)
+	}
+
+	// 2. Stream exceeding 64MB even if declared size is 0
+	oversizedStream := io.MultiReader(strings.NewReader("small prefix"), io.LimitReader(&zeroReader{}, MaxUploadFileSize+100))
+	respStream, _ := expSvc.UploadFile(ctx, "local", "", "stream_huge.bin", oversizedStream, 0, tmpDir)
+	if respStream.Status != "error" || !strings.Contains(respStream.Error, "exceeds maximum allowed file size") {
+		t.Fatalf("expected stream size limit error, got: %+v", respStream)
+	}
+
+	// 3. Overwriting existing directory or symlink blocked
+	subDir := filepath.Join(tmpDir, "existing_dir")
+	_ = os.Mkdir(subDir, 0755)
+	respDirOverwrite, _ := expSvc.UploadFile(ctx, "local", "", "existing_dir", strings.NewReader("payload"), 7, tmpDir)
+	if respDirOverwrite.Status != "error" || !strings.Contains(respDirOverwrite.Error, "Cannot overwrite directory or symlink") {
+		t.Fatalf("expected overwrite dir error, got: %+v", respDirOverwrite)
+	}
+
+	symlinkTarget := filepath.Join(tmpDir, "symlink_file")
+	_ = os.Symlink(subDir, symlinkTarget)
+	respSymlinkOverwrite, _ := expSvc.UploadFile(ctx, "local", "", "symlink_file", strings.NewReader("payload"), 7, tmpDir)
+	if respSymlinkOverwrite.Status != "error" || !strings.Contains(respSymlinkOverwrite.Error, "Cannot overwrite directory or symlink") {
+		t.Fatalf("expected overwrite symlink error, got: %+v", respSymlinkOverwrite)
+	}
+
+	// 4. Filename containing ".." like "report..pdf" is allowed
+	respDotDot, err := expSvc.UploadFile(ctx, "local", "", "report..pdf", strings.NewReader("pdf content"), 11, tmpDir)
+	if err != nil || respDotDot.Status != "success" {
+		t.Fatalf("expected upload of report..pdf to succeed, got: %+v, err: %v", respDotDot, err)
+	}
+}
+
+// zeroReader produces infinite zeros for stream limit tests without allocating memory.
+type zeroReader struct{}
+
+func (z *zeroReader) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = 0
+	}
+	return len(p), nil
+}
+
+func TestExplorerOps_CopyItem_CanaryProtection(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := &config.Config{LocalPath: tmpDir}
+
+	srcDir := filepath.Join(tmpDir, "copysrc")
+	dstDir := filepath.Join(tmpDir, "copydst")
+	_ = os.MkdirAll(srcDir, 0755)
+	_ = os.MkdirAll(dstDir, 0755)
+
+	// Create valid file and canary file in copysrc
+	_ = os.WriteFile(filepath.Join(srcDir, "valid.txt"), []byte("valid file"), 0600)
+	_ = os.WriteFile(filepath.Join(srcDir, "RCLONE_TEST"), []byte("canary"), 0600)
+
+	expSvc := NewExplorerService(cfg, nil, nil)
+	ctx := context.Background()
+
+	// 1. Direct copy of canary file is blocked
+	respCopyCanary, _ := expSvc.CopyItem(ctx, "local", "copysrc/RCLONE_TEST", "local", "copydst/RCLONE_TEST", false, tmpDir)
+	if respCopyCanary.Status != "error" || !strings.Contains(respCopyCanary.Error, "Canary test file") {
+		t.Fatalf("expected direct canary copy to be blocked, got: %+v", respCopyCanary)
+	}
+
+	// 2. Direct copy overwriting canary is blocked
+	respOverwriteCanary, _ := expSvc.CopyItem(ctx, "local", "copysrc/valid.txt", "local", "copysrc/RCLONE_TEST", false, tmpDir)
+	if respOverwriteCanary.Status != "error" || !strings.Contains(respOverwriteCanary.Error, "Canary test file") {
+		t.Fatalf("expected copy overwriting canary to be blocked, got: %+v", respOverwriteCanary)
+	}
+
+	// 3. Local directory copy skips RCLONE_TEST
+	respDir, err := expSvc.CopyItem(ctx, "local", "copysrc", "local", "copydst", true, tmpDir)
+	if err != nil || respDir.Status != "success" {
+		t.Fatalf("expected local dir copy to succeed, got: %+v, err: %v", respDir, err)
+	}
+	// The copied directory should have copydst/copysrc/valid.txt, but NOT copydst/copysrc/RCLONE_TEST
+	copiedValid := filepath.Join(dstDir, "copysrc", "valid.txt")
+	copiedCanary := filepath.Join(dstDir, "copysrc", "RCLONE_TEST")
+	if _, err := os.Stat(copiedValid); os.IsNotExist(err) {
+		t.Fatalf("expected %s to be copied", copiedValid)
+	}
+	if _, err := os.Stat(copiedCanary); !os.IsNotExist(err) {
+		t.Fatalf("expected %s to be skipped and NOT copied", copiedCanary)
+	}
+}
+
+func TestExplorerOps_DeleteItem_CanaryFailClosed(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Remote directory containing nested canary cannot be deleted
+	tsCanary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/operations/list" {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"list": []map[string]interface{}{
+					{"Path": "sub/RCLONE_TEST", "Name": "RCLONE_TEST", "IsDir": false},
+				},
+			})
+			return
+		}
+		if r.URL.Path == "/operations/purge" {
+			t.Fatal("PurgeDir should NOT be called when directory contains canary!")
+		}
+		http.NotFound(w, r)
+	}))
+	defer tsCanary.Close()
+
+	rcClient := client.NewRcloneClient(tsCanary.URL, "", "")
+	canarySvc := NewCanaryService(&config.Config{}, rcClient)
+	expSvc := NewExplorerService(&config.Config{}, rcClient, nil)
+	expSvc.Canary = canarySvc
+
+	respCanary, _ := expSvc.DeleteItem(ctx, "remoteDrive:", "myfolder", true)
+	if respCanary.Status != "error" || !strings.Contains(respCanary.Error, "canary test file") {
+		t.Fatalf("expected delete to fail due to canary, got: %+v", respCanary)
+	}
+
+	// 2. Remote listing failure fails closed (does not purge)
+	tsFail := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/operations/purge" {
+			t.Fatal("PurgeDir should NOT be called when list fails!")
+		}
+		http.Error(w, "server error", http.StatusInternalServerError)
+	}))
+	defer tsFail.Close()
+
+	rcFailClient := client.NewRcloneClient(tsFail.URL, "", "")
+	canaryFailSvc := NewCanaryService(&config.Config{}, rcFailClient)
+	expFailSvc := NewExplorerService(&config.Config{}, rcFailClient, nil)
+	expFailSvc.Canary = canaryFailSvc
+
+	respFail, _ := expFailSvc.DeleteItem(ctx, "remoteDrive:", "myfolder", true)
+	if respFail.Status != "error" || !strings.Contains(respFail.Error, "Canary check failed") {
+		t.Fatalf("expected delete to fail closed on list error, got: %+v", respFail)
+	}
+}
+
+func TestExplorerOps_PurgeDir_CanaryFailClosedAndPublicLinkNil(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Remote purge fails closed on listing error
+	tsFail := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/operations/purge" {
+			t.Fatal("PurgeDir should NOT be called when list fails!")
+		}
+		http.Error(w, "server error", http.StatusInternalServerError)
+	}))
+	defer tsFail.Close()
+
+	rcFailClient := client.NewRcloneClient(tsFail.URL, "", "")
+	canaryFailSvc := NewCanaryService(&config.Config{}, rcFailClient)
+	expFailSvc := NewExplorerService(&config.Config{}, rcFailClient, nil)
+	expFailSvc.Canary = canaryFailSvc
+
+	respPurge, _ := expFailSvc.PurgeDir(ctx, models.PurgeRequest{Remote: "remoteDrive:", Path: "myfolder"})
+	if respPurge.Status != "error" || !strings.Contains(respPurge.Error, "Canary check failed") {
+		t.Fatalf("expected purge to fail closed on list error, got: %+v", respPurge)
+	}
+
+	// 2. PublicLink nil response returns clean error
+	tsNilResp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer tsNilResp.Close()
+
+	rcNilClient := client.NewRcloneClient(tsNilResp.URL, "", "")
+	expNilSvc := NewExplorerService(&config.Config{}, rcNilClient, nil)
+	respLink, err := expNilSvc.GetPublicLink(ctx, models.PublicLinkRequest{Remote: "remoteDrive:", Path: "doc.pdf"})
+	if err != nil {
+		t.Fatalf("unexpected err: %v", err)
+	}
+	if respLink.URL != "" {
+		t.Logf("got public link: %+v", respLink)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
@@ -111,6 +112,19 @@ func (s *Server) handleCopyItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	localBase := s.resolveLocalPath(req.ProfileID)
+	cleanLocalBase := filepath.Clean(localBase)
+	relSrc, errSrc := filepath.Rel(cleanLocalBase, filepath.Join(cleanLocalBase, req.SrcPath))
+	relDst, errDst := filepath.Rel(cleanLocalBase, filepath.Join(cleanLocalBase, req.DstPath))
+	if errSrc != nil || strings.HasPrefix(relSrc, "..") || errDst != nil || strings.HasPrefix(relDst, "..") {
+		writeJSON(w, http.StatusOK, models.CopyResponse{Status: "error", Error: "Path traversal forbidden"})
+		return
+	}
+	if req.SrcPath != "" {
+		req.SrcPath = relSrc
+	}
+	if req.DstPath != "" {
+		req.DstPath = relDst
+	}
 	excludes := s.resolveExcludePatterns(req.ProfileID)
 	res, err := s.ExplorerService.CopyItemWithOptions(r.Context(), req.SrcRemote, req.SrcPath, req.DstRemote, req.DstPath, req.IsDir, localBase, excludes)
 	if err != nil {

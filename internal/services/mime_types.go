@@ -85,15 +85,56 @@ func isBinaryData(mimeType string, data []byte) bool {
 		return true
 	}
 
+	// Any NUL byte immediately classifies data as binary
+	if bytes.IndexByte(data, 0) != -1 {
+		return true
+	}
+
+	// Validate UTF-8 compliance (handling potential sample boundary truncation)
+	if !isValidUTF8Sample(data, len(data) == 512) {
+		return true
+	}
+
 	if strings.HasPrefix(mimeType, "text/") ||
 		strings.Contains(mimeType, "json") ||
 		strings.Contains(mimeType, "xml") ||
 		strings.Contains(mimeType, "javascript") ||
+		strings.Contains(mimeType, "typescript") ||
 		strings.Contains(mimeType, "yaml") {
 		return false
 	}
-	if bytes.IndexByte(data, 0) != -1 {
+	return false
+}
+
+// isValidUTF8Sample checks if data is valid UTF-8, tolerating incomplete trailing rune bytes
+// that may have been cut off at the boundary of a fixed-size sniff sample.
+func isValidUTF8Sample(data []byte, mayBeTruncated bool) bool {
+	if utf8.Valid(data) {
 		return true
 	}
-	return !utf8.Valid(data)
+	if !mayBeTruncated || len(data) == 0 {
+		return false
+	}
+	for trim := 1; trim <= 3 && trim < len(data); trim++ {
+		prefix := data[:len(data)-trim]
+		if utf8.Valid(prefix) {
+			tail := data[len(data)-trim:]
+			if utf8.RuneStart(tail[0]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// truncateUTF8 slices b to at most maxBytes, trimming trailing bytes so the result is valid UTF-8.
+func truncateUTF8(b []byte, maxBytes int) []byte {
+	if len(b) <= maxBytes {
+		return b
+	}
+	sliced := b[:maxBytes]
+	for len(sliced) > 0 && !utf8.Valid(sliced) {
+		sliced = sliced[:len(sliced)-1]
+	}
+	return sliced
 }

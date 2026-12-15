@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
@@ -42,6 +43,19 @@ func (s *Server) handleMoveItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	localBase := s.resolveLocalPath(req.ProfileID)
+	cleanLocalBase := filepath.Clean(localBase)
+	relSrc, errSrc := filepath.Rel(cleanLocalBase, filepath.Join(cleanLocalBase, req.SrcPath))
+	relDst, errDst := filepath.Rel(cleanLocalBase, filepath.Join(cleanLocalBase, req.DstPath))
+	if errSrc != nil || strings.HasPrefix(relSrc, "..") || errDst != nil || strings.HasPrefix(relDst, "..") {
+		writeJSON(w, http.StatusOK, models.MoveResponse{Status: "error", Error: "Path traversal forbidden"})
+		return
+	}
+	if req.SrcPath != "" {
+		req.SrcPath = relSrc
+	}
+	if req.DstPath != "" {
+		req.DstPath = relDst
+	}
 	resp, err := s.ExplorerService.MoveItem(r.Context(), req, localBase)
 	if err != nil {
 		writeJSON(w, http.StatusOK, models.MoveResponse{Status: "error", Error: err.Error()})
@@ -80,6 +94,15 @@ func (s *Server) handlePurgeDirectory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	localBase := s.resolveLocalPath(req.ProfileID)
+	cleanLocalBase := filepath.Clean(localBase)
+	relPath, errPath := filepath.Rel(cleanLocalBase, filepath.Join(cleanLocalBase, req.Path))
+	if errPath != nil || strings.HasPrefix(relPath, "..") {
+		writeJSON(w, http.StatusOK, models.PurgeResponse{Status: "error", Error: "Path traversal forbidden"})
+		return
+	}
+	if req.Path != "" {
+		req.Path = relPath
+	}
 	resp, err := s.ExplorerService.PurgeDir(r.Context(), req, localBase)
 	if err != nil {
 		writeJSON(w, http.StatusOK, models.PurgeResponse{Status: "error", Error: err.Error()})

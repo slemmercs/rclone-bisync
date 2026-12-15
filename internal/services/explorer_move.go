@@ -12,14 +12,14 @@ import (
 
 // MoveItem moves a file or directory between paths/remotes with jail and canary safety.
 func (e *ExplorerService) MoveItem(ctx context.Context, req models.MoveRequest, localBase ...string) (models.MoveResponse, error) {
-	if strings.Contains(req.SrcPath, "..") || strings.Contains(req.DstPath, "..") {
+	if hasPathTraversal(req.SrcPath) || hasPathTraversal(req.DstPath) {
 		return models.MoveResponse{Status: "error", Error: "Path traversal forbidden"}, nil
 	}
 
 	cleanSrcPath := strings.Trim(strings.TrimSpace(req.SrcPath), "/")
 	cleanDstPath := strings.Trim(strings.TrimSpace(req.DstPath), "/")
 
-	if strings.Contains(cleanSrcPath, "..") || strings.Contains(cleanDstPath, "..") {
+	if hasPathTraversal(cleanSrcPath) || hasPathTraversal(cleanDstPath) {
 		return models.MoveResponse{Status: "error", Error: "Path traversal forbidden"}, nil
 	}
 
@@ -64,8 +64,14 @@ func (e *ExplorerService) MoveItem(ctx context.Context, req models.MoveRequest, 
 		rawBase = "~/gdrive"
 	}
 
-	if req.IsDir && e.Canary != nil && e.Canary.CanaryInDir(ctx, req.SrcRemote, cleanSrcPath, rawBase) {
-		return models.MoveResponse{Status: "error", Error: "Directory contains canary test file (RCLONE_TEST) and cannot be moved"}, nil
+	if req.IsDir && e.Canary != nil {
+		hasCanary, err := e.Canary.CheckCanaryInDir(ctx, req.SrcRemote, cleanSrcPath, rawBase)
+		if err != nil {
+			return models.MoveResponse{Status: "error", Error: fmt.Sprintf("Canary check failed: %v", err)}, nil
+		}
+		if hasCanary {
+			return models.MoveResponse{Status: "error", Error: "Directory contains canary test file (RCLONE_TEST) and cannot be moved"}, nil
+		}
 	}
 
 	var srcFs, srcFile string
@@ -225,7 +231,7 @@ func (e *ExplorerService) executeMove(ctx context.Context, req models.MoveReques
 			return models.MoveResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
 		}
 
-		if strings.Contains(cleanDstDir, "..") || strings.Contains(cleanTargetDst, "..") || strings.Contains(cleanTargetSrc, "..") {
+		if hasPathTraversal(cleanDstDir) || hasPathTraversal(cleanTargetDst) || hasPathTraversal(cleanTargetSrc) {
 			return models.MoveResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
 		}
 

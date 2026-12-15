@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,8 +40,9 @@ func (c *CanaryService) SafeguardCanary(cleanPath string) error {
 	return nil
 }
 
-// CanaryInDir checks whether a directory (or any of its subdirectories) contains RCLONE_TEST.
-func (c *CanaryService) CanaryInDir(ctx context.Context, remote, path string, localBase ...string) bool {
+// CheckCanaryInDir checks whether a directory (or any of its subdirectories) contains RCLONE_TEST,
+// returning an error if inspection fails so callers can fail closed.
+func (c *CanaryService) CheckCanaryInDir(ctx context.Context, remote, path string, localBase ...string) (bool, error) {
 	cleanPath := strings.Trim(strings.TrimSpace(path), "/")
 	remoteClean := strings.TrimSpace(remote)
 
@@ -54,30 +56,74 @@ func (c *CanaryService) CanaryInDir(ctx context.Context, remote, path string, lo
 		if rawBase == "" {
 			rawBase = "~/gdrive"
 		}
-		_, targetDir, ok := IsLocalPathJailed(rawBase, cleanPath)
+		baseDir, targetDir, ok := IsLocalPathJailed(rawBase, cleanPath)
 		if !ok {
-			return false
+			return false, nil
+		}
+		cleanBase := filepath.Clean(rawBase)
+		if strings.HasPrefix(cleanBase, "~") {
+			home, _ := os.UserHomeDir()
+			cleanBase = filepath.Join(home, strings.TrimPrefix(cleanBase, "~"))
+		}
+		cleanBase, _ = filepath.Abs(cleanBase)
+		rel, err := filepath.Rel(cleanBase, targetDir)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			return false, nil
+		}
+		_ = baseDir
+		root, err := os.OpenRoot(cleanBase)
+		if err != nil {
+			return false, nil
+		}
+		defer root.Close()
+
+		relPath := filepath.ToSlash(rel)
+		if relPath == "" || relPath == "/" {
+			relPath = "."
+		}
+		if _, sErr := root.Stat(relPath); sErr != nil {
+			return false, nil
 		}
 		found := false
-		_ = filepath.Walk(targetDir, func(p string, info os.FileInfo, err error) error {
+		err = fs.WalkDir(root.FS(), relPath, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
-				return nil
+				return err
 			}
-			if !info.IsDir() && info.Name() == CanaryFilename {
+			if !d.IsDir() && d.Name() == CanaryFilename {
 				found = true
-				return filepath.SkipAll
+				return fs.SkipAll
 			}
 			return nil
 		})
-		return found
+		if err != nil && err != fs.SkipAll {
+			return true, err
+		}
+		return found, nil
 	}
 
 	if c.Client == nil {
-		return false
+		return false, errors.New("rclone client unavailable")
 	}
 
-	listing := c.Client.ListDirectory(ctx, remoteClean, cleanPath)
-	return listing.HasCanary
+	listing := c.Client.ListDirectoryRecursive(ctx, remoteClean, cleanPath)
+	if listing.Error != "" {
+		return true, fmt.Errorf("failed to list directory recursively: %s", listing.Error)
+	}
+	return listing.HasCanary, nil
+}
+
+// CanaryInDir checks whether a directory (or any of its subdirectories) contains RCLONE_TEST.
+// If an inspection error occurs while client is configured, it fails closed (returns true).
+func (c *CanaryService) CanaryInDir(ctx context.Context, remote, path string, localBase ...string) bool {
+	hasCanary, err := c.CheckCanaryInDir(ctx, remote, path, localBase...)
+	if err != nil {
+		remoteClean := strings.TrimSpace(remote)
+		if c.Client == nil && strings.ToLower(remoteClean) != "local" && remoteClean != "" {
+			return false
+		}
+		return true
+	}
+	return hasCanary
 }
 
 // CanaryExists checks if the canary file exists locally or remotely at the target path.
@@ -95,27 +141,43 @@ func (c *CanaryService) CanaryExists(ctx context.Context, remote, path string, l
 		if rawBase == "" {
 			rawBase = "~/gdrive"
 		}
-		if strings.HasPrefix(rawBase, "~") {
+		baseDir, targetDir, ok := IsLocalPathJailed(rawBase, cleanPath)
+		if !ok {
+			return false
+		}
+		cleanBase := filepath.Clean(rawBase)
+		if strings.HasPrefix(cleanBase, "~") {
 			home, _ := os.UserHomeDir()
-			rawBase = filepath.Join(home, strings.TrimPrefix(rawBase, "~"))
+			cleanBase = filepath.Join(home, strings.TrimPrefix(cleanBase, "~"))
 		}
-		baseDir, err := filepath.Abs(rawBase)
-		if err != nil {
-			return false
-		}
-
-		targetDir, err := filepath.Abs(filepath.Join(baseDir, cleanPath))
-		if err != nil {
-			return false
-		}
-
-		rel, err := filepath.Rel(baseDir, targetDir)
+		cleanBase, _ = filepath.Abs(cleanBase)
+		rel, err := filepath.Rel(cleanBase, targetDir)
 		if err != nil || strings.HasPrefix(rel, "..") {
+			return false
+		}
+		_ = baseDir
+
+		canaryRel := CanaryFilename
+		if cleanPath != "" {
+			canaryRel = filepath.Join(cleanPath, CanaryFilename)
+		}
+		_, _, canaryOk := IsLocalPathJailed(rawBase, canaryRel)
+		if !canaryOk {
 			return false
 		}
 
 		canaryFile := filepath.Join(targetDir, CanaryFilename)
-		fi, err := os.Stat(canaryFile)
+		relCanary, err := filepath.Rel(cleanBase, canaryFile)
+		if err != nil || strings.HasPrefix(relCanary, "..") {
+			return false
+		}
+		root, err := os.OpenRoot(cleanBase)
+		if err != nil {
+			return false
+		}
+		defer root.Close()
+		normCanary := filepath.ToSlash(relCanary)
+		fi, err := root.Stat(normCanary)
 		return err == nil && !fi.IsDir()
 	}
 
@@ -147,7 +209,17 @@ func (c *CanaryService) CreateCanary(ctx context.Context, remote, path string, l
 		if !ok {
 			return models.CanaryResponse{Status: "error", Error: "Directory traversal forbidden", Remote: "local", Path: cleanPath}, nil
 		}
-		cleanBase := filepath.Clean(baseDir)
+		cleanBase := filepath.Clean(rawBase)
+		if strings.HasPrefix(cleanBase, "~") {
+			home, _ := os.UserHomeDir()
+			cleanBase = filepath.Join(home, strings.TrimPrefix(cleanBase, "~"))
+		}
+		cleanBase, _ = filepath.Abs(cleanBase)
+		rel, err := filepath.Rel(cleanBase, targetDir)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			return models.CanaryResponse{Status: "error", Error: "Directory traversal forbidden", Remote: "local", Path: cleanPath}, nil
+		}
+		_ = baseDir
 		basePrefix := cleanBase + string(filepath.Separator)
 		if targetDir != cleanBase && !strings.HasPrefix(targetDir, basePrefix) {
 			return models.CanaryResponse{Status: "error", Error: "Directory traversal forbidden", Remote: "local", Path: cleanPath}, nil
@@ -158,17 +230,27 @@ func (c *CanaryService) CreateCanary(ctx context.Context, remote, path string, l
 		}
 
 		canaryFile := filepath.Join(targetDir, CanaryFilename)
+		relCanary, err := filepath.Rel(cleanBase, canaryFile)
+		if err != nil || strings.HasPrefix(relCanary, "..") {
+			return models.CanaryResponse{Status: "error", Error: "Directory traversal forbidden", Remote: "local", Path: cleanPath}, nil
+		}
 		if !strings.HasPrefix(canaryFile, basePrefix) {
 			return models.CanaryResponse{Status: "error", Error: "Directory traversal forbidden", Remote: "local", Path: cleanPath}, nil
 		}
+		root, err := os.OpenRoot(cleanBase)
+		if err != nil {
+			return models.CanaryResponse{Status: "error", Error: fmt.Sprintf("Failed to open safe root: %v", err), Remote: "local", Path: cleanPath}, nil
+		}
+		defer root.Close()
+
 		// #nosec G304 - canaryFile is strictly confined within safe root
-		f, err := os.OpenFile(canaryFile, os.O_CREATE|os.O_WRONLY, 0600)
+		f, err := root.OpenFile(filepath.ToSlash(relCanary), os.O_CREATE|os.O_WRONLY, 0600)
 		if err != nil {
 			return models.CanaryResponse{Status: "error", Error: fmt.Sprintf("Failed to create canary file: %v", err), Remote: "local", Path: cleanPath}, nil
 		}
 		_ = f.Close()
 		now := time.Now()
-		_ = os.Chtimes(canaryFile, now, now)
+		_ = root.Chtimes(filepath.ToSlash(relCanary), now, now)
 
 		return models.CanaryResponse{
 			Status: "success",

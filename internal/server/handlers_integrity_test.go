@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -138,5 +139,69 @@ func TestHandler_IntegrityEndpoints(t *testing.T) {
 	}
 	if previewResp["status"] != "resync_preview_scheduled" {
 		t.Errorf("expected status 'resync_preview_scheduled', got: %+v", previewResp)
+	}
+}
+
+func TestHandler_IntegrityEndpoints_ErrorBranches(t *testing.T) {
+	s, _ := setupTestServerWithProfiles(t)
+
+	// 1. Service uninitialized errors (503 Service Unavailable)
+	s.IntegrityService = nil
+	w := doJSONReq(s, http.MethodPost, "/api/profiles/test/verify", nil, true)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for uninitialized integrity service, got %d", w.Code)
+	}
+
+	w = doJSONReq(s, http.MethodGet, "/api/profiles/test/verify", nil, true)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for uninitialized integrity service status, got %d", w.Code)
+	}
+
+	s.FilterSimulatorService = nil
+	w = doJSONReq(s, http.MethodPost, "/api/profiles/test/filters/simulate", map[string]any{}, true)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for uninitialized filter simulator, got %d", w.Code)
+	}
+
+	w = doJSONReq(s, http.MethodPost, "/api/filters/simulate", map[string]any{}, true)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for uninitialized global filter simulator, got %d", w.Code)
+	}
+
+	s.ProfileService = nil
+	w = doJSONReq(s, http.MethodPost, "/api/profiles/test/resync/preview", nil, true)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for uninitialized profile service, got %d", w.Code)
+	}
+
+	// 2. Setup server with services to test 400 and 404
+	s2, svc2 := setupTestServerWithProfiles(t)
+	mockClient := client.NewRcloneClient("http://127.0.0.1:1", "", "")
+	s2.IntegrityService = services.NewIntegrityService(s2.Config, mockClient, s2.Container.Logger, svc2, nil)
+	s2.FilterSimulatorService = services.NewFilterSimulatorService(s2.Config, mockClient, nil, svc2, s2.Container.Logger)
+
+	// 404 for unknown profile status
+	w = doJSONReq(s2, http.MethodGet, "/api/profiles/nonexistent/verify", nil, true)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown profile, got %d", w.Code)
+	}
+
+	// 400 for bad request body in simulate
+	req := httptest.NewRequest(http.MethodPost, "/api/profiles/test/filters/simulate", bytes.NewReader([]byte("bad-json")))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Dashboard-Request", "1")
+	w = httptest.NewRecorder()
+	s2.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for bad json body, got %d", w.Code)
+	}
+
+	req2 := httptest.NewRequest(http.MethodPost, "/api/filters/simulate", bytes.NewReader([]byte("bad-json")))
+	req2.Header.Set("Content-Type", "application/json")
+	req2.Header.Set("X-Dashboard-Request", "1")
+	w = httptest.NewRecorder()
+	s2.ServeHTTP(w, req2)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for bad global json body, got %d", w.Code)
 	}
 }

@@ -167,9 +167,9 @@ func createPasswordHelperScript() (string, error) {
 	}
 	scriptContent := `#!/bin/sh
 if [ "$RCLONE_PASSWORD_CHANGE" = "1" ]; then
-    echo "$NEW_PASS"
+    printf '%s\n' "$NEW_PASS"
 else
-    echo "$OLD_PASS"
+    printf '%s\n' "$OLD_PASS"
 fi
 `
 	if _, err := tmpFile.WriteString(scriptContent); err != nil {
@@ -225,7 +225,9 @@ func (s *ConfigEncryptionService) SetPassword(ctx context.Context, req models.Se
 
 	// Synchronize with rc-secrets.env and runtime environment
 	secFile := s.ResolveSecretsFile()
-	_ = config.UpdateSecret(secFile, "RCLONE_CONFIG_PASS", newPass)
+	if secErr := config.UpdateSecret(secFile, "RCLONE_CONFIG_PASS", newPass); secErr != nil {
+		return nil, fmt.Errorf("failed to persist encryption password to secrets storage: %w", secErr)
+	}
 	_ = os.Setenv("RCLONE_CONFIG_PASS", newPass)
 	if s.Client != nil {
 		_ = s.Client.UnlockConfig(ctx, newPass)
@@ -277,7 +279,9 @@ func (s *ConfigEncryptionService) RemovePassword(ctx context.Context, req models
 
 	// Purge from rc-secrets.env and runtime environment
 	secFile := s.ResolveSecretsFile()
-	_ = config.RemoveSecret(secFile, "RCLONE_CONFIG_PASS")
+	if secErr := config.RemoveSecret(secFile, "RCLONE_CONFIG_PASS"); secErr != nil {
+		return nil, fmt.Errorf("failed to remove encryption password from secrets storage: %w", secErr)
+	}
 	_ = os.Unsetenv("RCLONE_CONFIG_PASS")
 	_ = s.RestartDaemon(ctx)
 

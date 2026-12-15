@@ -310,19 +310,19 @@ func TestExtractNestedJSONLogs_EdgeCasesAndFallbacks(t *testing.T) {
 	entries, ok := extractNestedJSONLogs(string(encodedMsg))
 	if !ok || len(entries) != 1 {
 		t.Fatalf("expected line-by-line fallback to extract 1 valid entry, got ok=%v, count=%d", ok, len(entries))
-		// 5. msg contains {" but has no valid inner JSON objects (reaches end fallback)
-		msgBrokenJSON := `Header text {" unclosed syntax`
-		encodedBroken, _ := json.Marshal(map[string]interface{}{
-			"msg": msgBrokenJSON,
-		})
-		_, ok = extractNestedJSONLogs(string(encodedBroken))
-		if ok {
-			t.Fatal("expected false for unclosed JSON in msg")
-		}
-
 	}
 
-	// 4. Line-by-line fallback where no line is valid JSON
+	// 4. msg contains {" but has no valid inner JSON objects (reaches end fallback)
+	msgBrokenJSON := `Header text {" unclosed syntax`
+	encodedBroken, _ := json.Marshal(map[string]interface{}{
+		"msg": msgBrokenJSON,
+	})
+	_, ok = extractNestedJSONLogs(string(encodedBroken))
+	if ok {
+		t.Fatal("expected false for unclosed JSON in msg")
+	}
+
+	// 5. Line-by-line fallback where no line is valid JSON
 	msgNoJSON := "First line text\nSecond line text\nThird line text"
 	encodedNoJSON, _ := json.Marshal(map[string]interface{}{
 		"msg": msgNoJSON,
@@ -330,6 +330,46 @@ func TestExtractNestedJSONLogs_EdgeCasesAndFallbacks(t *testing.T) {
 	_, ok = extractNestedJSONLogs(string(encodedNoJSON))
 	if ok {
 		t.Fatal("expected false when no lines contain JSON")
+	}
+}
+
+func TestFilterDaemonLogs_RedactsSecrets(t *testing.T) {
+	tmpDir := t.TempDir()
+	logPath := filepath.Join(tmpDir, "rclone-daemon-secrets.log")
+	svc := NewLogService()
+
+	baseTime := time.Date(2026, 10, 17, 20, 0, 0, 0, time.UTC)
+	line1 := fmt.Sprintf(`{"level":"info","time":"%s","msg":"connecting with --rc-pass=supersecretpass and token ya29.a0AfH6SMB1234567890abcdef"}`, baseTime.Format(time.RFC3339Nano))
+	nestedInner := fmt.Sprintf(`{"level":"notice","time":"%s","msg":"Authorization: Bearer secret-oauth-token-here"}`, baseTime.Add(1*time.Second).Format(time.RFC3339Nano))
+	line2, _ := json.Marshal(map[string]interface{}{
+		"level": "info",
+		"time":  baseTime.Add(2 * time.Second).Format(time.RFC3339Nano),
+		"msg":   nestedInner,
+	})
+
+	content := line1 + "\n" + string(line2) + "\n"
+	if err := os.WriteFile(logPath, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	matched, err := svc.FilterDaemonLogs(logPath, baseTime, baseTime.Add(10*time.Second), 10)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(matched) != 2 {
+		t.Fatalf("expected 2 matched entries, got %d", len(matched))
+	}
+
+	for _, entry := range matched {
+		if strings.Contains(entry, "supersecretpass") {
+			t.Errorf("entry contains unredacted password: %s", entry)
+		}
+		if strings.Contains(entry, "ya29.a0AfH6SMB") {
+			t.Errorf("entry contains unredacted access token: %s", entry)
+		}
+		if strings.Contains(entry, "secret-oauth-token-here") {
+			t.Errorf("entry contains unredacted bearer token: %s", entry)
+		}
 	}
 }
 
