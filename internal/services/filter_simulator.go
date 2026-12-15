@@ -189,8 +189,36 @@ func (s *FilterSimulatorService) simulateRemote(
 	compiled []*CompiledRule,
 	resp *models.FilterSimulationResponse,
 ) {
-	resp.ScopeNote = fmt.Sprintf("remote simulation listed root folder for %s (non-recursive)", remoteTarget)
-	listing := s.Explorer.BrowsePathWithOptions(ctx, remoteTarget, cleanSub, BrowseOptions{})
+	remoteClean := strings.TrimSpace(remoteTarget)
+	remoteName := remoteClean
+	remotePath := ""
+	if idx := strings.Index(remoteClean, ":"); idx != -1 {
+		remoteName = remoteClean[:idx]
+		remotePath = strings.TrimPrefix(remoteClean[idx+1:], "/")
+	}
+	if cleanSub != "" {
+		if remotePath != "" {
+			remotePath = strings.TrimSuffix(remotePath, "/") + "/" + cleanSub
+		} else {
+			remotePath = cleanSub
+		}
+	}
+
+	var listing client.DirectoryListing
+	if s.Client != nil && remoteName != "" && strings.ToLower(remoteName) != "local" {
+		resp.ScopeNote = fmt.Sprintf("remote simulation listed entire tree for %s (recursive)", remoteTarget)
+		listing = s.Client.ListDirectoryRecursive(ctx, remoteName, remotePath)
+	} else if s.Explorer != nil {
+		resp.ScopeNote = fmt.Sprintf("remote simulation listed root folder for %s (non-recursive)", remoteTarget)
+		listing = s.Explorer.BrowsePathWithOptions(ctx, remoteTarget, cleanSub, BrowseOptions{})
+	}
+
+	if listing.Error != "" {
+		resp.Partial = true
+		resp.Warnings = append(resp.Warnings, fmt.Sprintf("cannot access remote %s: %s", remoteTarget, listing.Error))
+		return
+	}
+
 	for _, raw := range listing.Items {
 		if len(resp.Items) >= maxSimulatedItems {
 			resp.Truncated = true

@@ -388,4 +388,7 @@ func TestFilterSimulator_SimulateRemoteTitleCase(t *testing.T) {
 	if !item1.IsDir {
 		t.Errorf("expected item1 to be directory")
 	}
+	if !strings.Contains(resp.ScopeNote, "(recursive)") {
+		t.Errorf("expected recursive ScopeNote, got: %s", resp.ScopeNote)
+	}
 }
