@@ -62,6 +62,9 @@ func ValidateDestructivePath(fs, remote string) error {
 		}
 	}
 	cleanFs := strings.TrimSpace(fs)
+	if cleanFs == "" {
+		return fmt.Errorf("destructive operation with empty fs identifier is forbidden")
+	}
 	if strings.HasPrefix(cleanFs, "-") {
 		return fmt.Errorf("invalid fs identifier %q: leading hyphens forbidden", fs)
 	}

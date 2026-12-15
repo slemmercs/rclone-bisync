@@ -146,6 +146,8 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 				pattern := strings.TrimSpace(argsList[i])
 				if pattern != "" {
 					excludeRules = append(excludeRules, pattern)
+				} else {
+					errMsgs = append(errMsgs, "flag --exclude requires a non-empty value")
 				}
 				i++
 			} else {

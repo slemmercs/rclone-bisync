@@ -1474,6 +1474,8 @@ func TestValidateDestructivePath(t *testing.T) {
 		{"gdrive:", "folder/../escape", false},
 		{"gdrive:", "folder/../../etc/passwd", false},
 		{"-injected-flag", "valid/path", false},
+		{"", "valid/path", false},
+		{"   ", "valid/path", false},
 	}
 
 	for _, c := range cases {

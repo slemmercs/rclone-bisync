@@ -270,13 +270,13 @@ func TestCompileFlagsToParams_StrictBoolAndEmptyValues(t *testing.T) {
 	}
 
 	// 2. Empty flag values should fail validation
-	emptyValArgs := []string{"--compare=", "--filters-file="}
+	emptyValArgs := []string{"--compare=", "--filters-file=", "--exclude", "", "--exclude", "   "}
 	resEmpty, errEmpty := CompileFlagsToParams(emptyValArgs)
 	if errEmpty == nil {
 		t.Fatal("expected error for empty flag values")
 	}
-	if len(resEmpty.Errors) < 2 {
-		t.Fatalf("expected errors for empty flag values, got: %v", resEmpty.Errors)
+	if len(resEmpty.Errors) < 4 {
+		t.Fatalf("expected at least 4 errors for empty flag values, got %d: %v", len(resEmpty.Errors), resEmpty.Errors)
 	}
 }
 
