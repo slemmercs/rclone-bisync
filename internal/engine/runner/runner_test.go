@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/core/security"
 	"github.com/slemmercs/rclone-bisync/internal/core/state"
 	"github.com/slemmercs/rclone-bisync/internal/engine"
+	"github.com/slemmercs/rclone-bisync/internal/engine/review"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 )
 
@@ -901,5 +903,137 @@ func TestSyncRunner_HandleResyncPreviewOutcome(t *testing.T) {
 	}
 	if r.FSM.Current() != engine.StateReviewRequired {
 		t.Fatalf("expected FSM state REVIEW_REQUIRED, got %v", r.FSM.Current())
+	}
+}
+
+func TestSyncRunner_PrepareRun_FSMResetFromNonIdle(t *testing.T) {
+	runner := NewSyncRunner(&config.Config{
+		ProfileID:   "p-reset",
+		ProfileName: "Reset Test",
+	})
+
+	statesToTest := []engine.SyncFSMState{
+		engine.StateCompleted,
+		engine.StateAborted,
+		engine.StateReviewRequired,
+		engine.StateResolving,
+	}
+
+	for _, st := range statesToTest {
+		runner.FSM = engine.NewSyncFSM("p-reset", st)
+		profID, profName := runner.prepareRun("run-fsm-test")
+		if profID != "p-reset" || profName != "Reset Test" {
+			t.Errorf("unexpected identity: %s, %s", profID, profName)
+		}
+		if runner.FSM.Current() != engine.StateQueued {
+			t.Errorf("expected transition to StateQueued from prior state %s, got %s", st, runner.FSM.Current())
+		}
+	}
+}
+
+func TestSyncRunner_BuildAndSaveReviewSession_ProtectsResolvedAndReady(t *testing.T) {
+	tmpDir := t.TempDir()
+	reviewFile := filepath.Join(tmpDir, "active_review.json")
+
+	cfg := &config.Config{
+		ProfileID:            "p-protect",
+		PendingDeletionsFile: filepath.Join(tmpDir, "pending.json"),
+		ActiveReviewFile:     reviewFile,
+	}
+	runner := NewSyncRunner(cfg)
+
+	// 1. Create a session with status READY
+	sess := review.NewSession("CONFLICT", "Initial conflicts", nil, []models.ConflictCandidate{
+		{
+			ID:       "c-1",
+			Path:     "file.txt",
+			Decision: models.DecisionKeepLocal,
+			Resolved: true,
+		},
+	})
+	sess.Status = models.ReviewStatusReady
+	if err := review.SaveActiveSession(reviewFile, sess); err != nil {
+		t.Fatalf("failed to save active session: %v", err)
+	}
+
+	// 2. Trigger buildAndSaveReviewSession with new candidates
+	newDeletions := []models.DeletionCandidate{
+		{
+			ID:       "del-incoming",
+			Path:     "should_not_overwrite.txt",
+			Resolved: false,
+		},
+	}
+	runner.buildAndSaveReviewSession("TOO_MANY_DELETES", "New error", newDeletions, nil)
+
+	// 3. Verify session was NOT overwritten and remains READY
+	loaded, err := review.LoadActiveSession(reviewFile)
+	if err != nil {
+		t.Fatalf("failed to load active session: %v", err)
+	}
+	if loaded.Status != models.ReviewStatusReady {
+		t.Errorf("expected status READY to be preserved, got %s", loaded.Status)
+	}
+	if len(loaded.Deletions) != 0 {
+		t.Errorf("expected zero deletions in protected session, got %d", len(loaded.Deletions))
+	}
+}
+
+func TestSyncRunner_BuildAndSaveReviewSession_ConcurrentFileLocking(t *testing.T) {
+	tmpDir := t.TempDir()
+	reviewFile := filepath.Join(tmpDir, "active_review.json")
+
+	cfg := &config.Config{
+		ProfileID:            "p-concurrent",
+		PendingDeletionsFile: filepath.Join(tmpDir, "pending.json"),
+		ActiveReviewFile:     reviewFile,
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			runner := NewSyncRunner(cfg)
+			deletions := []models.DeletionCandidate{
+				{
+					ID:       fmt.Sprintf("del-%d", idx),
+					Path:     fmt.Sprintf("file_%d.txt", idx),
+					Resolved: false,
+				},
+			}
+			runner.buildAndSaveReviewSession("TOO_MANY_DELETES", "Concurrent error", deletions, nil)
+		}(i)
+	}
+	wg.Wait()
+
+	// Verify session was cleanly saved without corruption
+	loaded, err := review.LoadActiveSession(reviewFile)
+	if err != nil {
+		t.Fatalf("failed to load active session after concurrent writes: %v", err)
+	}
+	if loaded == nil {
+		t.Fatal("expected non-nil active session after concurrent writes")
+	}
+}
+
+func TestSyncRunner_NilClient_JobTerminationSafety(t *testing.T) {
+	runner := NewSyncRunner(&config.Config{
+		ProfileID: "p-nil-client",
+	})
+	runner.Client = nil
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("unexpected panic with nil client: %v", r)
+		}
+	}()
+
+	_, err := runner.RunWithError(ctx, false, false, false, "test", "run-nil", true)
+	if err == nil {
+		t.Fatal("expected error with nil client, got nil")
 	}
 }

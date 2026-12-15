@@ -138,8 +138,12 @@ func (f *SyncFSM) Reset() error {
 		return nil
 	}
 	if !CanTransition(from, StateIdle) {
-		f.mu.Unlock()
-		return fmt.Errorf("illegal reset transition from %s to %s for profile %s", from, StateIdle, f.profileID)
+		if CanTransition(from, StateAborted) {
+			from = StateAborted
+		} else {
+			f.mu.Unlock()
+			return fmt.Errorf("illegal reset transition from %s to %s for profile %s", from, StateIdle, f.profileID)
+		}
 	}
 
 	event := StateChangeEvent{
