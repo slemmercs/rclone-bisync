@@ -1052,3 +1052,241 @@ func TestScheduler_SingleErrChDeliveryOnCancelAndStop(t *testing.T) {
 	close(barrier)
 	s.Stop()
 }
+
+func TestScheduler_StartAfterStop_FailsClosed(t *testing.T) {
+	s := NewScheduler(nil, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	if err := s.Start(ctx); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	s.Stop()
+
+	// Calling Start after Stop must return ErrSchedulerStopped
+	if err := s.Start(ctx); !errors.Is(err, ErrSchedulerStopped) {
+		t.Fatalf("expected ErrSchedulerStopped after Stop(), got: %v", err)
+	}
+}
+
+func TestScheduler_MinScheduleInterval(t *testing.T) {
+	// Sub-minute schedules must be clamped to MinScheduleInterval (1m)
+	for _, subMin := range []string{"1s", "10s", "30s", "59s"} {
+		d := ParseSchedule(subMin)
+		if d != MinScheduleInterval {
+			t.Errorf("ParseSchedule(%q) = %v; expected %v", subMin, d, MinScheduleInterval)
+		}
+	}
+}
+
+func TestScheduler_PausedProfileNotEnqueued(t *testing.T) {
+	tmpDir := t.TempDir()
+	store, _ := NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
+
+	p := &Profile{
+		ID:        "prof-paused-sched",
+		Name:      "Paused Profile",
+		Remote:    "local",
+		LocalPath: "/tmp",
+		Enabled:   true,
+		Schedule:  "1h",
+		State: OperationalState{
+			Status: StatusPaused,
+		},
+	}
+	_ = store.Save(p, "Initial save")
+
+	s := NewScheduler(store, nil)
+	s.enqueueScheduledSync("prof-paused-sched")
+
+	if s.GetQueueLength() != 0 {
+		t.Fatalf("expected 0 queued jobs for StatusPaused profile, got %d", s.GetQueueLength())
+	}
+}
+
+func TestScheduler_ActiveJobCancellationOnCallerCancelOrStop(t *testing.T) {
+	tmpDir := t.TempDir()
+	store, _ := NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
+
+	p := &Profile{
+		ID:        "prof-cancel-active",
+		Name:      "Active Cancel",
+		Remote:    "local",
+		LocalPath: "/tmp",
+		Enabled:   true,
+		Schedule:  "manual",
+	}
+	_ = store.Save(p, "Initial save")
+
+	cancelled := make(chan bool, 1)
+	executor := func(ctx context.Context, p *Profile, opts SyncOptions) error {
+		<-ctx.Done()
+		cancelled <- true
+		return ctx.Err()
+	}
+
+	sched := NewScheduler(store, executor, WithMaxConcurrency(1))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_ = sched.Start(ctx)
+	defer sched.Stop()
+
+	callerCtx, callerCancel := context.WithCancel(context.Background())
+	doneCh := make(chan error, 1)
+	go func() {
+		doneCh <- sched.TriggerSyncWithOptions(callerCtx, "prof-cancel-active", SyncOptions{})
+	}()
+
+	for i := 0; i < 50; i++ {
+		if sched.IsProfileRunning("prof-cancel-active") {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !sched.IsProfileRunning("prof-cancel-active") {
+		t.Fatal("expected profile to be running")
+	}
+
+	callerCancel()
+
+	select {
+	case wasCancelled := <-cancelled:
+		if !wasCancelled {
+			t.Fatal("expected executor context to be cancelled")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for executor context cancellation")
+	}
+
+	select {
+	case err := <-doneCh:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("expected context.Canceled error, got: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for TriggerSyncWithOptions error")
+	}
+}
+
+func TestDispatcher_GetQueueSnapshotDeterministicSort(t *testing.T) {
+	tmpDir := t.TempDir()
+	store, _ := NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
+
+	for _, id := range []string{"prof-c", "prof-a", "prof-b"} {
+		p := &Profile{
+			ID:        id,
+			Name:      id,
+			Remote:    "local",
+			LocalPath: "/tmp",
+			Enabled:   true,
+			Schedule:  "manual",
+		}
+		_ = store.Save(p, "Init")
+	}
+
+	blocker := make(chan struct{})
+	executor := func(ctx context.Context, p *Profile, opts SyncOptions) error {
+		select {
+		case <-blocker:
+		case <-ctx.Done():
+		}
+		return nil
+	}
+
+	sched := NewScheduler(store, executor, WithMaxConcurrency(3))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_ = sched.Start(ctx)
+	defer sched.Stop()
+	defer close(blocker)
+
+	for _, id := range []string{"prof-c", "prof-a", "prof-b"} {
+		go func(pid string) {
+			_ = sched.TriggerSync(context.Background(), pid, false)
+		}(id)
+	}
+
+	for i := 0; i < 50; i++ {
+		snap := sched.GetQueueSnapshot()
+		if len(snap.ActiveJobs) == 3 {
+			for j := 1; j < len(snap.ActiveJobs); j++ {
+				prev := snap.ActiveJobs[j-1]
+				curr := snap.ActiveJobs[j]
+				if prev.StartedAt.After(*curr.StartedAt) {
+					t.Fatalf("active jobs not sorted by StartedAt: %v > %v", prev.StartedAt, curr.StartedAt)
+				}
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("active jobs did not reach 3 within timeout")
+}
+
+func TestDispatcher_CohortOptionRestorationBaseline(t *testing.T) {
+	tmpDir := t.TempDir()
+	store, _ := NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
+
+	pA := &Profile{
+		ID:        "prof-custom-a",
+		Name:      "Custom A",
+		Remote:    "local",
+		LocalPath: "/tmp",
+		Enabled:   true,
+		Schedule:  "manual",
+		Flags:     ProfileFlags{CustomFlags: "--tpslimit 5"},
+	}
+	pB := &Profile{
+		ID:        "prof-default-b",
+		Name:      "Default B",
+		Remote:    "local",
+		LocalPath: "/tmp",
+		Enabled:   true,
+		Schedule:  "manual",
+	}
+	_ = store.Save(pA, "Init A")
+	_ = store.Save(pB, "Init B")
+
+	mockEngine := &mockEngineClient{
+		mainOptions: &client.MainOptions{
+			Checkers: client.IntPtr(8),
+			TPSLimit: client.Float64Ptr(0),
+		},
+	}
+
+	sched := NewScheduler(store, nil,
+		WithEngineClient(mockEngine),
+		WithMaxConcurrency(1),
+	)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_ = sched.Start(ctx)
+	defer sched.Stop()
+
+	// 1. Trigger Profile A (sets tpslimit 5)
+	if err := sched.TriggerSync(context.Background(), "prof-custom-a", false); err != nil {
+		t.Fatalf("failed to trigger A: %v", err)
+	}
+
+	// 2. Trigger Profile B (cohort Default, should have tpslimit restored to baseline 0)
+	if err := sched.TriggerSync(context.Background(), "prof-default-b", false); err != nil {
+		t.Fatalf("failed to trigger B: %v", err)
+	}
+
+	time.Sleep(100 * time.Millisecond)
+
+	mockEngine.mu.Lock()
+	defer mockEngine.mu.Unlock()
+
+	foundRestore := false
+	for _, call := range mockEngine.setCalls {
+		if call.TPSLimit != nil && *call.TPSLimit == 0 {
+			foundRestore = true
+			break
+		}
+	}
+	if !foundRestore {
+		t.Fatalf("expected TPSLimit to be restored to baseline 0, calls: %+v", mockEngine.setCalls)
+	}
+}

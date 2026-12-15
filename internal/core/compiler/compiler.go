@@ -56,6 +56,7 @@ var CLIToRCMap = map[string]OptionMapping{
 	"--drive-skip-shortcuts":    {TypeBackendBool, "skip_shortcuts"},
 
 	// OneDrive-specific options
+	"--onedrive-delta":       {TypeBackendBool, "delta"},
 	"--onedrive-no-versions": {TypeBackendBool, "no_versions"},
 	"--onedrive-chunk-size":  {TypeBackendStr, "chunk_size"},
 
@@ -87,6 +88,11 @@ var CLIToRCMap = map[string]OptionMapping{
 	"--track-renames-strategy": {TypeConfigStr, "TrackRenamesStrategy"},
 	"--fast-list":              {TypeConfigBool, "UseListR"},
 	"--buffer-size":            {TypeConfigStr, "BufferSize"},
+	"--bwlimit":                {TypeConfigStr, "BwLimit"},
+	"--checkers":               {TypeConfigInt, "Checkers"},
+	"--transfers":              {TypeConfigInt, "Transfers"},
+	"--checksum":               {TypeConfigBool, "CheckSum"},
+	"--slow-hash":              {TypeParamBool, "slowHash"},
 	"--retries":                {TypeConfigInt, "Retries"},
 	"--retries-sleep":          {TypeConfigStr, "RetriesSleep"},
 	"--low-level-retries":      {TypeConfigInt, "LowLevelRetries"},

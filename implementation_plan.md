@@ -1,71 +1,54 @@
-# Implementation Plan: Unified Batch A & Batch B Post-Audit Hardening
+# Implementation Plan: Batch C Hardening (Profiles & Scheduler - Issues #164, #165)
 
 ## Overview
-Resolve all 18 verified adversarial code audit findings across Batch A (`internal/core/client`, `internal/core/security`, `internal/core/compiler`, `internal/config`, `main.go`) and Batch B (`internal/engine/review`, `internal/engine/runner`, `internal/models`), eliminating destructive root-wipe paths, secret reflection in RC errors, `*string` redaction bypasses, fail-open compiler boolean flags, symlink escapes during backup/restore, remote directory backup/restore loss, and runner state/session race conditions.
+Harden the profile management, flag compilation, and job scheduling subsystems (`internal/profiles/*` and `internal/core/compiler/*`) against all 16 verified adversarial audit findings in Issues #164 and #165, eliminating `--onedrive-delta` and process-global flag compilation failures, symlink escapes in local path provisioning, shallow-copy store data races, unconfirmed live resync leaks, Rclone RC cohort option pollution, `StatusPaused` infinite retry loops, and orphaned running jobs on context cancellation.
+
+The work is structured into two sequential, atomic tasks:
+1. **Task 1 (Issue #164 — Profile Store, Service, Builder, Validation, Resync Gate & Compiler Hardening)**
+2. **Task 2 (Issue #165 — Scheduler, Dispatcher, Cohort Option Restoration & Worker Lifecycle Hardening)**
+
+Each task includes dedicated unit and `-race` regression tests and concludes with a line-by-line adversarial code review before checkpointing.
 
 ## Types
 
-1. **`internal/models/review.go` — `ResolutionAction`**:
-   - Add `TargetSide SyncSide` (`json:"target_side,omitempty"`) to `models.ResolutionAction` so `DecisionRestoreItem` and `DecisionAcceptDelete` explicitly record which side (`local` vs `remote`) was mutated, even if the candidate list is absent during WAL-recovered rollback.
-2. **`internal/engine/review/journal.go` — `WALEntry`**:
-   - Add `TargetSide models.SyncSide` (`json:"target_side,omitempty"`) to `WALEntry` and include it in `RecoverInterruptedActions` when reconstructing `models.ResolutionAction`.
-3. **`internal/engine/review/backup.go` — `RemoteDirCopier` (optional extension interface)**:
-   - Define an optional interface:
+1. **`internal/profiles/model.go` — Validation Error Sentinels**:
+   - Add `ErrInvalidMaxDelete = errors.New("invalid max_delete: must be a non-negative integer or percentage between 0% and 100%")`.
+2. **`internal/profiles/worker.go` — Schedule Guard Constant**:
+   - Add `const MinScheduleInterval = 1 * time.Minute` to reject sub-minute schedule durations from corrupt disk configurations.
+3. **`internal/profiles/dispatcher.go` — `QueueItem` Job Cancellation Context**:
+   - Extend `QueueItem` with per-job lifecycle cancellation fields:
      ```go
-     type RemoteDirCopier interface {
-         CopyDir(ctx context.Context, srcFs, dstFs string, excludeRules ...[]string) (bool, error)
+     type QueueItem struct {
+         ProfileID   string
+         Opts        SyncOptions
+         Signature   EngineSignature
+         TargetFlags ProcessGlobalFlags
+         EnqueuedAt  time.Time
+         StartedAt   *time.Time
+         ErrCh       chan error
+         ctx         context.Context
+         cancel      context.CancelFunc
      }
      ```
-     Implemented automatically by `*client.RcloneClient`. When `RemoteBackup` or `RestoreRemoteBackup` operates on a directory (`isDir == true`) and `client` implements `RemoteDirCopier`, it uses `CopyDir(ctx, joinRemoteFs(remoteName, srcPath), joinRemoteFs(remoteName, dstPath))` so purged remote directories can be backed up and restored recursively without breaking existing `RemoteClient` mocks.
 
 ## Files
 
-### Task 1 Files (Batch A)
-- `internal/core/client/fs_ops.go`: ValidateDestructivePath in DeleteFile/PurgeDir; ExtractRCError on non-200.
-- `internal/core/client/operations.go`: ValidateDestructivePath in Purge/MoveFile/MoveDir; ExtractRCError.
-- `internal/core/client/fs_read.go`: ExtractRCError on non-200; early 404 in DownloadStream; reject `[`/`]`.
-- `internal/core/client/jobs.go`: Non-idempotent StopJob policy; ExtractRCError in GetJobStatus.
-- `internal/core/client/remotes.go`: Non-idempotent OAuthStop/Obscure.
-- `internal/core/client/client.go`: ExtractRCError in ValidateCredentials.
-- `internal/core/client/client_http.go`: Respect c.sleep(ctx, ...) cancel errors.
-- `internal/core/security/security.go`: Unwrap pointer/interface in isRedactableValue.
-- `internal/core/compiler/compiler.go`: Strict boolean parsing; fail-closed empty flags; regular file canary check.
-- `internal/config/env_writer.go`: Quote escaping round-trip in FormatEnvValue.
-- `internal/config/env_migrator.go`: Resolve symlinks and acquire file lock in MigrateEnvFile.
-- `main.go`: Ensure syncRunner.Close() before os.Exit in runSync.
+### Task 1 Files (Issue #164)
+- `internal/core/compiler/compiler.go`: Register `--onedrive-delta`, `--checkers`, `--transfers`, `--bwlimit`, `--checksum`, `--slow-hash` in `CLIToRCMap`.
+- `internal/profiles/builder.go`: Strip process-global flags using `FilterProcessGlobalTokens(customTokens)` before appending to bisync arguments.
+- `internal/profiles/validation.go`: Allow `"local"` remote in `ValidateRemote`; path-segment dot-dot check & ancestor symlink evaluation in `resolveAndEnsureLocalPath`.
+- `internal/profiles/validator.go`: Add `--rc-web-gui`, `--daemon`, `--pid-file`, `--password-command`, `--ask-password` to `ProhibitedFlags`.
+- `internal/profiles/model.go` & `internal/profiles/model_options.go`: Add `(p *Profile) Clone() *Profile` and `(m MaxDeleteValue) Validate() error`; validate `RemotePath` on local remote, validate `MaxDelete` and `CustomFlags` in `Validate()`.
+- `internal/profiles/store.go` & `internal/profiles/store_history.go`: Deep copy via `p.Clone()` across `Get`, `List`, `Save`, `GetHistory`, and `Rollback`; add atomic `Create` and `Update` methods; set `Action: "ROLLED_BACK"` in `Rollback`.
+- `internal/profiles/service.go` & `internal/profiles/resync_gate.go`: Validate `RemotePath` on local remotes; use atomic `Create`/`Update`; return wrapped `ErrInvalidConfirmationToken` when tickets authority is nil; fail closed and return scheduler error in `TriggerSyncWithOptions`.
+- `internal/profiles/engine_signature.go`: Reject `NaN`/`Inf` in `ParseProcessGlobalFlags`; quote tokens in `StripProcessGlobalFlags`.
 
-### Task 2 Files (Batch B — `internal/engine/review`)
-- `internal/models/review.go`: Add TargetSide to ResolutionAction.
-- `internal/engine/review/journal.go`: Add TargetSide to WALEntry and RecoverInterruptedActions.
-- `internal/engine/review/backup.go`: Symlink confinement in copyRecursive; RemoteBackupItem for directories.
-- `internal/engine/review/executor.go`: Record TargetSide; fail-closed on non-404 RemoteBackup error.
-- `internal/engine/review/rollback.go`: Detached rbCtx; restore directories with CopyDir; rollback via TargetSide.
+### Task 2 Files (Issue #165)
+- `internal/profiles/engine_signature.go` & `internal/profiles/dispatcher.go`: Add `ToMainOptionsWithBaseline`; merge unset options with baseline in `switchSignatureLocked`; sort `ActiveJobs` deterministically in `GetQueueSnapshot`.
+- `internal/profiles/worker.go` & `internal/profiles/scheduler_exec.go`: Filter `StatusPaused` in `enqueueScheduledSync`; re-fetch profile after sync before computing `NextSync` and threshold; no background goroutine for manual schedules; enforce `MinScheduleInterval`.
+- `internal/profiles/scheduler.go`, `internal/profiles/scheduler_admission.go`, `internal/profiles/dispatcher.go`, `internal/profiles/worker.go`: Cancel active job context on caller cancellation or `StopProfile`; guard `Start()` against stopped resurrection race.
 
-### Task 2b Files (Batch B Audit Remediation & Batch A/B Regression Tests)
-- `internal/engine/review/executor_conflict.go`: Capture remote backup on `DecisionKeepBoth` before overwriting remote; record `altRemotePath`.
-- `internal/engine/review/rollback.go`: Revert `DecisionKeepBoth` by restoring primary path and deleting `altRemotePath`; fail closed when `fullLocal == ""` on local rollback.
-- `internal/engine/review/backup_remote.go`: Fix `FormatRemoteFs` subpath handling; enforce forward-slash joining in `joinRemoteFs`.
-- `internal/engine/review/journal.go`: Track in-flight `MUTATION_STARTED` entries as `Status: "interrupted"` in `RecoverInterruptedActions`.
-- `internal/engine/review/backup_test.go`: Add `TestFormatRemoteFs_Subpaths` and `TestJoinRemoteFs_Conventions`.
-- `internal/engine/review/executor_test.go`: Add `TestExecutor_RollbackKeepBoth` and `TestRollbackSession_UnsafePathFailsClosed`.
-- `internal/engine/review/journal_test.go`: Add `TestRecoverInterruptedActions_InFlightCrash`.
-- `internal/core/client/operations_test.go`: Add `TestOperations_ValidateDestructivePath_PreventsCalls`.
-- `internal/config/config_test.go`: Add `TestMigrateEnvFile_ConcurrentLocking`.
-
-### Task 3 Files (Batch B — `internal/engine/runner`)
-- `internal/engine/runner/runner_run.go`: Reset non-IDLE FSM states (COMPLETED, FAILED, ABORTED, REVIEW_REQUIRED).
-- `internal/engine/runner/runner_review_session.go`: File lock around activeReviewFile; preserve RESOLVED status.
-- `internal/engine/runner/runner_success.go`: Always clear pending deletions/session & log audit on sync success.
-- `internal/engine/runner/runner.go`: Guard waitForJobTermination on nil Client.
-
-## Testing Plan
-- `go test -race -count=1 ./internal/core/... ./internal/config/...`
-- `go test -race -count=1 ./internal/engine/review/... ./tests/integration -run TestRcloneSandbox_Idempotent404Handling`
-- `go test -race -count=1 ./internal/engine/...`
-- `./scripts/check.sh all`
-
-## Implementation Order
-1. Task 1: Batch A Hardening (Core Client, Security, Compiler, Config, main.go) + tests.
-2. Task 2: Batch B Review Engine Hardening (Review models, WAL, Backup, Executor, Rollback) + tests.
-3. Task 2b: Batch B Audit Remediation & Batch A/B Regression Tests.
-4. Task 3: Batch B SyncRunner Hardening (FSM reset, Session lock, Success cleanup) + tests.
+## Verification Plan
+- Task 1: `go test -race -count=1 ./internal/profiles/... ./internal/core/compiler/...`
+- Task 2: `go test -race -count=1 ./internal/profiles/... ./internal/app/...`
+- End-to-end: `./scripts/check.sh all`

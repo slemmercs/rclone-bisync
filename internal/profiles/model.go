@@ -22,6 +22,7 @@ var (
 	ErrInvalidConflictMode     = errors.New("invalid conflict mode: must be one of 'path1', 'path2', 'newer', 'older', 'larger', 'smaller'")
 	ErrInvalidCompareMode      = errors.New("invalid compare mode: must be one of 'size,modtime', 'size,modtime,checksum', 'checksum', 'modtime'")
 	ErrInvalidNotificationPref = errors.New("invalid notification preference: must be one of 'all', 'failures-only', 'review-required', 'disabled'")
+	ErrInvalidMaxDelete        = errors.New("invalid max_delete: must be a non-negative integer or percentage between 0% and 100%")
 	validIDRegex               = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 )
 
@@ -303,6 +304,23 @@ func (p *Profile) Validate() error {
 			p.Flags.CompareMode = &cm
 		} else {
 			p.Flags.CompareMode = nil
+		}
+	}
+
+	if p.Flags.MaxDelete != nil {
+		if strings.TrimSpace(string(*p.Flags.MaxDelete)) == "" {
+			p.Flags.MaxDelete = nil
+		} else if err := p.Flags.MaxDelete.Validate(); err != nil {
+			return err
+		}
+	}
+
+	if strings.TrimSpace(p.Flags.CustomFlags) != "" {
+		if _, err := ValidateCustomFlags(p.Flags.CustomFlags); err != nil {
+			return err
+		}
+		if _, err := ParseProcessGlobalFlags(p.Flags.CustomFlags); err != nil {
+			return err
 		}
 	}
 

@@ -3,6 +3,7 @@ package profiles
 import (
 	"context"
 	"log/slog"
+	"sort"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
@@ -23,6 +24,8 @@ type QueueItem struct {
 	EnqueuedAt  time.Time
 	StartedAt   *time.Time
 	ErrCh       chan error
+	ctx         context.Context
+	cancel      context.CancelFunc
 }
 
 // QueueJobDTO provides safe serialized inspection of an active or pending queue job.
@@ -127,7 +130,7 @@ func (s *Scheduler) switchSignatureLocked(ctx context.Context, sig EngineSignatu
 	if s.engineClient == nil {
 		return
 	}
-	opts := flags.ToMainOptions()
+	opts := flags.ToMainOptionsWithBaseline(s.baselineOptions)
 	s.currentOptions = opts
 
 	switchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -232,12 +235,17 @@ func (s *Scheduler) processDispatch(ctx context.Context) {
 	now := time.Now().UTC()
 	for _, item := range toDispatch {
 		item.StartedAt = &now
+		jobCtx, jobCancel := context.WithCancel(ctx)
+		item.ctx = jobCtx
+		item.cancel = jobCancel
+
 		s.activeJobs[item.ProfileID] = item
 		if w, ok := s.workers[item.ProfileID]; ok {
 			w.isSyncing.Store(true)
 		}
 		s.wg.Add(1)
-		go s.runJob(ctx, item)
+		// #nosec G118 - job lifecycle is managed by item.ctx and cancellation tracking
+		go s.runJob(item)
 	}
 }
 
@@ -259,6 +267,15 @@ func (s *Scheduler) GetQueueSnapshot() QueueSnapshotDTO {
 	for _, item := range s.activeJobs {
 		snap.ActiveJobs = append(snap.ActiveJobs, s.toJobDTO(item))
 	}
+	sort.Slice(snap.ActiveJobs, func(i, j int) bool {
+		if snap.ActiveJobs[i].StartedAt != nil && snap.ActiveJobs[j].StartedAt != nil {
+			if !snap.ActiveJobs[i].StartedAt.Equal(*snap.ActiveJobs[j].StartedAt) {
+				return snap.ActiveJobs[i].StartedAt.Before(*snap.ActiveJobs[j].StartedAt)
+			}
+		}
+		return snap.ActiveJobs[i].ProfileID < snap.ActiveJobs[j].ProfileID
+	})
+
 	for _, item := range s.queue {
 		snap.QueuedJobs = append(snap.QueuedJobs, s.toJobDTO(item))
 	}

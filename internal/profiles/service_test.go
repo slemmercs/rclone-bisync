@@ -2,9 +2,11 @@ package profiles
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -283,5 +285,170 @@ func TestService_QueueMethods(t *testing.T) {
 	sched.PauseDispatcher()
 	if !svc.IsQueuePaused() {
 		t.Fatal("expected true after pausing dispatcher")
+	}
+}
+
+func TestResolveAndEnsureLocalPath_SymlinkEscapeAndDotDotNames(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	// 1. Directory containing ".." as part of name (e.g. sub..folder) must be allowed
+	dotDotSub := filepath.Join(tmpDir, "my..folder", "child")
+	resolved, err := resolveAndEnsureLocalPath(dotDotSub)
+	if err != nil {
+		t.Fatalf("expected folder containing '..' in name to be permitted, got: %v", err)
+	}
+	if resolved != dotDotSub {
+		t.Errorf("expected %q, got %q", dotDotSub, resolved)
+	}
+
+	// 2. Relative traversal attempt must be rejected
+	traversal := tmpDir + "/sub/../../../../../etc/forbidden"
+	if _, err := resolveAndEnsureLocalPath(traversal); err == nil {
+		t.Fatal("expected traversal '..' to be rejected")
+	}
+
+	// 3. Symlink inside safe root pointing outside safe root must be rejected
+	symlinkTarget := t.TempDir()
+	// Create symlink pointing outside tmpDir to another directory, or directly to /etc
+	symlinkPath := filepath.Join(tmpDir, "escape_symlink")
+	if err := os.Symlink("/etc", symlinkPath); err == nil {
+		escapedTarget := filepath.Join(symlinkPath, "passwd")
+		_, err = resolveAndEnsureLocalPath(escapedTarget)
+		if err == nil {
+			t.Fatal("expected symlink pointing outside safe roots to be rejected")
+		}
+	}
+	_ = symlinkTarget
+}
+
+func TestProfileService_LocalRemotePathValidation(t *testing.T) {
+	tmpDir := t.TempDir()
+	store, _ := NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
+	checker := &mockRemoteChecker{remotes: []string{"gdrive:", "onedrive:"}}
+	svc := NewService(store, checker, nil)
+	ctx := context.Background()
+
+	// 1. "local" remote with valid RemotePath succeeds even though cloud remotes are configured
+	localTarget := filepath.Join(tmpDir, "local_remote_target")
+	pValid := &Profile{
+		ID:         "prof_local_valid",
+		Name:       "Local Valid",
+		Remote:     "local",
+		RemotePath: localTarget,
+		LocalPath:  filepath.Join(tmpDir, "local_src"),
+		Enabled:    true,
+	}
+	created, err := svc.Create(ctx, pValid)
+	if err != nil {
+		t.Fatalf("expected 'local' remote to be valid, got: %v", err)
+	}
+	if created.RemotePath != localTarget {
+		t.Errorf("expected RemotePath %q, got %q", localTarget, created.RemotePath)
+	}
+
+	// 2. "local" remote with empty RemotePath is permitted without error
+	pEmpty := &Profile{
+		ID:         "prof_local_empty",
+		Name:       "Local Empty",
+		Remote:     "local",
+		RemotePath: "   ",
+		LocalPath:  filepath.Join(tmpDir, "local_src2"),
+		Enabled:    true,
+	}
+	if _, err := svc.Create(ctx, pEmpty); err != nil {
+		t.Fatalf("expected empty RemotePath to be permitted, got: %v", err)
+	}
+
+	// 3. "local" remote with unsafe RemotePath fails provisioning
+	pUnsafe := &Profile{
+		ID:         "prof_local_unsafe",
+		Name:       "Local Unsafe",
+		Remote:     "local",
+		RemotePath: "/root/forbidden-test-target",
+		LocalPath:  filepath.Join(tmpDir, "local_src3"),
+		Enabled:    true,
+	}
+	if _, err := svc.Create(ctx, pUnsafe); err == nil {
+		t.Fatal("expected unsafe RemotePath to be rejected")
+	}
+}
+
+func TestProfileService_ConcurrentCreateSameID(t *testing.T) {
+	tmpDir := t.TempDir()
+	store, _ := NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
+	svc := NewService(store, nil, nil)
+	ctx := context.Background()
+
+	const concurrency = 10
+	var wg sync.WaitGroup
+	wg.Add(concurrency)
+
+	successCount := 0
+	conflictCount := 0
+	var mu sync.Mutex
+
+	for i := 0; i < concurrency; i++ {
+		go func() {
+			defer wg.Done()
+			p := &Profile{
+				ID:         "shared-id-race",
+				Name:       "Race Workload",
+				Remote:     "local",
+				RemotePath: filepath.Join(tmpDir, "target"),
+				LocalPath:  filepath.Join(tmpDir, "src"),
+				Enabled:    true,
+			}
+			_, err := svc.Create(ctx, p)
+			mu.Lock()
+			defer mu.Unlock()
+			if err == nil {
+				successCount++
+			} else if errors.Is(err, ErrProfileAlreadyExists) {
+				conflictCount++
+			}
+		}()
+	}
+
+	wg.Wait()
+
+	if successCount != 1 {
+		t.Fatalf("expected exactly 1 successful create, got %d", successCount)
+	}
+	if conflictCount != concurrency-1 {
+		t.Fatalf("expected %d conflict errors, got %d", concurrency-1, conflictCount)
+	}
+}
+
+func TestService_CreateAndClone_EmptyIDAutoGeneration(t *testing.T) {
+	tmpDir := t.TempDir()
+	store, _ := NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
+	svc := NewService(store, nil, nil)
+	ctx := context.Background()
+
+	p := &Profile{
+		Name:       "Auto ID Workload",
+		Remote:     "local",
+		RemotePath: filepath.Join(tmpDir, "remote"),
+		LocalPath:  filepath.Join(tmpDir, "local"),
+		Enabled:    true,
+	}
+	created, err := svc.Create(ctx, p)
+	if err != nil {
+		t.Fatalf("expected successful creation with auto-generated ID, got: %v", err)
+	}
+	if !strings.HasPrefix(created.ID, "prof_") {
+		t.Errorf("expected ID prefix 'prof_', got: %s", created.ID)
+	}
+
+	// Clone with empty new ID
+	cloned, err := svc.Clone(ctx, created.ID, "", "Cloned Workload")
+	if err != nil {
+		t.Fatalf("expected successful clone with auto-generated ID, got: %v", err)
+	}
+	if !strings.HasPrefix(cloned.ID, "prof_") {
+		t.Errorf("expected cloned ID prefix 'prof_', got: %s", cloned.ID)
+	}
+	if cloned.ID == created.ID {
+		t.Errorf("cloned ID %s should be distinct from parent %s", cloned.ID, created.ID)
 	}
 }

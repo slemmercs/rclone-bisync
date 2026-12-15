@@ -56,23 +56,8 @@ func (s *Service) Create(ctx context.Context, p *Profile) (*Profile, error) {
 	if p == nil {
 		return nil, fmt.Errorf("profile cannot be nil")
 	}
-	if strings.TrimSpace(p.ID) == "" {
-		for {
-			cand := GenerateProfileID()
-			if _, err := s.store.Get(cand); err != nil {
-				p.ID = cand
-				break
-			}
-		}
-	} else {
-		if _, err := s.store.Get(p.ID); err == nil {
-			return nil, ErrProfileAlreadyExists
-		}
-	}
+	p = p.Clone()
 
-	if err := p.Validate(); err != nil {
-		return nil, err
-	}
 	if err := s.validateRemote(ctx, p.Remote); err != nil {
 		return nil, err
 	}
@@ -85,8 +70,33 @@ func (s *Service) Create(ctx context.Context, p *Profile) (*Profile, error) {
 		p.LocalPath = resolved
 	}
 
-	if err := s.store.Save(p, "Profile created"); err != nil {
-		return nil, err
+	if strings.EqualFold(p.Remote, "local") && strings.TrimSpace(p.RemotePath) != "" {
+		resolvedRemote, err := resolveAndEnsureLocalPath(p.RemotePath)
+		if err != nil {
+			return nil, err
+		}
+		p.RemotePath = resolvedRemote
+	}
+
+	if strings.TrimSpace(p.ID) == "" {
+		created := false
+		for attempt := 0; attempt < 100; attempt++ {
+			cand := GenerateProfileID()
+			p.ID = cand
+			if err := s.store.Create(p, "Profile created"); err == nil {
+				created = true
+				break
+			} else if !errors.Is(err, ErrProfileAlreadyExists) {
+				return nil, err
+			}
+		}
+		if !created {
+			return nil, errors.New("failed to generate unique profile ID after 100 attempts")
+		}
+	} else {
+		if err := s.store.Create(p, "Profile created"); err != nil {
+			return nil, err
+		}
 	}
 
 	if s.scheduler != nil && p.Enabled && !p.Archived {
@@ -101,12 +111,7 @@ func (s *Service) Update(ctx context.Context, p *Profile, reason string) (*Profi
 	if p == nil {
 		return nil, fmt.Errorf("profile cannot be nil")
 	}
-	if _, err := s.store.Get(p.ID); err != nil {
-		return nil, err
-	}
-	if err := p.Validate(); err != nil {
-		return nil, err
-	}
+	p = p.Clone()
 	if err := s.validateRemote(ctx, p.Remote); err != nil {
 		return nil, err
 	}
@@ -119,11 +124,19 @@ func (s *Service) Update(ctx context.Context, p *Profile, reason string) (*Profi
 		p.LocalPath = resolved
 	}
 
+	if strings.EqualFold(p.Remote, "local") && strings.TrimSpace(p.RemotePath) != "" {
+		resolvedRemote, err := resolveAndEnsureLocalPath(p.RemotePath)
+		if err != nil {
+			return nil, err
+		}
+		p.RemotePath = resolvedRemote
+	}
+
 	if reason == "" {
 		reason = "Profile updated"
 	}
 
-	if err := s.store.Save(p, reason); err != nil {
+	if err := s.store.Update(p, reason); err != nil {
 		return nil, err
 	}
 
@@ -141,28 +154,10 @@ func (s *Service) Clone(ctx context.Context, sourceID, newID, newName string) (*
 		return nil, fmt.Errorf("source profile not found: %w", err)
 	}
 
-	cloned := *source
+	cloned := source.Clone()
 	cloned.ID = strings.TrimSpace(newID)
-	if cloned.ID == "" {
-		for {
-			cand := GenerateProfileID()
-			if _, err := s.store.Get(cand); err != nil {
-				cloned.ID = cand
-				break
-			}
-		}
-	} else {
-		if _, err := s.store.Get(cloned.ID); err == nil {
-			return nil, ErrProfileAlreadyExists
-		}
-	}
-
 	cloned.Name = strings.TrimSpace(newName)
 	cloned.State = OperationalState{Status: StatusHealthy}
-
-	if err := cloned.Validate(); err != nil {
-		return nil, err
-	}
 
 	if strings.TrimSpace(cloned.LocalPath) != "" {
 		resolved, err := resolveAndEnsureLocalPath(cloned.LocalPath)
@@ -172,12 +167,38 @@ func (s *Service) Clone(ctx context.Context, sourceID, newID, newName string) (*
 		cloned.LocalPath = resolved
 	}
 
-	if err := s.store.Save(&cloned, fmt.Sprintf("Cloned from %s", sourceID)); err != nil {
-		return nil, err
+	if strings.EqualFold(cloned.Remote, "local") && strings.TrimSpace(cloned.RemotePath) != "" {
+		resolvedRemote, err := resolveAndEnsureLocalPath(cloned.RemotePath)
+		if err != nil {
+			return nil, err
+		}
+		cloned.RemotePath = resolvedRemote
+	}
+
+	reason := fmt.Sprintf("Cloned from %s", sourceID)
+	if cloned.ID == "" {
+		created := false
+		for attempt := 0; attempt < 100; attempt++ {
+			cand := GenerateProfileID()
+			cloned.ID = cand
+			if err := s.store.Create(cloned, reason); err == nil {
+				created = true
+				break
+			} else if !errors.Is(err, ErrProfileAlreadyExists) {
+				return nil, err
+			}
+		}
+		if !created {
+			return nil, errors.New("failed to generate unique profile ID after 100 attempts")
+		}
+	} else {
+		if err := s.store.Create(cloned, reason); err != nil {
+			return nil, err
+		}
 	}
 
 	if s.scheduler != nil && cloned.Enabled && !cloned.Archived {
-		s.scheduler.RestartProfile(&cloned)
+		s.scheduler.RestartProfile(cloned)
 	}
 
 	return s.store.Get(cloned.ID)
@@ -201,6 +222,17 @@ func (s *Service) Rollback(ctx context.Context, id string, targetVersion int) (*
 	restored, err := s.store.Rollback(id, targetVersion)
 	if err != nil {
 		return nil, err
+	}
+
+	if strings.TrimSpace(restored.LocalPath) != "" {
+		if _, err := resolveAndEnsureLocalPath(restored.LocalPath); err != nil {
+			return nil, err
+		}
+	}
+	if strings.EqualFold(restored.Remote, "local") && strings.TrimSpace(restored.RemotePath) != "" {
+		if _, err := resolveAndEnsureLocalPath(restored.RemotePath); err != nil {
+			return nil, err
+		}
 	}
 
 	if s.scheduler != nil {
@@ -238,7 +270,9 @@ func (s *Service) TriggerSyncWithOptions(ctx context.Context, id string, opts Sy
 				return gateErr
 			}
 			// Enqueue the downgraded preview dry-run
-			_ = s.scheduler.TriggerSyncWithOptions(ctx, id, opts)
+			if err := s.scheduler.TriggerSyncWithOptions(ctx, id, opts); err != nil {
+				return err
+			}
 			return gateErr
 		}
 	}

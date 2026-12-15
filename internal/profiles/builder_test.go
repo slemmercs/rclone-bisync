@@ -422,3 +422,34 @@ func TestProviderOptions_Registry(t *testing.T) {
 		t.Errorf("unexpected true for unknown provider")
 	}
 }
+
+func TestBuildCLIArgs_FiltersProcessGlobalFlags(t *testing.T) {
+	globals := config.DefaultGlobalDefaults()
+	p := &Profile{
+		ID:        "prof_filtered",
+		Remote:    "drive:",
+		LocalPath: "/tmp/local",
+		Flags: ProfileFlags{
+			CustomFlags: "--transfers 4 --checkers 16 --tpslimit 10 --fast-list --tpslimit-burst 20",
+		},
+	}
+
+	args, err := BuildCLIArgs(p, globals, nil)
+	if err != nil {
+		t.Fatalf("unexpected error from BuildCLIArgs: %v", err)
+	}
+
+	argsStr := strings.Join(args, " ")
+	if strings.Contains(argsStr, "--checkers") {
+		t.Errorf("expected --checkers to be filtered from CLI args, got: %s", argsStr)
+	}
+	if strings.Contains(argsStr, "--tpslimit") {
+		t.Errorf("expected --tpslimit to be filtered from CLI args, got: %s", argsStr)
+	}
+	if !strings.Contains(argsStr, "--transfers 4") {
+		t.Errorf("expected --transfers 4 to be preserved in CLI args, got: %s", argsStr)
+	}
+	if !strings.Contains(argsStr, "--fast-list") {
+		t.Errorf("expected --fast-list to be preserved in CLI args, got: %s", argsStr)
+	}
+}

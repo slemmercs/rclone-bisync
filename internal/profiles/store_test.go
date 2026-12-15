@@ -362,3 +362,95 @@ func TestProfileService_StoreAccessor(t *testing.T) {
 		t.Fatal("expected Store() to return underlying store")
 	}
 }
+
+func TestStore_DeepCopyIsolationAndRollbackAction(t *testing.T) {
+	tmpDir := t.TempDir()
+	storePath := filepath.Join(tmpDir, "profiles.json")
+	historyPath := filepath.Join(tmpDir, "history.json")
+
+	store, err := NewStore(storePath, historyPath)
+	if err != nil {
+		t.Fatalf("failed to init store: %v", err)
+	}
+
+	maxDel := MaxDeleteValue("10")
+	canary := true
+	p := &Profile{
+		ID:        "prof_deep_copy",
+		Name:      "Deep Copy Profile",
+		Remote:    "remote:",
+		LocalPath: "/tmp",
+		Flags: ProfileFlags{
+			MaxDelete:        &maxDel,
+			CanaryValidation: &canary,
+			ProviderOptions: ProviderOptionsMap{
+				"drive_use_trash": "true",
+			},
+		},
+		ExcludePatterns: []string{"*.bak"},
+		Tags:            []string{"tag1"},
+	}
+
+	if err := store.Save(p, "Initial creation"); err != nil {
+		t.Fatalf("failed to save profile: %v", err)
+	}
+
+	// 1. Get and mutate returned struct pointers, maps, and slices
+	retrieved, err := store.Get("prof_deep_copy")
+	if err != nil {
+		t.Fatalf("failed to get profile: %v", err)
+	}
+
+	// Mutate retrieved pointers and maps
+	*retrieved.Flags.MaxDelete = MaxDeleteValue("99")
+	*retrieved.Flags.CanaryValidation = false
+	retrieved.Flags.ProviderOptions["drive_use_trash"] = "false"
+	retrieved.ExcludePatterns[0] = "*.mutated"
+	retrieved.Tags[0] = "mutated_tag"
+
+	// Fetch fresh copy from store and verify original in-memory data was NOT mutated
+	fresh, err := store.Get("prof_deep_copy")
+	if err != nil {
+		t.Fatalf("failed to get fresh profile: %v", err)
+	}
+
+	if *fresh.Flags.MaxDelete != "10" {
+		t.Errorf("MaxDelete was mutated in-store: expected 10, got %s", *fresh.Flags.MaxDelete)
+	}
+	if !*fresh.Flags.CanaryValidation {
+		t.Errorf("CanaryValidation was mutated in-store: expected true, got false")
+	}
+	if fresh.Flags.ProviderOptions["drive_use_trash"] != "true" {
+		t.Errorf("ProviderOptions was mutated in-store: expected true, got %s", fresh.Flags.ProviderOptions["drive_use_trash"])
+	}
+	if fresh.ExcludePatterns[0] != "*.bak" {
+		t.Errorf("ExcludePatterns was mutated in-store: expected *.bak, got %s", fresh.ExcludePatterns[0])
+	}
+	if fresh.Tags[0] != "tag1" {
+		t.Errorf("Tags was mutated in-store: expected tag1, got %s", fresh.Tags[0])
+	}
+
+	// 2. Test Rollback action is "ROLLED_BACK"
+	fresh.Schedule = "30m"
+	if err := store.Save(fresh, "Update schedule to 30m"); err != nil {
+		t.Fatalf("failed to update profile: %v", err)
+	}
+
+	rolledBack, err := store.Rollback("prof_deep_copy", 1)
+	if err != nil {
+		t.Fatalf("failed to rollback: %v", err)
+	}
+	if rolledBack.Version != 3 {
+		t.Fatalf("expected version 3 after rollback, got %d", rolledBack.Version)
+	}
+
+	hist, err := store.GetHistory("prof_deep_copy")
+	if err != nil || len(hist) != 3 {
+		t.Fatalf("expected 3 history entries, got %d (err: %v)", len(hist), err)
+	}
+
+	lastAction := hist[len(hist)-1].Action
+	if lastAction != "ROLLED_BACK" {
+		t.Fatalf("expected history action 'ROLLED_BACK', got %q", lastAction)
+	}
+}

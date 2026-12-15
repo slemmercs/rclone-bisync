@@ -124,8 +124,7 @@ func (s *Store) List(includeArchived bool) []*Profile {
 		if !includeArchived && p.Archived {
 			continue
 		}
-		copyP := *p
-		result = append(result, &copyP)
+		result = append(result, p.Clone())
 	}
 	sort.Slice(result, func(i, j int) bool {
 		if result[i].CreatedAt.Equal(result[j].CreatedAt) {
@@ -146,12 +145,28 @@ func (s *Store) Get(id string) (*Profile, error) {
 	if !exists {
 		return nil, ErrProfileNotFound
 	}
-	copyP := *p
-	return &copyP, nil
+	return p.Clone(), nil
 }
 
 // Save stores or updates a profile with atomic disk writes and version tracking.
 func (s *Store) Save(p *Profile, reason string) error {
+	return s.saveWithMode(p, reason, 0)
+}
+
+// Create stores a new profile, failing if a profile with the same ID already exists.
+func (s *Store) Create(p *Profile, reason string) error {
+	return s.saveWithMode(p, reason, 1)
+}
+
+// Update updates an existing profile, failing if the profile does not exist.
+func (s *Store) Update(p *Profile, reason string) error {
+	return s.saveWithMode(p, reason, 2)
+}
+
+func (s *Store) saveWithMode(p *Profile, reason string, mode int) error {
+	if p == nil {
+		return fmt.Errorf("profile cannot be nil")
+	}
 	if err := p.Validate(); err != nil {
 		return err
 	}
@@ -162,19 +177,27 @@ func (s *Store) Save(p *Profile, reason string) error {
 
 		_ = s.reloadIfModifiedLocked()
 
-		now := time.Now().UTC()
 		existing, exists := s.profiles[p.ID]
+		if mode == 1 && exists {
+			return ErrProfileAlreadyExists
+		}
+		if mode == 2 && !exists {
+			return ErrProfileNotFound
+		}
+
+		now := time.Now().UTC()
+		clone := p.Clone()
 		if !exists {
-			p.Version = 1
-			p.CreatedAt = now
-			p.UpdatedAt = now
-			if p.State.Status == "" {
-				p.State.Status = StatusHealthy
+			clone.Version = 1
+			clone.CreatedAt = now
+			clone.UpdatedAt = now
+			if clone.State.Status == "" {
+				clone.State.Status = StatusHealthy
 			}
 		} else {
-			p.Version = existing.Version + 1
-			p.CreatedAt = existing.CreatedAt
-			p.UpdatedAt = now
+			clone.Version = existing.Version + 1
+			clone.CreatedAt = existing.CreatedAt
+			clone.UpdatedAt = now
 		}
 
 		action := "UPDATED"
@@ -189,17 +212,20 @@ func (s *Store) Save(p *Profile, reason string) error {
 		}
 
 		snapshot := ProfileVersion{
-			Version:   p.Version,
-			ProfileID: p.ID,
+			Version:   clone.Version,
+			ProfileID: clone.ID,
 			Action:    action,
 			Timestamp: now,
 			Reason:    reason,
-			Snapshot:  *p,
+			Snapshot:  *clone.Clone(),
 		}
-		s.history[p.ID] = append(s.history[p.ID], snapshot)
+		s.history[clone.ID] = append(s.history[clone.ID], snapshot)
+		s.profiles[clone.ID] = clone
 
-		copyP := *p
-		s.profiles[p.ID] = &copyP
+		p.Version = clone.Version
+		p.CreatedAt = clone.CreatedAt
+		p.UpdatedAt = clone.UpdatedAt
+		p.State = clone.State
 
 		return s.persistLocked()
 	})
