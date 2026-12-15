@@ -204,9 +204,12 @@ func IsRateLimitActive(path string) bool {
 
 	now := time.Now()
 	if data.ExpiresAt != "" {
-		exp, err := time.Parse(time.RFC3339, data.ExpiresAt)
+		exp, err := time.Parse(time.RFC3339Nano, data.ExpiresAt)
+		if err != nil {
+			exp, err = time.Parse(time.RFC3339, data.ExpiresAt)
+		}
 		if err == nil {
-			if now.After(exp) {
+			if !now.Before(exp) {
 				_ = os.Remove(path)
 				return false
 			}
@@ -217,7 +220,7 @@ func IsRateLimitActive(path string) bool {
 	// Fallback to timestamp + ttl calculation if expires_at missing/unparseable
 	if data.TTL > 0 && data.Timestamp > 0 {
 		exp := time.Unix(data.Timestamp, 0).Add(time.Duration(data.TTL) * time.Second)
-		if now.After(exp) {
+		if !now.Before(exp) {
 			_ = os.Remove(path)
 			return false
 		}
@@ -244,7 +247,7 @@ func SetRateLimitBackoff(path string, ttlSeconds int) error {
 		Timestamp: now.Unix(),
 		PID:       os.Getpid(),
 		TTL:       ttlSeconds,
-		ExpiresAt: now.Add(time.Duration(ttlSeconds) * time.Second).Format(time.RFC3339),
+		ExpiresAt: now.Add(time.Duration(ttlSeconds) * time.Second).Format(time.RFC3339Nano),
 	}
 	return WriteJSONAtomic(path, data)
 }
