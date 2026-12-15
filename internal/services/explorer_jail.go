@@ -212,3 +212,28 @@ func IsLocalPathJailed(rawBaseDir, relPath string) (string, string, bool) {
 func isLocalPathJailed(rawBaseDir, relPath string) (string, string, bool) {
 	return IsLocalPathJailed(rawBaseDir, relPath)
 }
+
+// OpenJailedRoot validates rawBaseDir and relPath with IsLocalPathJailed,
+// computes the relative path normalized for io/fs and os.Root,
+// and opens an *os.Root capability handle on cleanBase.
+// If access is denied due to traversal, os.ErrPermission is returned.
+func OpenJailedRoot(rawBaseDir, relPath string) (*os.Root, string, string, error) {
+	cleanBase, targetAbs, ok := IsLocalPathJailed(rawBaseDir, relPath)
+	if !ok {
+		return nil, "", "", os.ErrPermission
+	}
+	rel, err := filepath.Rel(cleanBase, targetAbs)
+	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		return nil, cleanBase, "", os.ErrPermission
+	}
+	normRel := filepath.ToSlash(rel)
+	if normRel == "" || normRel == "/" {
+		normRel = "."
+	}
+	root, err := os.OpenRoot(cleanBase)
+	if err != nil {
+		return nil, cleanBase, normRel, err
+	}
+	return root, cleanBase, normRel, nil
+}
+

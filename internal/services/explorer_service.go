@@ -2,7 +2,9 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -65,69 +67,52 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 			rawBase = "~/gdrive"
 		}
 
-		baseDir, targetDir, ok := isLocalPathJailed(rawBase, cleanPath)
-		if !ok {
+		root, _, normRel, err := OpenJailedRoot(rawBase, cleanPath)
+		if err != nil {
+			if errors.Is(err, os.ErrPermission) {
+				return client.DirectoryListing{
+					Remote: "local",
+					Path:   cleanPath,
+					Error:  "Directory traversal forbidden",
+				}
+			}
 			return client.DirectoryListing{
 				Remote: "local",
 				Path:   cleanPath,
-				Error:  "Directory traversal forbidden",
+				Error:  fmt.Sprintf("Directory does not exist: %s", cleanPath),
 			}
 		}
-		cleanBase := filepath.Clean(baseDir)
-		basePrefix := cleanBase + string(filepath.Separator)
-		if targetDir != cleanBase && !strings.HasPrefix(targetDir, basePrefix) {
-			return client.DirectoryListing{
-				Remote: "local",
-				Path:   cleanPath,
-				Error:  "Directory traversal forbidden",
-			}
-		}
+		defer root.Close()
 
-		cleanTarget := filepath.Clean(targetDir)
-		if !strings.HasPrefix(cleanTarget, basePrefix) && cleanTarget != cleanBase {
-			return client.DirectoryListing{
-				Remote: "local",
-				Path:   cleanPath,
-				Error:  "Directory traversal forbidden",
-			}
-		}
-
-		fi, err := os.Stat(cleanTarget)
-		if os.IsNotExist(err) && cleanPath != "" {
+		fi, err := root.Stat(normRel)
+		if err != nil && os.IsNotExist(err) && cleanPath != "" {
 			// Auto-recovery: check if parent directory has a matching folder (e.g. with trailing whitespace)
 			parentRel := filepath.Dir(cleanPath)
 			if parentRel == "." {
 				parentRel = ""
 			}
-			_, parentAbs, parentOk := isLocalPathJailed(rawBase, parentRel)
-			if parentOk {
-				cleanParent := filepath.Clean(parentAbs)
-				if strings.HasPrefix(cleanParent, basePrefix) || cleanParent == cleanBase {
-					if parentEntries, pErr := os.ReadDir(cleanParent); pErr == nil {
-						targetBaseName := filepath.Base(cleanPath)
-						trimmedTarget := strings.TrimSpace(targetBaseName)
-						for _, pe := range parentEntries {
-							if pe.IsDir() && (strings.TrimSpace(pe.Name()) == trimmedTarget || strings.EqualFold(strings.TrimSpace(pe.Name()), trimmedTarget)) {
-								if parentRel != "" {
-									cleanPath = parentRel + "/" + pe.Name()
-								} else {
-									cleanPath = pe.Name()
-								}
-								_, targetDir, ok = isLocalPathJailed(rawBase, cleanPath)
-								if ok {
-									cleanTarget = filepath.Clean(targetDir)
-									if strings.HasPrefix(cleanTarget, basePrefix) || cleanTarget == cleanBase {
-										fi, err = os.Stat(cleanTarget)
-									}
-								}
-								break
-							}
+			parentNorm := filepath.ToSlash(parentRel)
+			if parentNorm == "" || parentNorm == "/" {
+				parentNorm = "."
+			}
+			if parentEntries, pErr := fs.ReadDir(root.FS(), parentNorm); pErr == nil {
+				targetBaseName := filepath.Base(cleanPath)
+				trimmedTarget := strings.TrimSpace(targetBaseName)
+				for _, pe := range parentEntries {
+					if pe.IsDir() && (strings.TrimSpace(pe.Name()) == trimmedTarget || strings.EqualFold(strings.TrimSpace(pe.Name()), trimmedTarget)) {
+						if parentRel != "" {
+							cleanPath = parentRel + "/" + pe.Name()
+						} else {
+							cleanPath = pe.Name()
 						}
+						normRel = filepath.ToSlash(cleanPath)
+						fi, err = root.Stat(normRel)
+						break
 					}
 				}
 			}
 		}
-		if os.IsNotExist(err) {
+		if err != nil && os.IsNotExist(err) {
 			return client.DirectoryListing{
 				Remote: "local",
 				Path:   cleanPath,
@@ -142,7 +127,7 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 			}
 		}
 
-		entries, err := os.ReadDir(cleanTarget)
+		entries, err := fs.ReadDir(root.FS(), normRel)
 		if err != nil {
 			return client.DirectoryListing{
 				Remote: "local",
@@ -210,11 +195,8 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 		})
 
 		rootCanary := false
-		canaryFile := filepath.Join(cleanBase, "RCLONE_TEST")
-		if strings.HasPrefix(canaryFile, basePrefix) {
-			if fi, err := os.Stat(canaryFile); err == nil && !fi.IsDir() {
-				rootCanary = true
-			}
+		if fi, err := root.Stat("RCLONE_TEST"); err == nil && !fi.IsDir() {
+			rootCanary = true
 		}
 
 		return client.DirectoryListing{
