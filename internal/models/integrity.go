@@ -40,6 +40,19 @@ type IntegrityCheckResult struct {
 	Error        string   `json:"error,omitempty"`
 }
 
+// Clone returns a deep copy of the IntegrityCheckResult.
+func (r *IntegrityCheckResult) Clone() *IntegrityCheckResult {
+	if r == nil {
+		return nil
+	}
+	cp := *r
+	if r.DiffFiles != nil {
+		cp.DiffFiles = make([]string, len(r.DiffFiles))
+		copy(cp.DiffFiles, r.DiffFiles)
+	}
+	return &cp
+}
+
 // FilterRuleEntry represents a parsed filter/exclude/include directive.
 type FilterRuleEntry struct {
 	Raw      string `json:"raw"`

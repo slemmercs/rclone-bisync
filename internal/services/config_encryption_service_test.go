@@ -456,3 +456,54 @@ func TestConfigEncryptionService_DefaultCommandRunner(t *testing.T) {
 		t.Fatalf("expected stderr output in error message, got: %v", err)
 	}
 }
+
+func TestConfigEncryptionService_HelperScriptAndSecretFailure(t *testing.T) {
+	// 1. Test createPasswordHelperScript with special characters
+	scriptPath, err := createPasswordHelperScript()
+	if err != nil {
+		t.Fatalf("failed to create helper script: %v", err)
+	}
+	defer os.Remove(scriptPath)
+
+	scriptBytes, err := os.ReadFile(scriptPath)
+	if err != nil {
+		t.Fatalf("failed to read helper script: %v", err)
+	}
+	if !strings.Contains(string(scriptBytes), "printf '%s\\n'") {
+		t.Fatalf("expected helper script to use printf '%%s\\n', got: %s", string(scriptBytes))
+	}
+
+	// 2. Test SetPassword when secrets file cannot be updated
+	tmpDir := t.TempDir()
+	confPath := filepath.Join(tmpDir, "rclone.conf")
+	_ = os.WriteFile(confPath, []byte("RCLONE_ENCRYPT_V0:\nSGVsbG8="), 0600)
+
+	unwritableDir := filepath.Join(tmpDir, "unwritable")
+	_ = os.MkdirAll(unwritableDir, 0500)
+	defer os.Chmod(unwritableDir, 0755)
+	badSecretsPath := filepath.Join(unwritableDir, "secrets.env")
+
+	mockRunner := func(ctx context.Context, name string, env []string, args ...string) (string, error) {
+		return "", nil
+	}
+	cfg := &config.Config{
+		RcloneConfigFile: confPath,
+		SecretsFile:      badSecretsPath,
+	}
+	svc := NewConfigEncryptionService(cfg, nil, mockRunner)
+
+	_, err = svc.SetPassword(context.Background(), models.SetEncryptionRequest{
+		Password: "testpassword",
+	})
+	if err == nil {
+		t.Fatal("expected error from SetPassword when secrets file fails to persist")
+	}
+
+	// 3. Test RemovePassword when secrets file cannot be updated
+	_, err = svc.RemovePassword(context.Background(), models.RemoveEncryptionRequest{
+		Password: "testpassword",
+	})
+	if err == nil {
+		t.Fatal("expected error from RemovePassword when secrets file fails to update")
+	}
+}

@@ -217,3 +217,67 @@ func TestIntegrityService_SystemTriggerRespectsFlag(t *testing.T) {
 		t.Fatalf("expected nil result when SYSTEM trigger has DeepVerifyAfterSync=false, got %+v", res)
 	}
 }
+
+func TestIntegrityService_DuplicateGuardAndCloning(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/config/get":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"type": "drive"})
+		case "/operations/check":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"jobid": 999})
+		case "/job/status":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"finished": false})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	rcClient := client.NewRcloneClient(srv.URL, "", "")
+	tmpDir := t.TempDir()
+	store, _ := profiles.NewStore(filepath.Join(tmpDir, "profiles.json"), "")
+	profSvc := profiles.NewService(store, rcClient, nil)
+	_, _ = profSvc.Create(context.Background(), &profiles.Profile{
+		ID:        "p-dup",
+		Name:      "Dup Test",
+		LocalPath: filepath.Join(tmpDir, "local"),
+		Remote:    "drive",
+	})
+
+	svc := services.NewIntegrityService(&config.Config{}, rcClient, nil, profSvc, nil)
+
+	res1, err := svc.StartIntegrityCheck(context.Background(), models.IntegrityCheckRequest{ProfileID: "p-dup"}, "user")
+	if err != nil {
+		t.Fatalf("first start failed: %v", err)
+	}
+	if res1.Status != "running" {
+		t.Fatalf("expected running status, got: %s", res1.Status)
+	}
+
+	// Second start without Force should fail
+	_, err = svc.StartIntegrityCheck(context.Background(), models.IntegrityCheckRequest{ProfileID: "p-dup"}, "user")
+	if err == nil {
+		t.Fatal("expected error on duplicate start without force")
+	}
+
+	// Second start WITH Force should succeed
+	resForced, err := svc.StartIntegrityCheck(context.Background(), models.IntegrityCheckRequest{ProfileID: "p-dup", Force: true}, "user")
+	if err != nil {
+		t.Fatalf("forced start failed: %v", err)
+	}
+	if resForced == nil {
+		t.Fatal("expected non-nil forced result")
+	}
+
+	// Verify deep cloning from GetIntegrityStatus
+	status, err := svc.GetIntegrityStatus("p-dup")
+	if err != nil {
+		t.Fatalf("get status failed: %v", err)
+	}
+	status.Status = "tampered"
+	status2, _ := svc.GetIntegrityStatus("p-dup")
+	if status2.Status == "tampered" {
+		t.Fatal("mutating status pointer mutated internal service state; cloning missing")
+	}
+}

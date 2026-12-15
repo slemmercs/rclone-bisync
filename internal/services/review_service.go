@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
@@ -14,12 +15,14 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/engine/heuristics"
 	"github.com/slemmercs/rclone-bisync/internal/engine/review"
 	"github.com/slemmercs/rclone-bisync/internal/models"
+	"github.com/slemmercs/rclone-bisync/internal/profiles"
 )
 
 // ReviewService orchestrates interactive sync review sessions, candidate staging, and execution.
 type ReviewService struct {
 	Config           *config.Config
 	Client           *client.RcloneClient
+	Profiles         *profiles.Service
 	HeuristicsEngine *heuristics.Engine
 	Audit            *AuditService
 	mu               sync.Mutex
@@ -246,4 +249,51 @@ func (s *ReviewService) discoverCandidatesLocked(ctx context.Context, errType, e
 
 	s.session = sess
 	return s.session, nil
+}
+
+func (s *ReviewService) resolveSessionPaths(session *models.ReviewSession) (localPath, remotePath string) {
+	if session != nil && session.ProfileID != "" && s.Profiles != nil {
+		if p, err := s.Profiles.Get(session.ProfileID); err == nil && p != nil {
+			return p.LocalPath, p.FullRemoteTarget()
+		}
+	}
+	if s.Config != nil {
+		return s.Config.LocalPath, s.Config.RemotePath
+	}
+	return "", ""
+}
+
+// PruneBackups removes review backups older than configured TTL from local storage and remote targets.
+func (s *ReviewService) PruneBackups() (int, error) {
+	if s.Config == nil {
+		return 0, nil
+	}
+
+	ttlHours := s.Config.ReviewBackupTTLHours
+	if ttlHours <= 0 {
+		ttlHours = 48.0
+	}
+	ttl := time.Duration(ttlHours * float64(time.Hour))
+
+	prunedLocal := 0
+	backupsDir := s.backupsDirPath()
+	if backupsDir != "" {
+		n, err := review.PruneExpiredBackups(backupsDir, ttl)
+		if err != nil {
+			return 0, err
+		}
+		prunedLocal = n
+	}
+
+	prunedRemote := 0
+	if s.Client != nil && s.Config.RemotePath != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		n, err := review.PruneExpiredRemoteBackups(ctx, s.Client, s.Config.RemotePath, ttl)
+		if err == nil {
+			prunedRemote = n
+		}
+	}
+
+	return prunedLocal + prunedRemote, nil
 }

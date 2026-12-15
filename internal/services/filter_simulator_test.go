@@ -2,12 +2,16 @@ package services_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
+	"github.com/slemmercs/rclone-bisync/internal/core/client"
 	"github.com/slemmercs/rclone-bisync/internal/core/logger"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 	"github.com/slemmercs/rclone-bisync/internal/profiles"
@@ -294,4 +298,94 @@ func FuzzGlobToRegex(f *testing.F) {
 		}
 		_ = isDir
 	})
+}
+
+func TestFilterSimulator_GlobUnclosedBracesAndClasses(t *testing.T) {
+	// Unclosed class
+	_, err := services.GlobToRegex("[abc")
+	if err == nil {
+		t.Fatal("expected error for unclosed '['")
+	}
+
+	// Unclosed brace
+	_, err = services.GlobToRegex("{foo,bar")
+	if err == nil {
+		t.Fatal("expected error for unclosed '{'")
+	}
+
+	// Leading **/ should not emit redundant nested prefix
+	re, err := services.GlobToRegex("**/foo.txt")
+	if err != nil {
+		t.Fatalf("unexpected error for **/foo.txt: %v", err)
+	}
+	reStr := re.String()
+	if strings.Contains(reStr, "(?:^|.*/)(?:.*/)?") {
+		t.Fatalf("regex contains redundant backtracking prefix: %s", reStr)
+	}
+	if !re.MatchString("foo.txt") || !re.MatchString("dir/foo.txt") || !re.MatchString("a/b/c/foo.txt") {
+		t.Fatalf("expected **/foo.txt to match root and nested paths, regex: %s", reStr)
+	}
+}
+
+func TestFilterSimulator_SimulateRemoteTitleCase(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/operations/list" {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"list": []map[string]interface{}{
+					{
+						"Name":  "data.txt",
+						"Path":  "folder/data.txt",
+						"IsDir": false,
+						"Size":  float64(4096),
+					},
+					{
+						"Name":  "subfolder",
+						"Path":  "folder/subfolder",
+						"IsDir": true,
+						"Size":  float64(-1),
+					},
+				},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	rcClient := client.NewRcloneClient(srv.URL, "", "")
+	expSvc := services.NewExplorerService(&config.Config{}, rcClient, nil)
+	svc := services.NewFilterSimulatorService(&config.Config{}, rcClient, expSvc, nil, nil)
+
+	resp, err := svc.Simulate(context.Background(), models.FilterSimulationRequest{
+		Remote:      "gdrive",
+		RemotePath:  "folder",
+		RemoteSide:  true,
+		FilterRules: []string{"- *.txt"},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(resp.Items) != 2 {
+		t.Fatalf("expected 2 items, got %d", len(resp.Items))
+	}
+
+	item0 := resp.Items[0]
+	if item0.Name != "data.txt" {
+		t.Errorf("expected item Name 'data.txt', got %q", item0.Name)
+	}
+	if item0.Path != "folder/data.txt" {
+		t.Errorf("expected item Path 'folder/data.txt', got %q", item0.Path)
+	}
+	if item0.Status != "EXCLUDED" {
+		t.Errorf("expected item status EXCLUDED, got %s", item0.Status)
+	}
+	if item0.Size != 4096 {
+		t.Errorf("expected item Size 4096, got %d", item0.Size)
+	}
+
+	item1 := resp.Items[1]
+	if !item1.IsDir {
+		t.Errorf("expected item1 to be directory")
+	}
 }

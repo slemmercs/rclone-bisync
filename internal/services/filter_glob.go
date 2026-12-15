@@ -31,8 +31,13 @@ func GlobToRegexWithMeta(pattern string) (*regexp.Regexp, bool, error) {
 		pattern = strings.TrimSuffix(pattern, "/")
 	}
 
+	hasLeadingDoublestar := strings.HasPrefix(pattern, "**/")
+	if hasLeadingDoublestar {
+		pattern = strings.TrimPrefix(pattern, "**/")
+	}
+
 	var sb strings.Builder
-	if isRooted {
+	if isRooted && !hasLeadingDoublestar {
 		sb.WriteString("^")
 	} else {
 		sb.WriteString("(?:^|.*/)")
@@ -101,6 +106,13 @@ func GlobToRegexWithMeta(pattern string) (*regexp.Regexp, bool, error) {
 			sb.WriteByte(c)
 		}
 		i++
+	}
+
+	if inClass {
+		return nil, isDirPattern, fmt.Errorf("unclosed character class '[' in pattern %q", pattern)
+	}
+	if braceDepth > 0 {
+		return nil, isDirPattern, fmt.Errorf("unclosed brace '{' in pattern %q", pattern)
 	}
 
 	if isDirPattern {

@@ -9,9 +9,11 @@ Harden `internal/services` and supporting components against all 17 verified adv
   - **Scope**: `internal/core/client/fs_ops.go`, `internal/services/canary_service.go`, `internal/services/explorer_jail.go`, `internal/services/explorer_copy.go`, `internal/services/explorer_ops.go`, `internal/services/explorer_purge.go`, `internal/services/explorer_move.go`, `internal/services/explorer_compare.go`, `internal/services/mime_types.go`, `internal/services/explorer_preview.go`, `internal/services/upload_dock.go`, `internal/server/handlers_explorer_test.go`, plus regression tests.
   - **Verification**: `go test -race -count=1 ./internal/services/... ./internal/core/client/... ./internal/server/...` and `./scripts/check.sh all`
 
-- [ ] Task 2: Batch D Hardening Pass 8 (Issue #167 — Log Redaction, Integrity Concurrency, Filter Simulator, Review Scoping/Archive Safety, Config Encryption & Telemetry)
+- [x] Task 2: Batch D Hardening Pass 8 (Issue #167 — Log Redaction, Integrity Concurrency, Filter Simulator, Review Scoping/Archive Safety, Config Encryption & Telemetry)
   - **Scope**: `internal/services/log_service.go`, `internal/services/filetail.go`, `internal/models/integrity.go`, `internal/services/integrity_service.go`, `internal/services/filter_simulator.go`, `internal/services/filter_glob.go`, `internal/services/review_service.go`, `internal/services/review_execution.go`, `internal/services/review_recommendations.go`, `internal/app/container_profiles.go`, `internal/services/config_encryption_service.go`, `internal/config/secrets.go`, `internal/services/telemetry_service.go`, plus regression tests.
   - **Verification**: `go test -race -count=1 ./internal/services/... ./internal/config/... ./internal/app/...` and `./scripts/check.sh all`
 
 ## Status Updates
 - 2026-12-15: Initialized branch `fix/batch-d-domain-services` and task plan from implementation_plan.md.
+- 2026-12-15: Completed Task 1 (Issue #166 — Pass 7 Explorer, Canary, Path Jail, UploadDock hardening). Verified 8/8 quality gates. Checkpoint committed in 22db748.
+- 2026-12-15: Completed Task 2 (Issue #167 — Pass 8 Log Redaction, Integrity Concurrency, Filter Simulator, Review Scoping, Config Encryption & Telemetry caching). Verified 8/8 quality gates and `-race` test suites.

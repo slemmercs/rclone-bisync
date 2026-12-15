@@ -198,3 +198,12 @@ func TestTailJSONLogPaginatedFiltered(t *testing.T) {
 	}
 
 }
+func TestTailFile_NonExistentFileReturnsEmpty(t *testing.T) {
+	tmpDir := t.TempDir()
+	missingFile := filepath.Join(tmpDir, "missing.log")
+
+	lines := TailFile(missingFile, 10)
+	if len(lines) != 0 {
+		t.Fatalf("expected 0 lines for non-existent file, got %d: %v", len(lines), lines)
+	}
+}

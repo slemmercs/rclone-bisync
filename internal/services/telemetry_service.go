@@ -108,9 +108,10 @@ func (t *TelemetryService) GetCachedMetrics(linesCount int) []map[string]interfa
 		return []map[string]interface{}{}
 	}
 
+	cacheKey := fmt.Sprintf("metrics:%s:%d", metricsPath, linesCount)
 	t.lockMu.Lock()
-	if cached, ok := t.fileCache[metricsPath]; ok {
-		if cached.MTime == fi.ModTime().UnixNano() && cached.Size == fi.Size() {
+	if cached, ok := t.fileCache[cacheKey]; ok {
+		if cached.MTime == fi.ModTime().UnixNano() && cached.Size == fi.Size() && cached.Limit == linesCount {
 			if res, ok := cached.Data.([]map[string]interface{}); ok {
 				t.lockMu.Unlock()
 				return res
@@ -133,9 +134,10 @@ func (t *TelemetryService) GetCachedMetrics(linesCount int) []map[string]interfa
 	}
 
 	t.lockMu.Lock()
-	t.fileCache[metricsPath] = FileCacheItem{
+	t.fileCache[cacheKey] = FileCacheItem{
 		MTime: fi.ModTime().UnixNano(),
 		Size:  fi.Size(),
+		Limit: linesCount,
 		Data:  parsed,
 	}
 	t.lockMu.Unlock()

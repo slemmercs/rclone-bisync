@@ -50,4 +50,8 @@ func (c *Container) initProfilesSubsystem(cfg *config.Config) {
 	if c.UploadDock == nil && c.ProfileService != nil {
 		c.UploadDock = services.NewUploadDock(c.ProfileService)
 	}
+
+	if c.ReviewService != nil && c.ProfileService != nil {
+		c.ReviewService.Profiles = c.ProfileService
+	}
 }

@@ -80,6 +80,13 @@ func (s *IntegrityService) StartIntegrityCheck(ctx context.Context, req models.I
 		}
 	}
 
+	s.mu.Lock()
+	if existing, ok := s.results[p.ID]; ok && existing != nil && existing.Status == "running" && !req.Force {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("integrity check already running for profile %q (job #%d)", p.ID, existing.JobID)
+	}
+	s.mu.Unlock()
+
 	jobID, err := s.Client.TriggerCheck(ctx, p.LocalPath, p.FullRemoteTarget(), req.Download, req.OneWay)
 	if err != nil {
 		return nil, err
@@ -105,7 +112,7 @@ func (s *IntegrityService) StartIntegrityCheck(ctx context.Context, req models.I
 	// #nosec G118 - detached background polling job independent of request lifecycle
 	go s.pollJob(p.ID, jobID, actor, isCrypt, startTime)
 
-	return result, nil
+	return result.Clone(), nil
 }
 
 // GetIntegrityStatus retrieves the latest verification status for a profile.
@@ -117,7 +124,7 @@ func (s *IntegrityService) GetIntegrityStatus(profileID string) (*models.Integri
 	if !ok {
 		return nil, fmt.Errorf("no integrity check records found for profile %q", profileID)
 	}
-	return res, nil
+	return res.Clone(), nil
 }
 
 func (s *IntegrityService) pollJob(profileID string, jobID int, actor string, isCrypt bool, startTime time.Time) {
@@ -148,10 +155,12 @@ func (s *IntegrityService) pollJob(profileID string, jobID int, actor string, is
 	// Job timed out
 	s.mu.Lock()
 	if res, ok := s.results[profileID]; ok && res.JobID == jobID {
-		res.Status = "failed"
-		res.Error = "verification job timed out"
-		res.DurationSec = time.Since(startTime).Seconds()
-		res.CompletedAt = time.Now().UTC().Format(time.RFC3339)
+		resCopy := res.Clone()
+		resCopy.Status = "failed"
+		resCopy.Error = "verification job timed out"
+		resCopy.DurationSec = time.Since(startTime).Seconds()
+		resCopy.CompletedAt = time.Now().UTC().Format(time.RFC3339)
+		s.results[profileID] = resCopy
 	}
 	s.mu.Unlock()
 }
