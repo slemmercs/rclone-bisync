@@ -216,6 +216,46 @@ func TestBackup_RestoreLocalBackup_CopyFallback(t *testing.T) {
 	}
 }
 
+func TestBackup_CrossDeviceCopyFallback(t *testing.T) {
+	// If /dev/shm is available, it provides a distinct mount point to test hardlink failure and fallback copy
+	shmDir, err := os.MkdirTemp("/dev/shm", "bisync-shm-test")
+	if err != nil {
+		t.Skip("/dev/shm not available for cross-device copy test")
+	}
+	defer os.RemoveAll(shmDir)
+
+	tmpDir := t.TempDir()
+	srcFile := filepath.Join(tmpDir, "cross_dev_src.txt")
+	if err := os.WriteFile(srcFile, []byte("cross device content"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. LocalBackup fallback to copy across devices
+	destBackup, err := LocalBackup(srcFile, shmDir, "sess-cross", "file.txt")
+	if err != nil {
+		t.Fatalf("cross-device LocalBackup failed: %v", err)
+	}
+	data, err := os.ReadFile(destBackup)
+	if err != nil || string(data) != "cross device content" {
+		t.Fatalf("cross-device LocalBackup content mismatch: %s, err: %v", string(data), err)
+	}
+
+	// 2. RestoreLocalBackup fallback to copy across devices
+	restoredFile := filepath.Join(tmpDir, "cross_dev_restored.txt")
+	if err := RestoreLocalBackup(destBackup, restoredFile); err != nil {
+		t.Fatalf("cross-device RestoreLocalBackup failed: %v", err)
+	}
+	restoredData, err := os.ReadFile(restoredFile)
+	if err != nil || string(restoredData) != "cross device content" {
+		t.Fatalf("cross-device RestoreLocalBackup content mismatch: %s, err: %v", string(restoredData), err)
+	}
+
+	// 3. copyLocalFile non-existent source error
+	if err := copyLocalFile(filepath.Join(tmpDir, "nonexistent.txt"), filepath.Join(tmpDir, "out.txt")); err == nil {
+		t.Fatal("expected error copying non-existent file")
+	}
+}
+
 func TestBackup_PruneExpiredBackups_EdgeCases(t *testing.T) {
 	// Empty backups dir or zero TTL
 	pruned, err := PruneExpiredBackups("", 10*time.Hour)

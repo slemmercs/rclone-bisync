@@ -1557,3 +1557,121 @@ func TestStopJob_NonIdempotentPolicy(t *testing.T) {
 		t.Fatalf("expected exactly 1 attempt for non-idempotent StopJob, got %d", got)
 	}
 }
+
+func TestClient_StringAndGoString(t *testing.T) {
+	var nilClient *RcloneClient
+	if nilClient.String() != "<nil>" {
+		t.Errorf("expected <nil>, got %s", nilClient.String())
+	}
+
+	cUserPass := NewRcloneClient("http://127.0.0.1:5572", "admin", "secret")
+	expected := "RcloneClient(admin:********@http://127.0.0.1:5572)"
+	if cUserPass.String() != expected {
+		t.Errorf("expected %q, got %q", expected, cUserPass.String())
+	}
+	if cUserPass.GoString() != expected {
+		t.Errorf("expected GoString %q, got %q", expected, cUserPass.GoString())
+	}
+
+	cNoPass := NewRcloneClient("http://127.0.0.1:5572", "admin", "")
+	if cNoPass.String() != "RcloneClient(admin@http://127.0.0.1:5572)" {
+		t.Errorf("expected admin without pass, got %s", cNoPass.String())
+	}
+
+	cNoAuth := NewRcloneClient("http://127.0.0.1:5572", "", "")
+	if cNoAuth.String() != "RcloneClient(http://127.0.0.1:5572)" {
+		t.Errorf("expected no auth client string, got %s", cNoAuth.String())
+	}
+}
+
+func TestClient_ValidateCredentials(t *testing.T) {
+	var nilClient *RcloneClient
+	if err := nilClient.ValidateCredentials(context.Background()); err == nil {
+		t.Fatal("expected error on nil client")
+	}
+
+	// 1. Unauthorized 401
+	sAuthFail := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer sAuthFail.Close()
+
+	cFail := NewRcloneClient(sAuthFail.URL, "user", "badpass")
+	if err := cFail.ValidateCredentials(context.Background()); err == nil || !strings.Contains(err.Error(), "invalid daemon credentials") {
+		t.Fatalf("expected invalid daemon credentials error, got %v", err)
+	}
+
+	// 2. 500 error
+	sErr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error": "internal failure"}`))
+	}))
+	defer sErr.Close()
+
+	cErr := NewRcloneClient(sErr.URL, "user", "pass")
+	if err := cErr.ValidateCredentials(context.Background()); err == nil {
+		t.Fatal("expected error on 500")
+	}
+
+	// 3. Network dial error
+	cBadConn := NewRcloneClient("http://127.0.0.1:1", "user", "pass")
+	if err := cBadConn.ValidateCredentials(context.Background()); err == nil || !strings.Contains(err.Error(), "daemon connection failed") {
+		t.Fatalf("expected connection failed error, got %v", err)
+	}
+
+	// 4. Success 200
+	sOK := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"bytes": 100}`))
+	}))
+	defer sOK.Close()
+
+	cOK := NewRcloneClient(sOK.URL, "user", "pass")
+	if err := cOK.ValidateCredentials(context.Background()); err != nil {
+		t.Fatalf("unexpected error on valid credentials: %v", err)
+	}
+}
+
+func TestClient_SleepNowAndGracePeriod(t *testing.T) {
+	c := NewRcloneClient("http://127.0.0.1:5572", "user", "pass")
+
+	// Test now() default and custom
+	n1 := c.now()
+	if n1.IsZero() {
+		t.Fatal("expected non-zero time")
+	}
+	fixedTime := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	c.nowFn = func() time.Time { return fixedTime }
+	if c.now() != fixedTime {
+		t.Errorf("expected fixed time, got %v", c.now())
+	}
+
+	// Test sleep() with custom func
+	customSlept := false
+	c.sleepFn = func(ctx context.Context, d time.Duration) error {
+		customSlept = true
+		return nil
+	}
+	if err := c.sleep(context.Background(), time.Millisecond); err != nil || !customSlept {
+		t.Fatalf("custom sleepFn failed, err: %v", err)
+	}
+
+	// Test sleep() default path with cancel
+	c.sleepFn = nil
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := c.sleep(cancelCtx, 50*time.Millisecond); err == nil {
+		t.Fatal("expected error on cancelled context")
+	}
+
+	// Test sleep() default path normal
+	if err := c.sleep(context.Background(), time.Millisecond); err != nil {
+		t.Fatalf("sleep failed: %v", err)
+	}
+
+	// Test getReconnectGracePeriod
+	c.SetReconnectGracePeriod(75 * time.Millisecond)
+	if got := c.getReconnectGracePeriod(); got != 75*time.Millisecond {
+		t.Errorf("expected 75ms grace period, got %v", got)
+	}
+}

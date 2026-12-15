@@ -537,3 +537,103 @@ func TestExplorerPreview_BinaryTsAndInvalidUTF8(t *testing.T) {
 		t.Errorf("expected IsBinary=true for .txt file with invalid UTF-8, got %+v", prevTxt)
 	}
 }
+
+func TestExplorerPreview_RemoteTypesAndBranches(t *testing.T) {
+	pngBytes, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/operations/stat":
+			var req map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			remotePath, _ := req["remote"].(string)
+			switch remotePath {
+			case "doc.pdf":
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"item": map[string]interface{}{
+						"Path": "doc.pdf", "Name": "doc.pdf", "Size": 1024, "MimeType": "application/pdf", "IsDir": false,
+					},
+				})
+			case "image.png":
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"item": map[string]interface{}{
+						"Path": "image.png", "Name": "image.png", "Size": int64(len(pngBytes)), "MimeType": "image/png", "IsDir": false,
+					},
+				})
+			case "huge_image.png":
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"item": map[string]interface{}{
+						"Path": "huge_image.png", "Name": "huge_image.png", "Size": int64(MaxImagePreviewSize + 1000), "MimeType": "image/png", "IsDir": false,
+					},
+				})
+			case "binary.dat":
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"item": map[string]interface{}{
+						"Path": "binary.dat", "Name": "binary.dat", "Size": 10, "MimeType": "application/octet-stream", "IsDir": false,
+					},
+				})
+			case "subfolder":
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"item": map[string]interface{}{
+						"Path": "subfolder", "Name": "subfolder", "Size": -1, "IsDir": true,
+					},
+				})
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		case "/operations/getfile":
+			var req map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			remotePath, _ := req["remote"].(string)
+			switch remotePath {
+			case "image.png":
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"result": base64.StdEncoding.EncodeToString(pngBytes),
+				})
+			case "binary.dat":
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"result": base64.StdEncoding.EncodeToString([]byte{0x00, 0x01, 0x02, 0x03}),
+				})
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
+
+	cl := client.NewRcloneClient(ts.URL, "", "")
+	svc := NewExplorerService(&config.Config{}, cl, nil)
+	ctx := context.Background()
+
+	// 1. PDF preview
+	prevPDF, err := svc.PreviewItem(ctx, "gdrive:", "doc.pdf")
+	if err != nil || !prevPDF.IsPDF || !prevPDF.IsBinary {
+		t.Fatalf("expected remote PDF preview, got: %+v, err: %v", prevPDF, err)
+	}
+
+	// 2. Image preview
+	prevImg, err := svc.PreviewItem(ctx, "gdrive:", "image.png")
+	if err != nil || !strings.HasPrefix(prevImg.DataURL, "data:image/png;base64,") {
+		t.Fatalf("expected remote Image preview, got: %+v, err: %v", prevImg, err)
+	}
+
+	// 3. Huge image preview exceeds limit
+	prevHuge, err := svc.PreviewItem(ctx, "gdrive:", "huge_image.png")
+	if err != nil || !prevHuge.Truncated {
+		t.Fatalf("expected huge image to be truncated, got: %+v, err: %v", prevHuge, err)
+	}
+
+	// 4. Remote binary file
+	prevBin, err := svc.PreviewItem(ctx, "gdrive:", "binary.dat")
+	if err != nil || !prevBin.IsBinary || !strings.Contains(prevBin.Error, "binary files") {
+		t.Fatalf("expected remote binary preview error, got: %+v, err: %v", prevBin, err)
+	}
+
+	// 5. Remote directory rejection
+	_, err = svc.PreviewItem(ctx, "gdrive:", "subfolder")
+	if err == nil || !strings.Contains(err.Error(), "cannot preview directory") {
+		t.Fatalf("expected directory rejection error, got: %v", err)
+	}
+}
