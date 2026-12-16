@@ -82,6 +82,9 @@ func (s *Server) handleSimulateFilters(ctx context.Context, req mcp.CallToolRequ
 	}
 
 	subpath := req.GetString("subpath", "")
+	if strings.Contains(subpath, "..") {
+		return mcp.NewToolResultError("subpath traversal forbidden"), nil
+	}
 	remoteSide := req.GetBool("remote_side", false)
 
 	filterRules := extractStringSliceArg(req.Params.Arguments, "filter_rules")

@@ -598,4 +598,3 @@ func TestUpdateCredentials_CacheInvalidation(t *testing.T) {
 		t.Fatalf("expected cachedStatusTime to be zero after credential update, got %v", cacheTime)
 	}
 }
-

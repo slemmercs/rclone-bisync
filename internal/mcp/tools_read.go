@@ -351,11 +351,3 @@ func (s *Server) handleInspectConflictSession(ctx context.Context, req mcp.CallT
 		"untrusted_data": WrapUntrustedData(string(sessJSON)),
 	})
 }
-
-func jsonResult(data any) (*mcp.CallToolResult, error) {
-	b, err := json.Marshal(data)
-	if err != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("serialization failed: %v", err)), nil
-	}
-	return mcp.NewToolResultText(string(b)), nil
-}

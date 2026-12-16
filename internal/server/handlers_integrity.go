@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -24,7 +23,7 @@ func (s *Server) handleProfileVerify(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req models.IntegrityCheckRequest
 	if r.Body != nil {
-		_ = json.NewDecoder(r.Body).Decode(&req)
+		_ = decodeOptionalJSONBody(w, r, &req)
 	}
 	if req.ProfileID == "" {
 		req.ProfileID = id
@@ -78,7 +77,7 @@ func (s *Server) handleProfileFilterSimulate(w http.ResponseWriter, r *http.Requ
 
 	id := r.PathValue("id")
 	var req models.FilterSimulationRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
 			Status: "error",
 			Error:  fmt.Sprintf("Invalid request body: %v", err),
@@ -144,7 +143,7 @@ func (s *Server) handleFilterSimulate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.FilterSimulationRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
 			Status: "error",
 			Error:  fmt.Sprintf("Invalid request body: %v", err),

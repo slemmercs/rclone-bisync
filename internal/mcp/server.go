@@ -23,6 +23,7 @@ type ServerConfig struct {
 	Transport           string // "stdio" or "sse"
 	Host                string
 	Port                int
+	APIKey              string
 }
 
 // Server encapsulates the Model Context Protocol (MCP) server for Bisync Hub.
@@ -114,7 +115,7 @@ func (s *Server) ServeSSE(ctx context.Context, host string, port int) error {
 
 	httpServer := &http.Server{
 		Addr:              addr,
-		Handler:           sseSrv,
+		Handler:           s.wrapSSESecurity(sseSrv),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

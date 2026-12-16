@@ -59,12 +59,18 @@ func (s *Server) handleResolveReview(ctx context.Context, req mcp.CallToolReques
 	execute := req.GetBool("execute", false)
 	token := req.GetString("confirmation_token", "")
 
+	profileID := req.GetString("profile_id", "")
 	if sessionID == "" {
-		active, err := s.container.ReviewService.GetActiveSession(ctx)
+		active, err := s.container.ReviewService.GetActiveSession(ctx, profileID)
 		if err != nil || active == nil {
 			return mcp.NewToolResultError("no active conflict review session found"), nil
 		}
 		sessionID = active.ID
+	} else if profileID != "" {
+		active, err := s.container.ReviewService.GetActiveSession(ctx, profileID)
+		if err != nil || active == nil || active.ID != sessionID {
+			return mcp.NewToolResultError(fmt.Sprintf("review session %q does not belong to profile %q", sessionID, profileID)), nil
+		}
 	}
 
 	if normDecision == "dismiss" {

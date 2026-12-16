@@ -270,4 +270,3 @@ func TestReviewSyncBarrier(t *testing.T) {
 		t.Fatalf("expected dry_run blocked error, got %+v", respAction)
 	}
 }
-

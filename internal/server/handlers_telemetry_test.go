@@ -493,4 +493,3 @@ func TestLogDownloadRedaction(t *testing.T) {
 		t.Fatalf("expected ******** in masked output, got: %s", bodyDaemon)
 	}
 }
-

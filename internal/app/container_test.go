@@ -348,3 +348,33 @@ func TestNewProfileExecutorWithVerifier_TypedNilVerifier(t *testing.T) {
 	ctx := context.Background()
 	_ = exec(ctx, p, profiles.SyncOptions{DryRun: true})
 }
+
+func TestNewProfileExecutor_NilAndTildeExpansion(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := &config.Config{
+		BaseDir:   tmpDir,
+		LocalPath: tmpDir,
+	}
+
+	exec := NewProfileExecutor(cfg, nil, nil, nil)
+	ctx := context.Background()
+
+	// 1. Nil profile -> error
+	if err := exec(ctx, nil, profiles.SyncOptions{}); err == nil {
+		t.Fatal("expected error for nil profile")
+	}
+
+	// 2. Profile with ~ expansion
+	subDir := filepath.Join(t.TempDir(), "tilde_test")
+	t.Setenv("HOME", subDir)
+	p := &profiles.Profile{
+		ID:        "prof-tilde",
+		Remote:    "drive",
+		LocalPath: "~/synced_folder",
+	}
+	_ = exec(ctx, p, profiles.SyncOptions{DryRun: true})
+	expectedFolder := filepath.Join(subDir, "synced_folder")
+	if fi, err := os.Stat(expectedFolder); err != nil || !fi.IsDir() {
+		t.Fatalf("expected tilde-expanded directory to be created at %s", expectedFolder)
+	}
+}

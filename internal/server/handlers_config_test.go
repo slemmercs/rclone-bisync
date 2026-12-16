@@ -419,7 +419,6 @@ func TestConfigEndpoints_AuditLoggingOnUpdate(t *testing.T) {
 	}
 }
 
-
 func TestConfigEndpoints_ServicePointerPropagationAndValidation_Race(t *testing.T) {
 	tmpDir := t.TempDir()
 	envPath := filepath.Join(tmpDir, "bisync.env")

@@ -282,4 +282,3 @@ func (c *Container) UpdateConfig(next *config.Config) {
 		c.FilterSimulatorService.Config = next
 	}
 }
-

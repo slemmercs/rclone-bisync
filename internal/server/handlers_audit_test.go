@@ -609,4 +609,3 @@ func TestAuditHandlers_PageOverflowAndResetActor(t *testing.T) {
 		t.Fatalf("expected Genesis actor 'ops-lead@enterprise.com', got %q", records[0].Actor)
 	}
 }
-

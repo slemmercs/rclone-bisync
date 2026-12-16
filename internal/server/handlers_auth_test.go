@@ -226,4 +226,3 @@ func TestHandlersCoreAndEncryption_BoundedJSON(t *testing.T) {
 		t.Fatalf("expected 400 Bad Request for oversized bandwidth body, got %d", recOversized.Code)
 	}
 }
-

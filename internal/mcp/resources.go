@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -145,19 +144,4 @@ func (s *Server) handleResourceConflictSession(ctx context.Context, req mcp.Read
 	}
 
 	return jsonResourceContents(req.Params.URI, active)
-}
-
-func jsonResourceContents(uri string, data any) ([]mcp.ResourceContents, error) {
-	b, err := json.Marshal(data)
-	if err != nil {
-		return nil, fmt.Errorf("failed to encode resource content: %w", err)
-	}
-
-	return []mcp.ResourceContents{
-		mcp.TextResourceContents{
-			URI:      uri,
-			MIMEType: "application/json",
-			Text:     string(b),
-		},
-	}, nil
 }

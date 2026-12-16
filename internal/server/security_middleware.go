@@ -69,7 +69,6 @@ func (s *Server) isDirectLoopbackHealthProbe(r *http.Request) bool {
 	return addr.Unmap().IsLoopback()
 }
 
-
 // isAllowedHost verifies Host against loopback, private networks, mDNS/LAN, and configured proxy hosts.
 func isAllowedHost(r *http.Request) bool {
 	if r == nil {

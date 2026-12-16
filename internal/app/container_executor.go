@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
@@ -58,15 +60,29 @@ func NewProfileExecutorWithVerifier(
 		tickets = tm[0]
 	}
 	return func(ctx context.Context, p *profiles.Profile, opts profiles.SyncOptions) error {
+		if p == nil || cfg == nil {
+			return fmt.Errorf("profile and config must not be nil")
+		}
+		localPath := p.LocalPath
+		if strings.HasPrefix(localPath, "~") {
+			home, err := os.UserHomeDir()
+			if err == nil {
+				if localPath == "~" {
+					localPath = home
+				} else if strings.HasPrefix(localPath, "~/") {
+					localPath = filepath.Join(home, localPath[2:])
+				}
+			}
+		}
 		// #nosec G301 - local profile directory creation
-		if err := os.MkdirAll(p.LocalPath, 0750); err != nil {
-			return fmt.Errorf("failed to create local path %s: %w", p.LocalPath, err)
+		if err := os.MkdirAll(localPath, 0750); err != nil {
+			return fmt.Errorf("failed to create local path %s: %w", localPath, err)
 		}
 		profCfg := *cfg
 		profCfg.ProfileID = p.ID
 		profCfg.ProfileName = p.Name
 		profCfg.RemotePath = p.FullRemoteTarget()
-		profCfg.LocalPath = p.LocalPath
+		profCfg.LocalPath = localPath
 		profCfg.LockFile = p.LockFilePath()
 
 		// Build operational arguments from 3-tier flag hierarchy

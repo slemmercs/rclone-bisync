@@ -1944,4 +1944,3 @@ func TestServer_DashboardAPIKey_AllAPIEndpointsAndLoopbackHealth(t *testing.T) {
 		t.Fatalf("expected forwarded request to /api/health to return 401, got %d", recSpoof.Code)
 	}
 }
-

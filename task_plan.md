@@ -17,7 +17,7 @@ Eliminate all 25 verified edge-boundary security, concurrency, state-synchroniza
   - **Scope**: `internal/server/handlers_profiles_sync.go` (new), `handlers_telemetry.go`, `handlers_operations.go`, `handlers_profiles.go`, `handlers_sync.go`, `handlers_explorer.go`, `handlers_review.go`, `handlers_integrity.go`, `internal/audit/taxonomy.go`, and tests.
   - **Verification**: `go test -race -count=1 ./internal/server/...`
 
-- [ ] Task 4: MCP Output Redaction, Dedupe Jail, ReadOnly/Review Integrity, SSE Auth Perimeter, IPI & App Executor Hardening (Issue #170)
+- [x] Task 4: MCP Output Redaction, Dedupe Jail, ReadOnly/Review Integrity, SSE Auth Perimeter, IPI & App Executor Hardening (Issue #170)
   - **Scope**: `internal/mcp/output.go` (new), `sse_security.go` (new), `tools_read.go`, `resources.go`, `tools_dedupe.go`, `tools_write.go`, `tools_integrity.go`, `tools_review.go`, `server.go`, `ipi.go`, `internal/app/container_executor.go`, and tests.
   - **Verification**: `go test -race -count=1 ./internal/mcp/... ./internal/app/...` and `RUN_RACE=true MIN_COVERAGE=85.0 ./scripts/check.sh all`
 
@@ -30,4 +30,6 @@ Eliminate all 25 verified edge-boundary security, concurrency, state-synchroniza
 - 2026-12-16: Completed Task 2 (remote name validation regex ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$, subprocess isolation with --config and context propagation, auth cache invalidation, thread-safe dedupe service lazy initialization, and bounded strict JSON decoding across auth/core/dedupe/encryption). All tests passed with -race.
 - 2026-12-16: Completed Task 3 (capability-confined streaming log download with logger.MaskLine secret redaction and nosniff header, removed GET /api/operations/publiclink for CSRF immunity, added ActionPublicLinkGenerated audit events and remote/path validation, enforced blocking review barrier across all sync actions in handlers_sync.go and handlers_profiles.go, nil-guarded TelemetryService/DeletionService). All tests passed with -race.
 
+
+- 2026-12-16: Completed Task 4 (centralized MCP output secret sanitization in output.go preserving ephemeral confirmation tokens, wrapped SSE transport in sse_security.go with Host/Origin/Sec-Fetch-Site and API key authentication, enforced local path jail in tools_dedupe.go, added subpath traversal checks in tools_integrity.go, bounded compare items to 50 in handlers_explorer.go, guarded nil executor configs and expanded ~ against $HOME in container_executor.go). All 8 quality checks passed via RUN_RACE=true MIN_COVERAGE=85.0 ./scripts/check.sh all.
 

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 	"path"
 	"path/filepath"
@@ -46,8 +45,14 @@ func (s *Server) resolveExcludePatterns(profileID string) []string {
 }
 
 func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
+	if s.ExplorerService == nil {
+		writeJSON(w, http.StatusInternalServerError, client.DirectoryListing{
+			Error: "explorer service not configured",
+		})
+		return
+	}
 	var req models.BrowseRequest
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	_ = decodeJSONBody(w, r, &req)
 	if strings.Contains(req.Path, "..") {
 		writeJSON(w, http.StatusOK, client.DirectoryListing{
 			Remote: req.Remote,
@@ -83,8 +88,15 @@ func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleProvisionCanary(w http.ResponseWriter, r *http.Request) {
+	if s.CanaryService == nil {
+		writeJSON(w, http.StatusInternalServerError, models.CanaryResponse{
+			Status: "error",
+			Error:  "canary service not configured",
+		})
+		return
+	}
 	var req models.BrowseRequest
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	_ = decodeJSONBody(w, r, &req)
 	if strings.Contains(req.Path, "..") {
 		writeJSON(w, http.StatusOK, models.CanaryResponse{Status: "error", Error: "Path traversal forbidden"})
 		return
@@ -102,9 +114,13 @@ func (s *Server) handleProvisionCanary(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCopyItem(w http.ResponseWriter, r *http.Request) {
+	if s.ExplorerService == nil {
+		writeJSON(w, http.StatusInternalServerError, models.CopyResponse{Status: "error", Error: "explorer service not configured"})
+		return
+	}
 	var req models.CopyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, models.CopyResponse{Status: "error", Error: "Invalid request body"})
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.CopyResponse{Status: "error", Error: "Invalid request body: " + err.Error()})
 		return
 	}
 	if strings.Contains(req.SrcPath, "..") || strings.Contains(req.DstPath, "..") {
@@ -145,9 +161,13 @@ func (s *Server) handleCopyItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
+	if s.ExplorerService == nil {
+		writeJSON(w, http.StatusInternalServerError, models.DeleteResponse{Status: "error", Error: "explorer service not configured"})
+		return
+	}
 	var req models.DeleteRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, models.DeleteResponse{Status: "error", Error: "Invalid request body"})
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.DeleteResponse{Status: "error", Error: "Invalid request body: " + err.Error()})
 		return
 	}
 	if strings.Contains(req.Path, "..") {
@@ -226,14 +246,21 @@ func (s *Server) handleExplorerUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBrowseCompare(w http.ResponseWriter, r *http.Request) {
+	if s.ExplorerService == nil {
+		writeJSON(w, http.StatusInternalServerError, models.FileCompareResponse{
+			Status: "error",
+			Error:  "explorer service not configured",
+		})
+		return
+	}
 	var req struct {
 		Items     []models.CompareItemRequest `json:"items"`
 		ProfileID string                      `json:"profile_id,omitempty"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, models.FileCompareResponse{
 			Status: "error",
-			Error:  "Invalid request body",
+			Error:  "Invalid request body: " + err.Error(),
 		})
 		return
 	}
@@ -241,6 +268,14 @@ func (s *Server) handleBrowseCompare(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, models.FileCompareResponse{
 			Status: "error",
 			Error:  "At least two items are required for comparison",
+		})
+		return
+	}
+	const maxCompareItems = 50
+	if len(req.Items) > maxCompareItems {
+		writeJSON(w, http.StatusBadRequest, models.FileCompareResponse{
+			Status: "error",
+			Error:  "Too many items for comparison (maximum is 50)",
 		})
 		return
 	}
