@@ -1,20 +1,29 @@
-# Task Plan: Universal os.OpenRoot Capability Confinement for Remaining CodeQL Alerts
+# Task Plan: Batch E Edge Boundaries Hardening (Issues #168, #169, #170)
 
 ## Goal
-Migrate all 15 remaining open `go/path-injection` sinks across `internal/services/` and `internal/profiles/` from raw string-path `os.*` / `filepath.Walk` calls to `os.OpenRoot` (`*os.Root`) and `io/fs` capability handles on branch `fix/codeql-openroot-confinement`.
+Eliminate all 25 verified edge-boundary security, concurrency, state-synchronization, and input-validation vulnerabilities across `internal/server`, `internal/remoteauth`, `internal/mcp`, and `internal/app` (Issues #168, #169, #170).
 
 ## Tasks
 
-- [x] Task 1: Explorer Read, Stream, Compare, Preview & Browse Services (`explorer_jail.go`, `explorer_service.go`, `explorer_preview.go`, `explorer_download.go`, `explorer_compare.go`)
-  - **Scope**: Add `openJailedRoot` helper; migrate `ListDirectory` (alerts #75-#78), `previewLocalFile` (alerts #73, #74), `DownloadStream` (alerts #69, #70), `hashLocalFile` (alerts #67, #68).
-  - **Verification**: `go test -count=1 ./internal/services/...`
+- [x] Task 1: HTTP Auth Perimeter, Atomic Config Propagation, Proxy & Audit Hardening (Issue #168 Part A)
+  - **Scope**: `internal/server/security_middleware.go` (new), `internal/server/server.go`, `proxy_trust.go`, `handlers_config.go`, `config_update.go`, `config_update_sections.go`, `handlers_audit.go`, `internal/app/container.go`, `container_profiles.go`, `internal/services/audit_service.go`, and tests.
+  - **Verification**: `go test -race -count=1 ./internal/server/... ./internal/app/... ./internal/services/... -run "TestServer_|TestConfig|TestAudit|TestContainer"`
 
-- [x] Task 2: Move, Filter Simulator & Profiles Validation (`explorer_move.go`, `filter_simulator.go`, `internal/profiles/validation.go`)
-  - **Scope**: Migrate `MoveItem` (alerts #27, #71, #72), `simulateLocal` (alert #38), `resolveAndEnsureLocalPath` (alert #42).
-  - **Verification**: `MIN_COVERAGE=85.0 ./scripts/check.sh all`
+- [ ] Task 2: RemoteAuth Subprocess Isolation, Cache Invalidation & Request Body/Race Hardening (Issue #168 Part B)
+  - **Scope**: `internal/remoteauth/service.go`, `reconnect.go`, `migration.go`, `health.go`, `internal/server/handlers_auth.go`, `handlers_dedupe.go`, `handlers_core.go`, `handlers_encryption.go`, and tests.
+  - **Verification**: `go test -race -count=1 ./internal/remoteauth/... ./internal/server/... -run "TestRemoteAuth|TestDedupe|TestEncryption|TestCore"`
+
+- [ ] Task 3: Raw Log Redaction, PublicLink CSRF/Audit, Blocking-Review Sync Barrier & REST Handler Hardening (Issue #169)
+  - **Scope**: `internal/server/handlers_profiles_sync.go` (new), `handlers_telemetry.go`, `handlers_operations.go`, `handlers_profiles.go`, `handlers_sync.go`, `handlers_explorer.go`, `handlers_review.go`, `handlers_integrity.go`, `internal/audit/taxonomy.go`, and tests.
+  - **Verification**: `go test -race -count=1 ./internal/server/...`
+
+- [ ] Task 4: MCP Output Redaction, Dedupe Jail, ReadOnly/Review Integrity, SSE Auth Perimeter, IPI & App Executor Hardening (Issue #170)
+  - **Scope**: `internal/mcp/output.go` (new), `sse_security.go` (new), `tools_read.go`, `resources.go`, `tools_dedupe.go`, `tools_write.go`, `tools_integrity.go`, `tools_review.go`, `server.go`, `ipi.go`, `internal/app/container_executor.go`, and tests.
+  - **Verification**: `go test -race -count=1 ./internal/mcp/... ./internal/app/...` and `RUN_RACE=true MIN_COVERAGE=85.0 ./scripts/check.sh all`
 
 ## Status Updates
-- 2026-12-16: Initialized branch `fix/codeql-openroot-confinement` and task plan from implementation_plan.md.
-- 2026-12-16: Completed Task 1 (migrated Explorer Read, Stream, Compare, Preview & Browse to `os.OpenRoot` / `fs.ReadDir`, eliminating sinks for alerts #67-#78). All unit tests passed with `-race`.
-- 2026-12-16: Completed Task 2 (migrated `MoveItem`, `simulateLocal`, and `resolveAndEnsureLocalPath` to `os.OpenRoot` / `fs.WalkDir`, eliminating sinks for alerts #27, #38, #42). Verified 8/8 quality gates.
+
+- 2026-12-16: Initialized branch `fix/batch-e-edge-boundaries` and task plan from approved implementation_plan.md.
+
+- 2026-12-16: Completed Task 1 (HTTP auth perimeter on all /api/* routes with direct loopback GET /api/health exemption, atomic config propagation with inflight reader locks, wildcard host & actor sanitization, and audit page cap & genesis actor tracking). All tests passed with -race.
 

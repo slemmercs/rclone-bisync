@@ -27,7 +27,7 @@ func (c *Container) initProfilesSubsystem(cfg *config.Config) {
 	c.ProfileStore = profStore
 	if c.ProfileExecutor == nil {
 		c.ProfileExecutor = func(ctx context.Context, p *profiles.Profile, opts profiles.SyncOptions) error {
-			exec := NewProfileExecutorWithVerifier(cfg, c.Client, c.Logger, c.AuditService, c.IntegrityService, c.TicketManager)
+			exec := NewProfileExecutorWithVerifier(c.GetConfig(), c.Client, c.Logger, c.AuditService, c.IntegrityService, c.TicketManager)
 			return exec(ctx, p, opts)
 		}
 	}
@@ -36,8 +36,9 @@ func (c *Container) initProfilesSubsystem(cfg *config.Config) {
 		schedOpts = append(schedOpts, profiles.WithEngineClient(c.Client))
 	}
 	schedOpts = append(schedOpts, profiles.WithFleetFlags(func() string {
-		if c.Config != nil {
-			return c.Config.GlobalDefaults.CustomFlags
+		cfg := c.GetConfig()
+		if cfg != nil {
+			return cfg.GlobalDefaults.CustomFlags
 		}
 		return ""
 	}))

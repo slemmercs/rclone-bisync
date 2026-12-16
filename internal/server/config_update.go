@@ -95,11 +95,29 @@ func applyGlobalDefaultsPatch(cfg *config.Config, p *models.GlobalDefaultsPatch,
 		envUpdates["RCLONE_COMMON_ARGS"] = flagsStr
 	}
 	if p.DefaultLocalPath != nil {
+		raw := strings.TrimSpace(*p.DefaultLocalPath)
+		if raw != "" {
+			if strings.HasPrefix(raw, "-") {
+				return fmt.Errorf("invalid default_local_path: leading flag characters not allowed")
+			}
+			if strings.Contains(raw, "..") {
+				return fmt.Errorf("invalid default_local_path: path traversal not allowed")
+			}
+		}
 		cfg.LocalPath = *p.DefaultLocalPath
 		cfg.GlobalDefaults.DefaultLocalPath = *p.DefaultLocalPath
 		envUpdates["LOCAL_PATH"] = *p.DefaultLocalPath
 	}
 	if p.DefaultRemotePath != nil {
+		raw := strings.TrimSpace(*p.DefaultRemotePath)
+		if raw != "" {
+			if strings.HasPrefix(raw, "-") {
+				return fmt.Errorf("invalid default_remote_path: leading flag characters not allowed")
+			}
+			if strings.Contains(raw, "..") {
+				return fmt.Errorf("invalid default_remote_path: path traversal not allowed")
+			}
+		}
 		cfg.RemotePath = *p.DefaultRemotePath
 		cfg.GlobalDefaults.DefaultRemotePath = *p.DefaultRemotePath
 		envUpdates["REMOTE_PATH"] = *p.DefaultRemotePath
@@ -124,7 +142,9 @@ func buildConfigPatch(cur *config.Config, req models.UpdateConfigRequest) (*conf
 	applyLoggingPatch(next, req.Logging, envUpdates)
 	applyCleanupPatch(next, req.Cleanup, envUpdates)
 	applyTelemetryPatch(next, req.Telemetry, envUpdates)
-	applyNotificationsPatch(next, req.Notifications, envUpdates)
+	if err := applyNotificationsPatch(next, req.Notifications, envUpdates); err != nil {
+		return nil, nil, err
+	}
 	applyFeaturesPatch(next, req.Features, envUpdates)
 
 	return next, envUpdates, nil

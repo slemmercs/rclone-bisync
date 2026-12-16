@@ -574,6 +574,7 @@ func TestServer_HostAndOriginSecurity(t *testing.T) {
 
 	// 2. Trusted Host header (bisync.localhost) -> 200 OK
 	reqLocalhost := httptest.NewRequest(http.MethodGet, "http://bisync.localhost:8080/api/test", nil)
+	reqLocalhost.Header.Set("X-API-Key", "secret-key")
 	recLocalhost := httptest.NewRecorder()
 	srv.ServeHTTP(recLocalhost, reqLocalhost)
 	if recLocalhost.Code != http.StatusOK {
@@ -1636,12 +1637,49 @@ func TestServer_DashboardAPIKey(t *testing.T) {
 
 	srv := NewServer(cfg, nil, embed.FS{})
 
-	// 1. GET requests should not require API key
+	// 1. GET requests require API key when DashboardAPIKey is configured
 	getReq := httptest.NewRequest("GET", "/api/status", nil)
 	getRec := httptest.NewRecorder()
 	srv.ServeHTTP(getRec, getReq)
-	if getRec.Code == http.StatusUnauthorized {
-		t.Fatal("GET requests should not be blocked by API key requirement")
+	if getRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 Unauthorized for unauthenticated GET request, got %d", getRec.Code)
+	}
+
+	// 1b. Direct loopback GET /api/health probes bypass API key requirement (ADR-020)
+	healthReq := httptest.NewRequest("GET", "/api/health", nil)
+	healthReq.RemoteAddr = "127.0.0.1:45678"
+	healthRec := httptest.NewRecorder()
+	srv.ServeHTTP(healthRec, healthReq)
+	if healthRec.Code == http.StatusUnauthorized {
+		t.Fatalf("expected direct loopback GET /api/health to bypass API key requirement, got %d", healthRec.Code)
+	}
+
+	// 1c. External GET /api/health requires API key
+	healthExtReq := httptest.NewRequest("GET", "/api/health", nil)
+	healthExtReq.RemoteAddr = "192.0.2.1:45678"
+	healthExtRec := httptest.NewRecorder()
+	srv.ServeHTTP(healthExtRec, healthExtReq)
+	if healthExtRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected external GET /api/health to return 401 Unauthorized, got %d", healthExtRec.Code)
+	}
+
+	// 1d. GET /api/health with proxy forwarding headers must not bypass API key requirement
+	healthSpoofReq := httptest.NewRequest("GET", "/api/health", nil)
+	healthSpoofReq.RemoteAddr = "127.0.0.1:45678"
+	healthSpoofReq.Header.Set("X-Forwarded-For", "203.0.113.195")
+	healthSpoofRec := httptest.NewRecorder()
+	srv.ServeHTTP(healthSpoofRec, healthSpoofReq)
+	if healthSpoofRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected forwarded GET /api/health to return 401 Unauthorized, got %d", healthSpoofRec.Code)
+	}
+
+	// 1e. Authenticated GET request with X-API-Key passes auth (not 401)
+	getAuthReq := httptest.NewRequest("GET", "/api/status", nil)
+	getAuthReq.Header.Set("X-API-Key", "secret-vault-api-key-42")
+	getAuthRec := httptest.NewRecorder()
+	srv.ServeHTTP(getAuthRec, getAuthReq)
+	if getAuthRec.Code == http.StatusUnauthorized {
+		t.Fatalf("expected authenticated GET request to pass authorization, got %d", getAuthRec.Code)
 	}
 
 	// 2. Mutating POST request without API key -> 401 Unauthorized
@@ -1779,3 +1817,131 @@ func TestServer_FormatMajorMinorVersion_And_Writer(t *testing.T) {
 		t.Fatalf("unexpected write result: %d, %v", n, err)
 	}
 }
+
+func TestServer_WildcardHostAndActorSanitization(t *testing.T) {
+	// 1. Wildcard host matching
+	t.Setenv("ALLOWED_HOSTS", "*.mycorp.net, bisync.internal")
+	testCases := []struct {
+		host    string
+		allowed bool
+	}{
+		{"sub.mycorp.net", true},
+		{"nested.sub.mycorp.net", true},
+		{".mycorp.net", false},
+		{"mycorp.net", false},
+		{"evil.com", false},
+		{"bisync.internal", true},
+		{"sub.bisync.internal", false},
+	}
+	for _, tc := range testCases {
+		req := &http.Request{Host: tc.host}
+		if got := isAllowedHost(req); got != tc.allowed {
+			t.Errorf("isAllowedHost(%q) = %v; want %v", tc.host, got, tc.allowed)
+		}
+	}
+
+	// 2. Sanitize actor header: strip control characters and cap at 128
+	srv := &Server{
+		Config: &config.Config{
+			TrustedProxies: []string{"127.0.0.1"},
+		},
+	}
+	reqControl := httptest.NewRequest(http.MethodGet, "/api/test", nil)
+	reqControl.RemoteAddr = "127.0.0.1:54321"
+	reqControl.Header.Set("X-Forwarded-User", "admin\r\nInjected-Header: evil\x00extra")
+	gotActor := srv.resolveActor(reqControl)
+	if strings.ContainsAny(gotActor, "\r\n\x00") {
+		t.Fatalf("actor contained control characters: %q", gotActor)
+	}
+
+	longUser := strings.Repeat("a", 200)
+	reqLong := httptest.NewRequest(http.MethodGet, "/api/test", nil)
+	reqLong.RemoteAddr = "127.0.0.1:54321"
+	reqLong.Header.Set("X-Forwarded-User", longUser)
+	if len(srv.resolveActor(reqLong)) > 128 {
+		t.Fatalf("expected actor length capped to <= 128, got %d", len(srv.resolveActor(reqLong)))
+	}
+}
+
+func TestServer_DashboardAPIKey_AllAPIEndpointsAndLoopbackHealth(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := &config.Config{
+		BaseDir:         tmpDir,
+		DashboardAPIKey: "strictly-enforced-api-key-99",
+	}
+
+	srv := NewServer(cfg, nil, embed.FS{})
+
+	// 1. Comprehensive list of GET endpoints that must reject unauthenticated requests
+	endpoints := []string{
+		"/api/config",
+		"/api/profiles",
+		"/api/telemetry",
+		"/api/audit/records",
+		"/api/logs/daemon",
+		"/api/logs/bisync/raw",
+		"/api/logs/daemon/raw",
+	}
+
+	for _, ep := range endpoints {
+		t.Run(ep+" without key", func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, ep, nil)
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("expected 401 Unauthorized for %s, got %d", ep, rec.Code)
+			}
+		})
+
+		t.Run(ep+" with valid X-API-Key", func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, ep, nil)
+			req.Header.Set("X-API-Key", "strictly-enforced-api-key-99")
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			if rec.Code == http.StatusUnauthorized {
+				t.Fatalf("expected authorized response for %s with X-API-Key, got 401", ep)
+			}
+		})
+
+		t.Run(ep+" with valid Bearer token", func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, ep, nil)
+			req.Header.Set("Authorization", "Bearer strictly-enforced-api-key-99")
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			if rec.Code == http.StatusUnauthorized {
+				t.Fatalf("expected authorized response for %s with Bearer, got 401", ep)
+			}
+		})
+	}
+
+	// 2. Loopback health probe without key -> 200 OK
+	for _, ip := range []string{"127.0.0.1:45678", "[::1]:45678"} {
+		req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+		req.RemoteAddr = ip
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code == http.StatusUnauthorized {
+			t.Fatalf("expected loopback %s to bypass API key on /api/health, got 401", ip)
+		}
+	}
+
+	// 3. External health probe without key -> 401 Unauthorized
+	reqExt := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	reqExt.RemoteAddr = "192.0.2.1:45678"
+	recExt := httptest.NewRecorder()
+	srv.ServeHTTP(recExt, reqExt)
+	if recExt.Code != http.StatusUnauthorized {
+		t.Fatalf("expected external request to /api/health to return 401, got %d", recExt.Code)
+	}
+
+	// 4. Spoofed X-Forwarded-For to loopback health probe without key -> 401 Unauthorized
+	reqSpoof := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	reqSpoof.RemoteAddr = "127.0.0.1:45678"
+	reqSpoof.Header.Set("X-Forwarded-For", "198.51.100.1")
+	recSpoof := httptest.NewRecorder()
+	srv.ServeHTTP(recSpoof, reqSpoof)
+	if recSpoof.Code != http.StatusUnauthorized {
+		t.Fatalf("expected forwarded request to /api/health to return 401, got %d", recSpoof.Code)
+	}
+}
+

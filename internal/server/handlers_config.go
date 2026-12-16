@@ -20,11 +20,9 @@ type GlobalConfigResponse = models.GlobalConfigResponse
 type UpdateConfigRequest = models.UpdateConfigRequest
 
 func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
-	s.configMu.RLock()
-	cfg := s.Config
+	cfg := s.currentConfig()
 	globals := s.getGlobalDefaults()
 	resp := buildConfigResponse(cfg, globals)
-	s.configMu.RUnlock()
 
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -39,10 +37,8 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.configMu.Lock()
-	defer s.configMu.Unlock()
-
-	if s.Config == nil {
+	curCfg := s.currentConfig()
+	if curCfg == nil {
 		writeJSON(w, http.StatusInternalServerError, models.ErrorResponse{
 			Status: "error",
 			Error:  "Server configuration not initialized",
@@ -50,7 +46,7 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	nextConfig, envUpdates, err := buildConfigPatch(s.Config, req)
+	nextConfig, envUpdates, err := buildConfigPatch(curCfg, req)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
 			Status: "error",
@@ -59,7 +55,7 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	envPath := s.Config.EnvFilePath
+	envPath := curCfg.EnvFilePath
 	if envPath == "" {
 		envPath = "bisync.env"
 	}
@@ -73,8 +69,12 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Atomic copy-on-write pointer swap
-	s.Config = nextConfig
+	// Atomic copy-on-write pointer swap across server, container, and domain services
+	s.inflightMu.Lock()
+	s.configMu.Lock()
+	s.propagateConfigLocked(nextConfig)
+	s.configMu.Unlock()
+	s.inflightMu.Unlock()
 
 	if s.AuditService != nil && len(envUpdates) > 0 {
 		keys := make([]string, 0, len(envUpdates))
@@ -88,6 +88,6 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	globals := s.getGlobalDefaults()
-	resp := buildConfigResponse(s.Config, globals)
+	resp := buildConfigResponse(s.currentConfig(), globals)
 	writeJSON(w, http.StatusOK, resp)
 }

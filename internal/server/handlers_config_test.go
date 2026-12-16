@@ -418,3 +418,132 @@ func TestConfigEndpoints_AuditLoggingOnUpdate(t *testing.T) {
 		t.Errorf("expected action %s, got %s", audit.ActionConfigUpdated, records[0].Action)
 	}
 }
+
+
+func TestConfigEndpoints_ServicePointerPropagationAndValidation_Race(t *testing.T) {
+	tmpDir := t.TempDir()
+	envPath := filepath.Join(tmpDir, "bisync.env")
+	cfg := &config.Config{
+		EnvFilePath: envPath,
+		LocalPath:   "/original/local",
+		RemotePath:  "remote:original",
+		GlobalDefaults: config.GlobalDefaults{
+			MaxDelete: 50,
+		},
+		DashboardAPIKey: "",
+	}
+
+	srv := NewServer(cfg, nil, embed.FS{})
+
+	// 1. Validation tests
+	invalidCases := []struct {
+		name    string
+		payload UpdateConfigRequest
+	}{
+		{
+			name: "local path traversal",
+			payload: UpdateConfigRequest{
+				GlobalDefaults: &models.GlobalDefaultsPatch{
+					DefaultLocalPath: models.Ptr("../outside"),
+				},
+			},
+		},
+		{
+			name: "local path leading flag",
+			payload: UpdateConfigRequest{
+				GlobalDefaults: &models.GlobalDefaultsPatch{
+					DefaultLocalPath: models.Ptr("--inject-flag"),
+				},
+			},
+		},
+		{
+			name: "remote path traversal",
+			payload: UpdateConfigRequest{
+				GlobalDefaults: &models.GlobalDefaultsPatch{
+					DefaultRemotePath: models.Ptr("remote:../outside"),
+				},
+			},
+		},
+		{
+			name: "remote path leading flag",
+			payload: UpdateConfigRequest{
+				GlobalDefaults: &models.GlobalDefaultsPatch{
+					DefaultRemotePath: models.Ptr("-flag:path"),
+				},
+			},
+		},
+		{
+			name: "invalid webhook scheme",
+			payload: UpdateConfigRequest{
+				Notifications: &models.ConfigNotificationPatch{
+					WebhookURL: models.Ptr("javascript:alert(1)"),
+				},
+			},
+		},
+		{
+			name: "invalid watchdog scheme",
+			payload: UpdateConfigRequest{
+				Notifications: &models.ConfigNotificationPatch{
+					WatchdogPingURL: models.Ptr("ftp://example.com/ping"),
+				},
+			},
+		},
+	}
+
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			b, _ := json.Marshal(tc.payload)
+			req := httptest.NewRequest(http.MethodPut, "/api/config", bytes.NewBuffer(b))
+			req.Header.Set("X-Dashboard-Request", "1")
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400 Bad Request, got %d: %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+
+	// 2. Concurrency test under -race: continuous GETs while PUT /api/config propagates pointer updates
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			default:
+				req := httptest.NewRequest(http.MethodGet, "/api/config", nil)
+				rec := httptest.NewRecorder()
+				srv.ServeHTTP(rec, req)
+			}
+		}
+	}()
+
+	for i := 0; i < 20; i++ {
+		patch := UpdateConfigRequest{
+			GlobalDefaults: &models.GlobalDefaultsPatch{
+				MaxDelete: models.Ptr(10 + (i % 40)),
+			},
+			Features: &models.ConfigFeaturePatch{
+				DebugMode: models.Ptr(i%2 == 0),
+			},
+		}
+		b, _ := json.Marshal(patch)
+		req := httptest.NewRequest(http.MethodPut, "/api/config", bytes.NewBuffer(b))
+		req.Header.Set("X-Dashboard-Request", "1")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("iteration %d: expected 200 OK, got %d: %s", i, rec.Code, rec.Body.String())
+		}
+	}
+	close(done)
+
+	// Verify propagation across server and container
+	if srv.Container == nil || srv.Container.GetConfig() == nil {
+		t.Fatal("expected container config to be populated")
+	}
+	if srv.Container.GetConfig().GlobalDefaults.MaxDelete != srv.currentConfig().GlobalDefaults.MaxDelete {
+		t.Fatalf("expected container config to match server config: %d vs %d",
+			srv.Container.GetConfig().GlobalDefaults.MaxDelete, srv.currentConfig().GlobalDefaults.MaxDelete)
+	}
+}

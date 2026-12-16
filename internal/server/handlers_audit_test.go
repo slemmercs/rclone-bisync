@@ -553,3 +553,60 @@ func TestHandleRemoteDedupe_PairedDedupeAndDryRunNoiseSuppression(t *testing.T) 
 		t.Errorf("expected dedupe_both in audit details, got: %s", string(recordsMut[0].Details))
 	}
 }
+
+func TestAuditHandlers_PageOverflowAndResetActor(t *testing.T) {
+	srv, auditSvc := setupTestServerWithAudit(t)
+	defer auditSvc.Close()
+
+	// 1. Extreme page value should be capped without overflow or panic
+	req := httptest.NewRequest(http.MethodGet, "/api/audit/records?page=9223372036854775807&limit=100", nil)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for capped page, got %d", rec.Code)
+	}
+
+	var resp struct {
+		Page  int `json:"page"`
+		Limit int `json:"limit"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if resp.Page > 1_000_000 {
+		t.Fatalf("expected page to be capped to <= 1000000, got %d", resp.Page)
+	}
+
+	// 2. Extreme offset should be capped without overflow
+	reqOffset := httptest.NewRequest(http.MethodGet, "/api/audit/records?offset=9223372036854775807&limit=50", nil)
+	recOffset := httptest.NewRecorder()
+	srv.ServeHTTP(recOffset, reqOffset)
+	if recOffset.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for capped offset, got %d", recOffset.Code)
+	}
+
+	// 3. POST /api/audit/reset from a trusted proxy with X-Forwarded-User records real actor
+	srv.Config.TrustedProxies = []string{"192.0.2.1"}
+	resetReq := httptest.NewRequest(http.MethodPost, "/api/audit/reset", nil)
+	resetReq.RemoteAddr = "192.0.2.1:12345"
+	resetReq.Header.Set("X-Dashboard-Request", "1")
+	resetReq.Header.Set("X-Forwarded-User", "ops-lead@enterprise.com")
+	resetRec := httptest.NewRecorder()
+	srv.ServeHTTP(resetRec, resetReq)
+	if resetRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for reset, got %d: %s", resetRec.Code, resetRec.Body.String())
+	}
+
+	// Verify the Genesis checkpoint in the fresh audit DB recorded the actor
+	records, _, err := srv.AuditService.Query(audit.Filter{Action: audit.ActionGenesisCheckpoint})
+	if err != nil {
+		t.Fatalf("failed to query genesis checkpoint: %v", err)
+	}
+	if len(records) == 0 {
+		t.Fatal("expected at least 1 genesis checkpoint record")
+	}
+	if records[0].Actor != "ops-lead@enterprise.com" {
+		t.Fatalf("expected Genesis actor 'ops-lead@enterprise.com', got %q", records[0].Actor)
+	}
+}
+
