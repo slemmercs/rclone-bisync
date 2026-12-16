@@ -1,6 +1,8 @@
 package server
 
 import (
+	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -95,9 +97,9 @@ func applyTelemetryPatch(cfg *config.Config, t *models.ConfigTelemetryPatch, env
 	}
 }
 
-func applyNotificationsPatch(cfg *config.Config, n *models.ConfigNotificationPatch, envUpdates map[string]string) {
+func applyNotificationsPatch(cfg *config.Config, n *models.ConfigNotificationPatch, envUpdates map[string]string) error {
 	if n == nil || cfg == nil {
-		return
+		return nil
 	}
 	if n.AppName != nil {
 		cfg.NotificationAppName = *n.AppName
@@ -113,16 +115,30 @@ func applyNotificationsPatch(cfg *config.Config, n *models.ConfigNotificationPat
 	}
 	if n.WebhookURL != nil {
 		val := strings.TrimSpace(*n.WebhookURL)
-		if val != "********" {
+		if val != "" && val != "********" {
+			u, err := url.Parse(val)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return fmt.Errorf("invalid webhook_url: must be a valid http or https URL")
+			}
 			cfg.WebhookURL = val
 			envUpdates["WEBHOOK_URL"] = val
+		} else if val == "" {
+			cfg.WebhookURL = ""
+			envUpdates["WEBHOOK_URL"] = ""
 		}
 	}
 	if n.WatchdogPingURL != nil {
 		val := strings.TrimSpace(*n.WatchdogPingURL)
-		if val != "********" {
+		if val != "" && val != "********" {
+			u, err := url.Parse(val)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return fmt.Errorf("invalid watchdog_ping_url: must be a valid http or https URL")
+			}
 			cfg.WatchdogPingURL = val
 			envUpdates["WATCHDOG_PING_URL"] = val
+		} else if val == "" {
+			cfg.WatchdogPingURL = ""
+			envUpdates["WATCHDOG_PING_URL"] = ""
 		}
 	}
 	if n.WebhookTimeoutSec != nil && *n.WebhookTimeoutSec > 0 {
@@ -133,6 +149,7 @@ func applyNotificationsPatch(cfg *config.Config, n *models.ConfigNotificationPat
 		cfg.WatchdogTimeoutSec = *n.WatchdogTimeoutSec
 		envUpdates["WATCHDOG_TIMEOUT"] = strconv.Itoa(*n.WatchdogTimeoutSec)
 	}
+	return nil
 }
 
 func applyFeaturesPatch(cfg *config.Config, f *models.ConfigFeaturePatch, envUpdates map[string]string) {

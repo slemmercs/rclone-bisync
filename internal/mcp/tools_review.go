@@ -59,12 +59,18 @@ func (s *Server) handleResolveReview(ctx context.Context, req mcp.CallToolReques
 	execute := req.GetBool("execute", false)
 	token := req.GetString("confirmation_token", "")
 
+	profileID := req.GetString("profile_id", "")
 	if sessionID == "" {
-		active, err := s.container.ReviewService.GetActiveSession(ctx)
+		active, err := s.container.ReviewService.GetActiveSession(ctx, profileID)
 		if err != nil || active == nil {
 			return mcp.NewToolResultError("no active conflict review session found"), nil
 		}
 		sessionID = active.ID
+	} else if profileID != "" {
+		active, err := s.container.ReviewService.GetActiveSession(ctx, profileID)
+		if err != nil || active == nil || active.ID != sessionID {
+			return mcp.NewToolResultError(fmt.Sprintf("review session %q does not belong to profile %q", sessionID, profileID)), nil
+		}
 	}
 
 	if normDecision == "dismiss" {
@@ -80,6 +86,28 @@ func (s *Server) handleResolveReview(ctx context.Context, req mcp.CallToolReques
 	}
 
 	if execute {
+		active, aErr := s.container.ReviewService.GetActiveSession(ctx)
+		if aErr == nil && active != nil && active.ID == sessionID {
+			hasStaged := false
+			for _, d := range active.Deletions {
+				if d.Resolved && d.Decision != "" {
+					hasStaged = true
+					break
+				}
+			}
+			if !hasStaged {
+				for _, c := range active.Conflicts {
+					if c.Resolved && c.Decision != "" {
+						hasStaged = true
+						break
+					}
+				}
+			}
+			if !hasStaged && (len(active.Deletions) > 0 || len(active.Conflicts) > 0) {
+				return mcp.NewToolResultError("no staged decisions found in session; stage decisions before applying"), nil
+			}
+		}
+
 		if token == "" {
 			ticket := s.tickets.CreateTicket("execute_review", sessionID, map[string]string{
 				"session_id": sessionID,

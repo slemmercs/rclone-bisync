@@ -9,7 +9,8 @@ import (
 
 // isTrustedProxy evaluates whether remoteAddr originates from a configured trusted proxy CIDR or host.
 func (s *Server) isTrustedProxy(remoteAddr string) bool {
-	if s.Config == nil || len(s.Config.TrustedProxies) == 0 {
+	cfg := s.currentConfig()
+	if cfg == nil || len(cfg.TrustedProxies) == 0 {
 		return false
 	}
 
@@ -25,7 +26,7 @@ func (s *Server) isTrustedProxy(remoteAddr string) bool {
 	}
 	addr = addr.Unmap()
 
-	for _, proxy := range s.Config.TrustedProxies {
+	for _, proxy := range cfg.TrustedProxies {
 		entry := strings.TrimSpace(proxy)
 		if entry == "" {
 			continue
@@ -55,16 +56,34 @@ func (s *Server) isTrustedProxy(remoteAddr string) bool {
 // If the request originates from a trusted reverse proxy, forwarded user headers are respected.
 // Otherwise, spoofable forwarded headers are ignored and the default actor "USER" is returned.
 func (s *Server) resolveActor(r *http.Request) string {
-	if s.isTrustedProxy(r.RemoteAddr) {
-		if user := strings.TrimSpace(r.Header.Get("X-Forwarded-User")); user != "" {
+	if r != nil && s.isTrustedProxy(r.RemoteAddr) {
+		if user := sanitizeForwardedActor(r.Header.Get("X-Forwarded-User")); user != "" {
 			return user
 		}
-		if user := strings.TrimSpace(r.Header.Get("Remote-User")); user != "" {
+		if user := sanitizeForwardedActor(r.Header.Get("Remote-User")); user != "" {
 			return user
 		}
-		if email := strings.TrimSpace(r.Header.Get("X-Forwarded-Email")); email != "" {
+		if email := sanitizeForwardedActor(r.Header.Get("X-Forwarded-Email")); email != "" {
 			return email
 		}
 	}
 	return "USER"
+}
+
+func sanitizeForwardedActor(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	var sb strings.Builder
+	for _, r := range trimmed {
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		sb.WriteRune(r)
+		if sb.Len() >= 128 {
+			break
+		}
+	}
+	return sb.String()
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
@@ -501,5 +502,99 @@ func TestCollectSessionEnvironment(t *testing.T) {
 	// Assert: Should contain standard env entries
 	if len(env) == 0 {
 		t.Fatal("expected non-empty environment")
+	}
+}
+
+func TestValidateRemoteName(t *testing.T) {
+	testCases := []struct {
+		name    string
+		remote  string
+		wantErr bool
+	}{
+		{"valid simple", "drive", false},
+		{"valid with colon", "drive:", false},
+		{"valid with dots and dashes", "gdrive-backup_2.0", false},
+		{"empty string", "", true},
+		{"whitespace only", "   ", true},
+		{"leading dash/flag", "--config", true},
+		{"leading dash single", "-drive", true},
+		{"path traversal forward", "drive/../../etc", true},
+		{"path traversal backslash", "drive\\..\\etc", true},
+		{"command injection semicolon", "drive;rm -rf /", true},
+		{"command injection dollar", "drive$FOO", true},
+		{"leading dot", ".hidden", true},
+		{"too long (>64)", strings.Repeat("a", 65), true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateRemoteName(tc.remote)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("ValidateRemoteName(%q) err = %v, wantErr = %v", tc.remote, err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestReconnectRemote_ConfigFlag(t *testing.T) {
+	var capturedArgs []string
+	runner := func(ctx context.Context, name string, env []string, args ...string) (string, error) {
+		capturedArgs = args
+		return "reconnected", nil
+	}
+
+	cfg := &config.Config{
+		RcloneConfigFile: "/custom/path/rclone.conf",
+	}
+
+	service := NewRemoteAuthService(cfg, nil, runner)
+	resp, err := service.ReconnectRemote(context.Background(), "myremote")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.Status != "success" {
+		t.Fatalf("expected status success, got %s", resp.Status)
+	}
+
+	// Verify --config was passed
+	foundConfig := false
+	for i, arg := range capturedArgs {
+		if arg == "--config" && i+1 < len(capturedArgs) && capturedArgs[i+1] == "/custom/path/rclone.conf" {
+			foundConfig = true
+			break
+		}
+	}
+	if !foundConfig {
+		t.Fatalf("expected --config /custom/path/rclone.conf in args, got %v", capturedArgs)
+	}
+}
+
+func TestUpdateCredentials_CacheInvalidation(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{})
+	}))
+	defer server.Close()
+
+	rcClient := client.NewRcloneClient(server.URL, "", "")
+	service := NewRemoteAuthService(nil, rcClient, nil)
+
+	// Set a cached status time
+	service.mu.Lock()
+	service.cachedStatusTime = time.Now()
+	service.mu.Unlock()
+
+	// Updating credentials should invalidate cache
+	err := service.UpdateCredentials(context.Background(), "myremote", "client123", "secret456")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	service.mu.Lock()
+	cacheTime := service.cachedStatusTime
+	service.mu.Unlock()
+
+	if !cacheTime.IsZero() {
+		t.Fatalf("expected cachedStatusTime to be zero after credential update, got %v", cacheTime)
 	}
 }

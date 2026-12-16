@@ -2,6 +2,9 @@ package remoteauth
 
 import (
 	"context"
+	"fmt"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -9,6 +12,20 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 )
+
+var validRemoteNameRegex = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+
+// ValidateRemoteName checks that the remote name is alphanumeric with safe separators and no leading dash/flag syntax.
+func ValidateRemoteName(name string) error {
+	clean := strings.TrimRight(strings.TrimSpace(name), ":")
+	if clean == "" {
+		return fmt.Errorf("remote name cannot be empty")
+	}
+	if !validRemoteNameRegex.MatchString(clean) {
+		return fmt.Errorf("invalid remote name %q: must start with an alphanumeric character and contain only alphanumeric, '.', '_', or '-' characters (max 64 chars)", clean)
+	}
+	return nil
+}
 
 // RemoteAuthService coordinates authentication health monitoring, reconnect flows,
 // credential migration, connectivity validation, and audit logging.
@@ -25,7 +42,7 @@ type RemoteAuthService struct {
 
 // NewRemoteAuthService constructs a configured RemoteAuthService.
 func NewRemoteAuthService(cfg *config.Config, rcloneClient *client.RcloneClient, runner CommandRunner) *RemoteAuthService {
-	if rcloneClient == nil && cfg != nil {
+	if rcloneClient == nil && cfg != nil && cfg.RCAPIURL != "" {
 		user := ""
 		pass := ""
 		if cfg.RCUser != "" {
@@ -84,5 +101,14 @@ func (s *RemoteAuthService) InvalidateAuthCache() {
 
 // GetAuditEvents retrieves the most recent OAuth audit lifecycle records.
 func (s *RemoteAuthService) GetAuditEvents(limit int) []models.OAuthAuditEvent {
+	if s.AuditLogger == nil {
+		return []models.OAuthAuditEvent{}
+	}
 	return s.AuditLogger.GetEvents(limit)
+}
+
+func (s *RemoteAuthService) logAuditEvent(action, remote, status, details string) {
+	if s.AuditLogger != nil {
+		s.AuditLogger.LogEvent(action, remote, status, details)
+	}
 }

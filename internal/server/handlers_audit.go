@@ -60,19 +60,33 @@ func (s *Server) handleAuditRecords(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	const maxAuditPage = 1_000_000
+	const maxAuditOffset = 1_000_000_000
+
 	page := 1
 	if pStr := q.Get("page"); pStr != "" {
 		if p, err := strconv.Atoi(pStr); err == nil && p > 0 {
-			page = p
+			if p > maxAuditPage {
+				page = maxAuditPage
+			} else {
+				page = p
+			}
 		}
 	}
 
 	offset := (page - 1) * limit
 	if oStr := q.Get("offset"); oStr != "" {
 		if o, err := strconv.Atoi(oStr); err == nil && o >= 0 {
-			offset = o
+			if o > maxAuditOffset {
+				offset = maxAuditOffset
+			} else {
+				offset = o
+			}
 			page = (offset / limit) + 1
 		}
+	}
+	if offset < 0 {
+		offset = 0
 	}
 
 	filter := audit.Filter{
@@ -179,7 +193,7 @@ func (s *Server) handleAuditReset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	backup, err := s.AuditService.Reset()
+	backup, err := s.AuditService.Reset(s.resolveActor(r))
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to reset audit ledger: %v", err))
 		return

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -203,7 +204,7 @@ func (s *AuditService) Export(format string, filter audit.Filter) ([]byte, strin
 // Reset closes the active database handle, creates a timestamped forensic backup (audit.db.bak.<timestamp>),
 // removes leftover WAL/SHM files, initializes a fresh SQLite audit database, applies schema migrations,
 // and logs a Genesis reset checkpoint event.
-func (s *AuditService) Reset() (string, error) {
+func (s *AuditService) Reset(actor ...string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -240,7 +241,12 @@ func (s *AuditService) Reset() (string, error) {
 	s.DB = newDB
 	s.DBPath = dbPath
 
-	_, _ = audit.Append(s.DB, "default", audit.ActionGenesisCheckpoint, "SYSTEM", map[string]any{
+	resetActor := "SYSTEM"
+	if len(actor) > 0 && strings.TrimSpace(actor[0]) != "" {
+		resetActor = strings.TrimSpace(actor[0])
+	}
+
+	_, _ = audit.Append(s.DB, "default", audit.ActionGenesisCheckpoint, resetActor, map[string]any{
 		"event":  "LEDGER_RESET",
 		"backup": filepath.Base(backupPath),
 		"note":   "Audit ledger reset with forensic backup rotation",

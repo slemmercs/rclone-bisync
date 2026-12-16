@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -14,10 +13,19 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/services"
 )
 
+func (s *Server) getDedupeService() *services.DedupeService {
+	s.configMu.Lock()
+	defer s.configMu.Unlock()
+	if s.DedupeService == nil {
+		s.DedupeService = services.NewDedupeService(s.Config, s.ExplorerService, s.AuditService, s.ProfileService)
+	}
+	return s.DedupeService
+}
+
 func (s *Server) handleRemoteDedupe(w http.ResponseWriter, r *http.Request) {
 	var req models.DedupeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, models.DedupeResponse{Status: "error", Error: "Invalid request payload"})
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.DedupeResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
 		return
 	}
 
@@ -183,8 +191,8 @@ func (s *Server) handleRemoteDedupe(w http.ResponseWriter, r *http.Request) {
 // handleRemoteDedupeBatch handles transactional batch resolution of staged duplicates.
 func (s *Server) handleRemoteDedupeBatch(w http.ResponseWriter, r *http.Request) {
 	var req models.DedupeBatchApplyRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, models.DedupeBatchApplyResponse{Status: "error", Error: "Invalid request payload"})
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.DedupeBatchApplyResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
 		return
 	}
 
@@ -194,12 +202,14 @@ func (s *Server) handleRemoteDedupeBatch(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if s.DedupeService == nil {
-		s.DedupeService = services.NewDedupeService(s.Config, s.ExplorerService, s.AuditService, s.ProfileService)
+	dedupeSvc := s.getDedupeService()
+	if dedupeSvc == nil {
+		writeJSON(w, http.StatusServiceUnavailable, models.DedupeBatchApplyResponse{Status: "error", Error: "Dedupe service is not available"})
+		return
 	}
 
 	localBase := s.resolveLocalPath(req.ProfileID)
-	resp, err := s.DedupeService.ExecuteDedupeBatch(r.Context(), req, localBase)
+	resp, err := dedupeSvc.ExecuteDedupeBatch(r.Context(), req, localBase)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, models.DedupeBatchApplyResponse{Status: "error", Error: err.Error()})
 		return

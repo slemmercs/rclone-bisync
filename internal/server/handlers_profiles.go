@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
@@ -47,10 +46,11 @@ func (s *Server) hydrateProfilesFromAudit(profs []*profiles.Profile) {
 
 func (s *Server) getGlobalDefaults() config.GlobalDefaults {
 	def := config.DefaultGlobalDefaults()
-	if s.Config == nil {
+	cfg := s.currentConfig()
+	if cfg == nil {
 		return def
 	}
-	g := s.Config.GlobalDefaults
+	g := cfg.GlobalDefaults
 	if g.MaxDelete < 0 {
 		g.MaxDelete = def.MaxDelete
 	}
@@ -116,19 +116,13 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var p profiles.Profile
-	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Invalid JSON payload"})
+	if err := decodeJSONBody(w, r, &p); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Invalid JSON payload: " + err.Error()})
 		return
 	}
-	if strings.Contains(p.LocalPath, "..") {
-		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Relative path traversal forbidden in local path"})
+	if err := validateProfilePathsAndFlags(&p); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: err.Error()})
 		return
-	}
-	if p.Flags.CustomFlags != "" {
-		if _, err := profiles.ValidateCustomFlags(p.Flags.CustomFlags); err != nil {
-			writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: err.Error()})
-			return
-		}
 	}
 	created, err := s.ProfileService.Create(r.Context(), &p)
 	if err != nil {
@@ -155,19 +149,13 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		profiles.Profile
 		Reason string `json:"reason"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Invalid JSON payload"})
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Invalid JSON payload: " + err.Error()})
 		return
 	}
-	if strings.Contains(req.Profile.LocalPath, "..") {
-		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Relative path traversal forbidden in local path"})
+	if err := validateProfilePathsAndFlags(&req.Profile); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: err.Error()})
 		return
-	}
-	if req.Profile.Flags.CustomFlags != "" {
-		if _, err := profiles.ValidateCustomFlags(req.Profile.Flags.CustomFlags); err != nil {
-			writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: err.Error()})
-			return
-		}
 	}
 	req.Profile.ID = id
 	updated, err := s.ProfileService.Update(r.Context(), &req.Profile, req.Reason)
@@ -215,8 +203,8 @@ func (s *Server) handleCloneProfile(w http.ResponseWriter, r *http.Request) {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Invalid JSON payload"})
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Invalid JSON payload: " + err.Error()})
 		return
 	}
 	cloned, err := s.ProfileService.Clone(r.Context(), sourceID, req.ID, req.Name)
@@ -245,8 +233,8 @@ func (s *Server) handleRollbackProfile(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		TargetVersion int `json:"target_version"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Invalid JSON payload"})
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Invalid JSON payload: " + err.Error()})
 		return
 	}
 	restored, err := s.ProfileService.Rollback(r.Context(), id, req.TargetVersion)
@@ -261,100 +249,5 @@ func (s *Server) handleRollbackProfile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  "success",
 		"profile": restored,
-	})
-}
-
-func (s *Server) handleProfileSync(w http.ResponseWriter, r *http.Request) {
-	if s.ProfileService == nil {
-		writeJSON(w, http.StatusServiceUnavailable, models.ErrorResponse{Status: "error", Error: "Profile service not initialized"})
-		return
-	}
-	id := r.PathValue("id")
-	var req struct {
-		Force             bool   `json:"force"`
-		Resync            bool   `json:"resync"`
-		DryRun            bool   `json:"dry_run"`
-		ConfirmationToken string `json:"confirmation_token,omitempty"`
-		ConfirmResync     bool   `json:"confirm_resync,omitempty"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-
-	prof, err := s.ProfileService.Get(id)
-	if err != nil {
-		status := http.StatusNotFound
-		writeJSON(w, status, models.ErrorResponse{Status: "error", Error: err.Error()})
-		return
-	}
-
-	// Detect if profile has never run a baseline sync and resync wasn't requested
-	if (prof.State.LastSync == nil || prof.State.LastSync.IsZero()) && !req.Resync {
-		origin := s.resolveActor(r)
-		if origin == "USER" {
-			origin = "dashboard"
-		}
-		if l := s.getLogger(); l != nil {
-			_ = l.RecordSyncRun(models.BisyncLogEntry{
-				Time:      time.Now().Format(time.RFC3339),
-				Level:     "notice",
-				Type:      "sync",
-				ProfileID: id,
-				Status:    "REQUIRES_RESYNC",
-				Msg:       fmt.Sprintf("[%s] Profile has never been synchronized. Initial synchronization requires --resync confirmation to establish baseline listings.", id),
-				Origin:    origin,
-			})
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"status":          "requires_resync",
-			"requires_resync": true,
-			"msg":             fmt.Sprintf("Profile %q has never been synchronized. Initial synchronization requires --resync to establish baseline listings.", id),
-			"profile_id":      id,
-		})
-		return
-	}
-
-	opts := profiles.SyncOptions{
-		Force:             req.Force,
-		Resync:            req.Resync,
-		DryRun:            req.DryRun,
-		ConfirmationToken: req.ConfirmationToken,
-		ConfirmResync:     req.ConfirmResync,
-		Origin:            "dashboard",
-	}
-	err = s.ProfileService.TriggerSyncWithOptions(r.Context(), id, opts)
-	if err != nil {
-		var gateErr *profiles.ResyncGateError
-		if errors.As(err, &gateErr) {
-			writeJSON(w, http.StatusOK, gateErr.Response)
-			return
-		}
-		status := http.StatusInternalServerError
-		if errors.Is(err, profiles.ErrProfileNotActive) || errors.Is(err, profiles.ErrProfileNotFound) {
-			status = http.StatusNotFound
-		} else if errors.Is(err, profiles.ErrSyncInProgress) {
-			status = http.StatusConflict
-		}
-		writeJSON(w, status, models.ErrorResponse{Status: "error", Error: err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status": "success",
-		"msg":    fmt.Sprintf("Sync triggered for profile %s", id),
-	})
-}
-
-func (s *Server) handleProfileHistory(w http.ResponseWriter, r *http.Request) {
-	if s.ProfileService == nil {
-		writeJSON(w, http.StatusServiceUnavailable, models.ErrorResponse{Status: "error", Error: "Profile service not initialized"})
-		return
-	}
-	id := r.PathValue("id")
-	history, err := s.ProfileService.GetHistory(id)
-	if err != nil {
-		writeJSON(w, http.StatusNotFound, models.ErrorResponse{Status: "error", Error: err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status":  "success",
-		"history": history,
 	})
 }

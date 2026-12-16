@@ -86,6 +86,15 @@ func TestRemoteAuthService_GetAuthStatusAndCaching(t *testing.T) {
 	if atomic.LoadInt32(&requestCount) <= countBeforeForce {
 		t.Fatal("expected request count to increase on force refresh")
 	}
+
+	// 5. StopOAuth invalidates cache
+	_ = svc.StopOAuth(ctx)
+	svc.mu.Lock()
+	if !svc.cachedStatusTime.IsZero() {
+		t.Fatal("expected cachedStatusTime to be zero after StopOAuth")
+	}
+	svc.mu.Unlock()
+
 }
 
 func TestRemoteAuthService_NewServiceDefaultClient(t *testing.T) {

@@ -217,3 +217,68 @@ func (c *Container) RecordDegradedSubsystem(subsystem, reason string) {
 		c.Logger.Warn(fmt.Sprintf("subsystem degraded: [%s] %s", subsystem, reason))
 	}
 }
+
+// GetConfig returns a thread-safe snapshot of the current configuration.
+func (c *Container) GetConfig() *config.Config {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.Config
+}
+
+// UpdateConfig updates the container's configuration and propagates it to all non-nil domain services.
+func (c *Container) UpdateConfig(next *config.Config) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if next == nil {
+		return
+	}
+	c.Config = next
+	if c.Logger != nil {
+		c.Logger.SetDebug(next.DebugMode)
+	}
+	if c.SyncService != nil {
+		c.SyncService.Config = next
+	}
+	if c.TelemetryService != nil {
+		c.TelemetryService.Config = next
+	}
+	if c.CanaryService != nil {
+		c.CanaryService.Config = next
+	}
+	if c.DeletionService != nil {
+		c.DeletionService.Config = next
+	}
+	if c.ExplorerService != nil {
+		c.ExplorerService.Config = next
+	}
+	if c.ReviewService != nil {
+		c.ReviewService.Config = next
+	}
+	if c.CoreService != nil {
+		c.CoreService.Config = next
+	}
+	if c.ConfigEncryptionService != nil {
+		c.ConfigEncryptionService.Config = next
+	}
+	if c.AuthService != nil {
+		c.AuthService.Config = next
+	}
+	if c.HasherService != nil {
+		c.HasherService.Config = next
+	}
+	if c.CryptService != nil {
+		c.CryptService.Config = next
+	}
+	if c.DedupeService != nil {
+		c.DedupeService.Config = next
+	}
+	if c.RemoteWizardService != nil {
+		c.RemoteWizardService.Config = next
+	}
+	if c.IntegrityService != nil {
+		c.IntegrityService.Config = next
+	}
+	if c.FilterSimulatorService != nil {
+		c.FilterSimulatorService.Config = next
+	}
+}

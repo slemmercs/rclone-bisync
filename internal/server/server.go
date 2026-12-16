@@ -6,10 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -26,6 +23,7 @@ import (
 )
 
 type Server struct {
+	inflightMu              sync.RWMutex
 	configMu                sync.RWMutex
 	Container               *app.Container
 	Config                  *config.Config
@@ -164,23 +162,66 @@ func (s *Server) getLogger() *logger.Logger {
 	return nil
 }
 
-func (s *Server) validateAPIKey(r *http.Request) bool {
-	if s.Config == nil || s.Config.DashboardAPIKey == "" {
-		return false
+func (s *Server) propagateConfigLocked(next *config.Config) {
+	s.Config = next
+	if s.Container != nil {
+		s.Container.UpdateConfig(next)
+		return
 	}
-	expectedKey := s.Config.DashboardAPIKey
-	if apiKey := strings.TrimSpace(r.Header.Get("X-API-Key")); apiKey != "" {
-		return apiKey == expectedKey
+	if s.SyncService != nil {
+		s.SyncService.Config = next
 	}
-	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
-	if strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
-		token := strings.TrimSpace(authHeader[7:])
-		return token == expectedKey
+	if s.TelemetryService != nil {
+		s.TelemetryService.Config = next
 	}
-	return false
+	if s.CanaryService != nil {
+		s.CanaryService.Config = next
+	}
+	if s.DeletionService != nil {
+		s.DeletionService.Config = next
+	}
+	if s.ExplorerService != nil {
+		s.ExplorerService.Config = next
+	}
+	if s.ReviewService != nil {
+		s.ReviewService.Config = next
+	}
+	if s.CoreService != nil {
+		s.CoreService.Config = next
+	}
+	if s.ConfigEncryptionService != nil {
+		s.ConfigEncryptionService.Config = next
+	}
+	if s.AuthService != nil {
+		s.AuthService.Config = next
+	}
+	if s.RemoteWizardService != nil {
+		s.RemoteWizardService.Config = next
+	}
+	if s.DedupeService != nil {
+		s.DedupeService.Config = next
+	}
+	if s.HasherService != nil {
+		s.HasherService.Config = next
+	}
+	if s.CryptService != nil {
+		s.CryptService.Config = next
+	}
+	if s.IntegrityService != nil {
+		s.IntegrityService.Config = next
+	}
+	if s.FilterSimulatorService != nil {
+		s.FilterSimulatorService.Config = next
+	}
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	isConfigUpdate := r.Method == http.MethodPut && r.URL.Path == "/api/config"
+	if !isConfigUpdate {
+		s.inflightMu.RLock()
+		defer s.inflightMu.RUnlock()
+	}
+
 	start := time.Now()
 	actor := s.resolveActor(r)
 	r = r.WithContext(security.ContextWithActor(r.Context(), actor))
@@ -203,7 +244,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		)
 	}()
 
-	isMutating := r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodDelete || r.Method == http.MethodPatch
+	isMutating := r.Method == http.MethodPost || r.Method == http.MethodPut ||
+		r.Method == http.MethodDelete || r.Method == http.MethodPatch
 
 	// 1. Host header validation: block DNS rebinding attacks against local/private control plane
 	if !isAllowedHost(r) {
@@ -211,9 +253,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 2. Cross-site request forgery & Sec-Fetch-Site guard for /api/ routes
+	// 2. Security perimeter for /api/ routes
 	if strings.HasPrefix(r.URL.Path, "/api/") {
-		hasValidAPIKey := s.validateAPIKey(r)
+		cfg := s.currentConfig()
+		hasValidAPIKey := s.validateAPIKey(r, cfg)
 		secFetchSite := r.Header.Get("Sec-Fetch-Site")
 
 		// Block cross-site browser requests to API endpoints unless authenticated via API key
@@ -222,156 +265,39 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if isMutating {
-			if s.Config != nil && s.Config.DashboardAPIKey != "" && !hasValidAPIKey {
-				writeJSONError(sw, http.StatusUnauthorized, "Unauthorized: Invalid or missing API key.")
+		// When DashboardAPIKey is configured, all /api/* requests strictly require authentication.
+		// Exemption: Direct loopback GET /api/health probes for container/systemd healthchecks (ADR-020).
+		if cfg != nil && cfg.DashboardAPIKey != "" {
+			if !hasValidAPIKey {
+				if !s.isDirectLoopbackHealthProbe(r) {
+					writeJSONError(sw, http.StatusUnauthorized, "Unauthorized: Invalid or missing API key.")
+					return
+				}
+			}
+		}
+
+		// CSRF & Origin checks for unauthenticated mutating requests (when API key is not configured)
+		if isMutating && !hasValidAPIKey {
+			if r.Header.Get("X-Dashboard-Request") != "1" {
+				writeJSONError(sw, http.StatusForbidden, "Security policy violation: Missing required X-Dashboard-Request header.")
 				return
 			}
 
-			// CSRF & Security middleware (required for non-API-key requests)
-			if !hasValidAPIKey {
-				if r.Header.Get("X-Dashboard-Request") != "1" {
-					writeJSONError(sw, http.StatusForbidden, "Security policy violation: Missing required X-Dashboard-Request header.")
-					return
-				}
+			origin := r.Header.Get("Origin")
+			if origin != "" && !isAllowedOrigin(origin) {
+				writeJSONError(sw, http.StatusForbidden, fmt.Sprintf("Security policy violation: Untrusted request origin '%s'.", origin))
+				return
+			}
 
-				origin := r.Header.Get("Origin")
-				if origin != "" && !isAllowedOrigin(origin) {
-					writeJSONError(sw, http.StatusForbidden, fmt.Sprintf("Security policy violation: Untrusted request origin '%s'.", origin))
-					return
-				}
-
-				referer := r.Header.Get("Referer")
-				if referer != "" && !isAllowedOrigin(referer) {
-					writeJSONError(sw, http.StatusForbidden, "Security policy violation: Untrusted request referer.")
-					return
-				}
+			referer := r.Header.Get("Referer")
+			if referer != "" && !isAllowedOrigin(referer) {
+				writeJSONError(sw, http.StatusForbidden, "Security policy violation: Untrusted request referer.")
+				return
 			}
 		}
 	}
 
 	s.Mux.ServeHTTP(sw, r)
-}
-
-func isAllowedHost(r *http.Request) bool {
-	if r == nil {
-		return false
-	}
-	rawHost := r.Host
-	if rawHost == "" {
-		// In Go unit tests and synthetic in-memory requests, r.Host is omitted and r.RemoteAddr is empty.
-		// Real HTTP network requests processed by net/http always have r.RemoteAddr populated.
-		return r.RemoteAddr == ""
-	}
-	host := strings.TrimSpace(rawHost)
-	hostname, _, err := net.SplitHostPort(host)
-	if err != nil {
-		hostname = host
-	}
-	hostname = strings.Trim(hostname, "[]")
-	if hostname == "" {
-		return false
-	}
-
-	// Localhost, RFC 6761 .localhost special-use TLD (e.g. bisync.localhost), mDNS/LAN domains, and RFC 2606 test domains
-	if hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") ||
-		strings.HasSuffix(hostname, ".local") || strings.HasSuffix(hostname, ".lan") ||
-		hostname == "example.com" || strings.HasSuffix(hostname, ".example.com") {
-		return true
-	}
-
-	// Operator-configured reverse-proxy hostnames (PUBLIC_HOST, ALLOWED_HOSTS)
-	if isConfiguredHost(hostname) {
-		return true
-	}
-
-	ip := net.ParseIP(hostname)
-	if ip != nil {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
-			return true
-		}
-		// Carrier-grade NAT (100.64.0.0/10) for Tailscale homelab mesh networks
-		if ip4 := ip.To4(); ip4 != nil {
-			if ip4[0] == 100 && (ip4[1]&0xc0) == 64 {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-func isAllowedOrigin(rawURL string) bool {
-	if rawURL == "" {
-		return true
-	}
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return false
-	}
-	hostname := u.Hostname()
-	if hostname == "" {
-		return false
-	}
-	if hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") ||
-		strings.HasSuffix(hostname, ".local") || strings.HasSuffix(hostname, ".lan") ||
-		hostname == "example.com" || strings.HasSuffix(hostname, ".example.com") {
-		return true
-	}
-
-	// Operator-configured reverse-proxy hostnames (PUBLIC_HOST, ALLOWED_HOSTS)
-	if isConfiguredHost(hostname) {
-		return true
-	}
-
-	ip := net.ParseIP(hostname)
-	if ip != nil {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
-			return true
-		}
-		// Carrier-grade NAT (100.64.0.0/10) for Tailscale homelab mesh networks
-		if ip4 := ip.To4(); ip4 != nil {
-			if ip4[0] == 100 && (ip4[1]&0xc0) == 64 {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-// isConfiguredHost checks if a hostname matches operator-configured reverse-proxy domains via PUBLIC_HOST or ALLOWED_HOSTS.
-func isConfiguredHost(hostname string) bool {
-	if pubHost := strings.TrimSpace(os.Getenv("PUBLIC_HOST")); pubHost != "" {
-		pubHost = strings.Trim(pubHost, "[]")
-		pubName, _, err := net.SplitHostPort(pubHost)
-		if err != nil {
-			pubName = pubHost
-		}
-		if strings.EqualFold(hostname, pubName) {
-			return true
-		}
-	}
-	if allowed := os.Getenv("ALLOWED_HOSTS"); allowed != "" {
-		for _, h := range strings.Split(allowed, ",") {
-			h = strings.TrimSpace(h)
-			if h == "" {
-				continue
-			}
-			h = strings.Trim(h, "[]")
-			hName, _, err := net.SplitHostPort(h)
-			if err != nil {
-				hName = h
-			}
-			if strings.EqualFold(hostname, hName) {
-				return true
-			}
-			if strings.HasPrefix(hName, "*.") && strings.HasSuffix(strings.ToLower(hostname), strings.ToLower(hName[1:])) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func writeJSON(w http.ResponseWriter, statusCode int, data interface{}) {

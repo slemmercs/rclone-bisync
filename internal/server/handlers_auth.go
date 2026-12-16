@@ -1,15 +1,24 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/slemmercs/rclone-bisync/internal/models"
+	"github.com/slemmercs/rclone-bisync/internal/remoteauth"
 )
 
 func (s *Server) handleRemotes(w http.ResponseWriter, r *http.Request) {
+	if s.TelemetryService == nil {
+		writeJSON(w, http.StatusOK, models.RemotesResponse{
+			Remotes: []map[string]interface{}{},
+			Count:   0,
+			Summary: map[string]interface{}{},
+			Error:   "telemetry service is not available",
+		})
+		return
+	}
 	refresh := r.URL.Query().Get("refresh") == "true"
 	summary, err := s.TelemetryService.GetRemotesSummaryCached(r.Context(), refresh)
 	if err != nil {
@@ -47,8 +56,8 @@ func (s *Server) handleRemoteReconnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
-	if strings.TrimSpace(name) == "" {
-		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Remote name parameter required"})
+	if err := remoteauth.ValidateRemoteName(name); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: err.Error()})
 		return
 	}
 
@@ -66,8 +75,8 @@ func (s *Server) handleRemoteReconnectCancel(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	name := r.PathValue("name")
-	if strings.TrimSpace(name) == "" {
-		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Remote name parameter required"})
+	if err := remoteauth.ValidateRemoteName(name); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: err.Error()})
 		return
 	}
 
@@ -86,14 +95,14 @@ func (s *Server) handleRemoteCredentials(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	name := r.PathValue("name")
-	if strings.TrimSpace(name) == "" {
-		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Remote name parameter required"})
+	if err := remoteauth.ValidateRemoteName(name); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: err.Error()})
 		return
 	}
 
 	var req models.UpdateCredentialsRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Invalid request payload"})
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
 		return
 	}
 
@@ -122,6 +131,10 @@ func (s *Server) handleRemotesAuthCheck(w http.ResponseWriter, r *http.Request) 
 
 	targetRemote := strings.TrimSpace(r.URL.Query().Get("remote"))
 	if targetRemote != "" {
+		if err := remoteauth.ValidateRemoteName(targetRemote); err != nil {
+			writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: err.Error()})
+			return
+		}
 		targetRemote = strings.TrimRight(targetRemote, ":")
 		_, _ = s.AuthService.ValidateRemote(r.Context(), targetRemote)
 		res, err := s.AuthService.GetAuthStatusCached(r.Context(), true)
@@ -147,8 +160,8 @@ func (s *Server) handleRemoteValidate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
-	if strings.TrimSpace(name) == "" {
-		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Remote name parameter required"})
+	if err := remoteauth.ValidateRemoteName(name); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: err.Error()})
 		return
 	}
 

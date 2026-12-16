@@ -824,3 +824,43 @@ func TestHandleBrowseCompare(t *testing.T) {
 		t.Errorf("expected error for <2 items, got: %+v", resFew)
 	}
 }
+
+func TestExplorerHandlers_ValidationAndNilGuards(t *testing.T) {
+	srv, _, _ := setupTestServerWithProfilesAndExplorer(t)
+
+	// 1. handleBrowse with malformed JSON
+	req := httptest.NewRequest(http.MethodPost, "/api/browse", bytes.NewReader([]byte("{bad-json")))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Dashboard-Request", "1")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for bad json in browse, got %d", rec.Code)
+	}
+
+	// 2. handleProvisionCanary with malformed JSON
+	reqCanary := httptest.NewRequest(http.MethodPost, "/api/browse/canary", bytes.NewReader([]byte("{bad-json")))
+	reqCanary.Header.Set("Content-Type", "application/json")
+	reqCanary.Header.Set("X-Dashboard-Request", "1")
+	recCanary := httptest.NewRecorder()
+	srv.ServeHTTP(recCanary, reqCanary)
+	if recCanary.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for bad json in canary provision, got %d", recCanary.Code)
+	}
+
+	// 3. handleExplorerUpload with nil ExplorerService
+	srvNil := NewServer(&config.Config{}, nil, nil)
+	srvNil.ExplorerService = nil
+	reqUpload := httptest.NewRequest(http.MethodPost, "/api/explorer/upload", nil)
+	reqUpload.Header.Set("X-Dashboard-Request", "1")
+	recUpload := httptest.NewRecorder()
+	srvNil.ServeHTTP(recUpload, reqUpload)
+	if recUpload.Code != http.StatusOK {
+		t.Fatalf("expected 200 with error status, got %d", recUpload.Code)
+	}
+	var upResp models.UploadResponse
+	_ = json.Unmarshal(recUpload.Body.Bytes(), &upResp)
+	if upResp.Status != "error" || !strings.Contains(upResp.Error, "Explorer service not initialized") {
+		t.Fatalf("expected Explorer service not initialized, got %+v", upResp)
+	}
+}

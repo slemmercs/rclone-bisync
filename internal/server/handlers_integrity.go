@@ -1,7 +1,8 @@
 package server
 
 import (
-	"encoding/json"
+	"errors"
+
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -23,8 +24,9 @@ func (s *Server) handleProfileVerify(w http.ResponseWriter, r *http.Request) {
 
 	id := r.PathValue("id")
 	var req models.IntegrityCheckRequest
-	if r.Body != nil {
-		_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := decodeOptionalJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
+		return
 	}
 	if req.ProfileID == "" {
 		req.ProfileID = id
@@ -78,7 +80,7 @@ func (s *Server) handleProfileFilterSimulate(w http.ResponseWriter, r *http.Requ
 
 	id := r.PathValue("id")
 	var req models.FilterSimulationRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
 			Status: "error",
 			Error:  fmt.Sprintf("Invalid request body: %v", err),
@@ -144,7 +146,7 @@ func (s *Server) handleFilterSimulate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.FilterSimulationRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSONBody(w, r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
 			Status: "error",
 			Error:  fmt.Sprintf("Invalid request body: %v", err),
@@ -221,15 +223,25 @@ func (s *Server) handleProfileResyncPreview(w http.ResponseWriter, r *http.Reque
 	}
 
 	id := r.PathValue("id")
+	origin := s.resolveActor(r)
+	if origin == "USER" {
+		origin = "dashboard"
+	}
 	opts := profiles.SyncOptions{
 		Resync: true,
 		DryRun: true,
-		Origin: s.resolveActor(r),
+		Origin: origin,
 	}
 
 	err := s.ProfileService.TriggerSyncWithOptions(r.Context(), id, opts)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, models.ErrorResponse{
+		status := http.StatusInternalServerError
+		if errors.Is(err, profiles.ErrProfileNotFound) || errors.Is(err, profiles.ErrProfileNotActive) {
+			status = http.StatusNotFound
+		} else if errors.Is(err, profiles.ErrSyncInProgress) {
+			status = http.StatusConflict
+		}
+		writeJSON(w, status, models.ErrorResponse{
 			Status: "error",
 			Error:  err.Error(),
 		})

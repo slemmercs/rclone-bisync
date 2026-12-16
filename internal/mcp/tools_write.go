@@ -100,6 +100,10 @@ func (s *Server) handleTriggerSync(ctx context.Context, req mcp.CallToolRequest)
 		return mcp.NewToolResultError("ProfileService is not initialized"), nil
 	}
 
+	if s.container.ReviewService != nil && s.container.ReviewService.HasBlockingReview(profileID) {
+		return mcp.NewToolResultError(fmt.Sprintf("sync blocked for profile %q: unresolved interactive review session requires action. Review pending deletions/conflicts or dismiss the session.", profileID)), nil
+	}
+
 	opts := profiles.SyncOptions{
 		Force:             force,
 		Resync:            resync,

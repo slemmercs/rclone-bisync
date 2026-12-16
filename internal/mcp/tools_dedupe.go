@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -22,6 +23,31 @@ func (s *Server) handleDedupeByHash(ctx context.Context, req mcp.CallToolRequest
 	}
 
 	path := req.GetString("path", "")
+	if hasPathTraversal(path) || strings.HasPrefix(strings.TrimSpace(path), "-") {
+		return mcp.NewToolResultError("path traversal forbidden"), nil
+	}
+
+	profileID := req.GetString("profile_id", "")
+	if profileID != "" {
+		effPath, pErr := s.validateRemoteScope(profileID, remote, path)
+		if pErr != nil {
+			return mcp.NewToolResultError(pErr.Error()), nil
+		}
+		path = effPath
+	}
+
+	if strings.EqualFold(remote, "local") {
+		localBase := s.resolveLocalPath(profileID)
+		if localBase != "" {
+			cleanBase := filepath.Clean(localBase)
+			target := filepath.Join(cleanBase, path)
+			rel, err := filepath.Rel(cleanBase, target)
+			if err != nil || strings.HasPrefix(rel, "..") {
+				return mcp.NewToolResultError("path traversal forbidden outside local directory jail"), nil
+			}
+		}
+	}
+
 	mode := strings.ToLower(strings.TrimSpace(req.GetString("mode", "oldest")))
 	if mode == "" {
 		mode = "oldest"

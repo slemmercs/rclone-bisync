@@ -1,7 +1,12 @@
 package server
 
 import (
+	"bufio"
+	"errors"
+	"io"
+
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,11 +14,63 @@ import (
 	"strings"
 	"time"
 
+	"github.com/slemmercs/rclone-bisync/internal/core/logger"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 	"github.com/slemmercs/rclone-bisync/internal/services"
 )
 
+func streamRedactedLog(w http.ResponseWriter, rootPath, filename, downloadFilename, missingError string) {
+	root, err := os.OpenRoot(rootPath)
+	if err != nil {
+		writeJSON(w, http.StatusOK, models.ErrorResponse{Status: "error", Error: missingError})
+		return
+	}
+	defer root.Close()
+
+	file, err := root.Open(filename)
+	if err != nil {
+		writeJSON(w, http.StatusOK, models.ErrorResponse{Status: "error", Error: missingError})
+		return
+	}
+	defer file.Close()
+
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", downloadFilename))
+
+	reader := bufio.NewReaderSize(file, 64*1024)
+	flusher, _ := w.(http.Flusher)
+	lines := 0
+	for {
+		line, err := reader.ReadString('\n')
+		if len(line) > 0 {
+			trimmed := strings.TrimRight(line, "\r\n")
+			masked := logger.MaskLine(trimmed)
+			_, _ = w.Write([]byte(masked + "\n"))
+			lines++
+			if flusher != nil && lines%50 == 0 {
+				flusher.Flush()
+			}
+		}
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				_, _ = w.Write([]byte(fmt.Sprintf("[bisync-hub: log stream error: %v]\n", err)))
+			}
+			break
+		}
+	}
+	if flusher != nil {
+		flusher.Flush()
+	}
+}
+
 func (s *Server) handleDaemonHealth(w http.ResponseWriter, r *http.Request) {
+	if s.TelemetryService == nil {
+		writeJSON(w, http.StatusOK, models.DaemonHealthResponse{
+			Status: "offline",
+		})
+		return
+	}
 	health := s.TelemetryService.GetDaemonHealth(r.Context())
 	statusStr, _ := health["status"].(string)
 	latency, _ := health["response_time_ms"].(float64)
@@ -34,24 +91,23 @@ func (s *Server) handleMCPStatus(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleRawBisyncLog(w http.ResponseWriter, r *http.Request) {
-	if _, err := os.Stat(s.Config.LogFile); os.IsNotExist(err) {
+	cfg := s.currentConfig()
+	if cfg == nil || cfg.LogFile == "" {
 		writeJSON(w, http.StatusOK, models.ErrorResponse{Status: "error", Error: "Log file not found"})
 		return
 	}
-	w.Header().Set("Content-Type", "text/plain")
-	w.Header().Set("Content-Disposition", "attachment; filename=bisync.log")
-	http.ServeFile(w, r, s.Config.LogFile)
+	dir := filepath.Dir(cfg.LogFile)
+	base := filepath.Base(cfg.LogFile)
+	streamRedactedLog(w, dir, base, "bisync.log", "Log file not found")
 }
 
 func (s *Server) handleRawDaemonLog(w http.ResponseWriter, r *http.Request) {
-	daemonLog := filepath.Join(s.Config.BaseDir, "rclone-daemon.log")
-	if _, err := os.Stat(daemonLog); os.IsNotExist(err) {
+	cfg := s.currentConfig()
+	if cfg == nil || cfg.BaseDir == "" {
 		writeJSON(w, http.StatusOK, models.ErrorResponse{Status: "error", Error: "Daemon log file not found"})
 		return
 	}
-	w.Header().Set("Content-Type", "text/plain")
-	w.Header().Set("Content-Disposition", "attachment; filename=rclone-daemon.log")
-	http.ServeFile(w, r, daemonLog)
+	streamRedactedLog(w, cfg.BaseDir, "rclone-daemon.log", "rclone-daemon.log", "Daemon log file not found")
 }
 
 func (s *Server) handleDaemonLogs(w http.ResponseWriter, r *http.Request) {
@@ -100,10 +156,18 @@ func (s *Server) handleDaemonLogs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	cfg := s.currentConfig()
+	logFile := ""
+	baseDir := ""
+	if cfg != nil {
+		logFile = cfg.LogFile
+		baseDir = cfg.BaseDir
+	}
+
 	// 1. Deduplication runs: query bisync.log directly for run_id
 	if runID != "" && strings.HasPrefix(runID, "dedupe-") {
-		if s.LogService != nil {
-			logs, err := s.LogService.FilterLogsByRunID(s.Config.LogFile, runID, limit)
+		if s.LogService != nil && logFile != "" {
+			logs, err := s.LogService.FilterLogsByRunID(logFile, runID, limit)
 			if err != nil {
 				writeJSON(w, http.StatusOK, models.DaemonLogsResponse{
 					RunID: runID,
@@ -128,8 +192,8 @@ func (s *Server) handleDaemonLogs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. Correlated sync run without explicit timestamps: resolve window from bisync.log
-	if runID != "" && startTime.IsZero() && s.LogService != nil {
-		if st, et, found := s.LogService.GetRunTimeWindow(s.Config.LogFile, runID); found {
+	if runID != "" && startTime.IsZero() && s.LogService != nil && logFile != "" {
+		if st, et, found := s.LogService.GetRunTimeWindow(logFile, runID); found {
 			startTime = st
 			endTime = et
 		}
@@ -137,8 +201,8 @@ func (s *Server) handleDaemonLogs(w http.ResponseWriter, r *http.Request) {
 
 	// 3. If a specific run_id was requested but no time window could be resolved:
 	// do NOT fall back to unfiltered tail of all previous daemon runs.
-	if runID != "" && startTime.IsZero() && s.LogService != nil {
-		directLogs, _ := s.LogService.FilterLogsByRunID(s.Config.LogFile, runID, limit)
+	if runID != "" && startTime.IsZero() && s.LogService != nil && logFile != "" {
+		directLogs, _ := s.LogService.FilterLogsByRunID(logFile, runID, limit)
 		if directLogs == nil {
 			directLogs = []string{}
 		}
@@ -162,7 +226,18 @@ func (s *Server) handleDaemonLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	daemonLog := filepath.Join(s.Config.BaseDir, "rclone-daemon.log")
+	if baseDir == "" {
+		writeJSON(w, http.StatusOK, models.DaemonLogsResponse{
+			RunID:      runID,
+			JobID:      jobID,
+			Count:      0,
+			Logs:       []string{},
+			Correlated: !startTime.IsZero(),
+		})
+		return
+	}
+
+	daemonLog := filepath.Join(baseDir, "rclone-daemon.log")
 	if _, err := os.Stat(daemonLog); os.IsNotExist(err) {
 		writeJSON(w, http.StatusOK, models.DaemonLogsResponse{
 			RunID:      runID,
@@ -199,6 +274,10 @@ func (s *Server) handleDaemonLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTelemetry(w http.ResponseWriter, r *http.Request) {
+	if s.TelemetryService == nil {
+		writeJSON(w, http.StatusOK, models.TelemetryResponse{})
+		return
+	}
 	limit := 40
 	if qLimit := r.URL.Query().Get("limit"); qLimit != "" {
 		if parsed, err := strconv.Atoi(qLimit); err == nil && parsed > 0 {
@@ -270,8 +349,8 @@ func (s *Server) handleBisyncLogs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logFile := ""
-	if s.Config != nil {
-		logFile = s.Config.LogFile
+	if cfg := s.currentConfig(); cfg != nil {
+		logFile = cfg.LogFile
 	}
 
 	res := services.TailJSONLogPaginatedFiltered(logFile, page, limit, filter)
