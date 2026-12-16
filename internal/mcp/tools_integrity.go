@@ -82,8 +82,8 @@ func (s *Server) handleSimulateFilters(ctx context.Context, req mcp.CallToolRequ
 	}
 
 	subpath := req.GetString("subpath", "")
-	if strings.Contains(subpath, "..") {
-		return mcp.NewToolResultError("subpath traversal forbidden"), nil
+	if hasPathTraversal(subpath) || strings.HasPrefix(strings.TrimSpace(subpath), "-") {
+		return mcp.NewToolResultError("subpath traversal or leading hyphen forbidden"), nil
 	}
 	remoteSide := req.GetBool("remote_side", false)
 

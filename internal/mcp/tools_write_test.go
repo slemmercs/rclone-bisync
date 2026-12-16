@@ -480,3 +480,71 @@ func TestWriteTools_ResolveReviewConfirmation(t *testing.T) {
 		t.Fatalf("unexpected error with valid token: %v", res)
 	}
 }
+
+func TestMCP_AdversarialBoundaries(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := &config.Config{
+		BaseDir:      tmpDir,
+		ProfilesFile: filepath.Join(tmpDir, "profiles.json"),
+		LogFile:      filepath.Join(tmpDir, "bisync.log"),
+	}
+	appContainer, err := app.NewContainer(cfg)
+	if err != nil {
+		t.Fatalf("failed to create container: %v", err)
+	}
+	srv, err := NewServer(appContainer, ServerConfig{})
+	if err != nil {
+		t.Fatalf("failed to create server: %v", err)
+	}
+	ctx := context.Background()
+
+	// 1. Dedupe with path traversal & leading dash
+	res, err := srv.handleDedupeByHash(ctx, mcp.CallToolRequest{
+		Params: mcp.CallToolParams{
+			Arguments: map[string]any{
+				"remote": "local",
+				"path":   "-flag-injection",
+			},
+		},
+	})
+	if err != nil || !res.IsError {
+		t.Fatalf("expected error on leading dash in dedupe path, got: %v", res)
+	}
+
+	res, err = srv.handleDedupeByHash(ctx, mcp.CallToolRequest{
+		Params: mcp.CallToolParams{
+			Arguments: map[string]any{
+				"remote": "local",
+				"path":   "foo/../../etc",
+			},
+		},
+	})
+	if err != nil || !res.IsError {
+		t.Fatalf("expected error on traversal in dedupe path, got: %v", res)
+	}
+
+	// 2. Simulate filters with subpath traversal & leading dash
+	res, err = srv.handleSimulateFilters(ctx, mcp.CallToolRequest{
+		Params: mcp.CallToolParams{
+			Arguments: map[string]any{
+				"profile_id": "prof-test",
+				"subpath":    "-dash-path",
+			},
+		},
+	})
+	if err != nil || !res.IsError {
+		t.Fatalf("expected error on leading dash in simulate filters subpath, got: %v", res)
+	}
+
+	res, err = srv.handleSimulateFilters(ctx, mcp.CallToolRequest{
+		Params: mcp.CallToolParams{
+			Arguments: map[string]any{
+				"profile_id": "prof-test",
+				"subpath":    "a/../../b",
+			},
+		},
+	})
+	if err != nil || !res.IsError {
+		t.Fatalf("expected error on traversal in simulate filters subpath, got: %v", res)
+	}
+}

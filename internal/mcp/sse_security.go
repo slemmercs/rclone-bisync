@@ -58,12 +58,6 @@ func (s *Server) wrapSSESecurity(next http.Handler) http.Handler {
 				}
 			}
 			if !authorized {
-				qKey := strings.TrimSpace(r.URL.Query().Get("api_key"))
-				if qKey != "" {
-					authorized = subtle.ConstantTimeCompare([]byte(qKey), []byte(expectedKey)) == 1
-				}
-			}
-			if !authorized {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusUnauthorized)
 				_, _ = w.Write([]byte(`{"error":"Unauthorized: valid API key required"}`))

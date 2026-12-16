@@ -23,7 +23,7 @@ func (s *Server) handleDedupeByHash(ctx context.Context, req mcp.CallToolRequest
 	}
 
 	path := req.GetString("path", "")
-	if strings.Contains(path, "..") {
+	if hasPathTraversal(path) || strings.HasPrefix(strings.TrimSpace(path), "-") {
 		return mcp.NewToolResultError("path traversal forbidden"), nil
 	}
 

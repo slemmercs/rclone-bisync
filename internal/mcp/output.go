@@ -3,6 +3,7 @@ package mcp
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -42,12 +43,14 @@ func jsonResult(data any) (*mcp.CallToolResult, error) {
 
 	masked := logger.MaskLine(string(b))
 	if token != "" {
-		masked = strings.ReplaceAll(masked, `"token":"`+security.RedactedString+`"`, `"token":"`+token+`"`)
-		masked = strings.ReplaceAll(masked, `"token": "`+security.RedactedString+`"`, `"token": "`+token+`"`)
+		quoted, _ := json.Marshal(token)
+		masked = strings.ReplaceAll(masked, `"token":"`+security.RedactedString+`"`, `"token":`+string(quoted))
+		masked = strings.ReplaceAll(masked, `"token": "`+security.RedactedString+`"`, `"token": `+string(quoted))
 	}
 	if ticketID != "" {
-		masked = strings.ReplaceAll(masked, `"ticket_id":"`+security.RedactedString+`"`, `"ticket_id":"`+ticketID+`"`)
-		masked = strings.ReplaceAll(masked, `"ticket_id": "`+security.RedactedString+`"`, `"ticket_id": "`+ticketID+`"`)
+		quoted, _ := json.Marshal(ticketID)
+		masked = strings.ReplaceAll(masked, `"ticket_id":"`+security.RedactedString+`"`, `"ticket_id":`+string(quoted))
+		masked = strings.ReplaceAll(masked, `"ticket_id": "`+security.RedactedString+`"`, `"ticket_id": `+string(quoted))
 	}
 
 	return mcp.NewToolResultText(masked), nil
@@ -68,4 +71,15 @@ func jsonResourceContents(uri string, data any) ([]mcp.ResourceContents, error) 
 			Text:     masked,
 		},
 	}, nil
+}
+
+// hasPathTraversal checks if a path contains any ".." segment.
+func hasPathTraversal(p string) bool {
+	clean := filepath.ToSlash(p)
+	for _, part := range strings.Split(clean, "/") {
+		if part == ".." {
+			return true
+		}
+	}
+	return false
 }
