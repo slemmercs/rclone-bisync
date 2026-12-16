@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -32,8 +31,8 @@ func (s *Server) handleSetConfigEncryption(w http.ResponseWriter, r *http.Reques
 	}
 
 	var req models.SetEncryptionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request payload"})
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request payload: " + err.Error()})
 		return
 	}
 
@@ -59,7 +58,10 @@ func (s *Server) handleRemoveConfigEncryption(w http.ResponseWriter, r *http.Req
 	}
 
 	var req models.RemoveEncryptionRequest
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request payload: " + err.Error()})
+		return
+	}
 
 	if strings.TrimSpace(req.Password) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
@@ -86,8 +88,8 @@ func (s *Server) handleSaveDaemonPassphrase(w http.ResponseWriter, r *http.Reque
 	}
 
 	var req models.SaveDaemonPassphraseRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request payload"})
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request payload: " + err.Error()})
 		return
 	}
 

@@ -2,6 +2,7 @@ package remoteauth
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -31,12 +32,32 @@ func GetProviderLabel(providerType string) string {
 
 // GetRemoteAuthHealth inspects the configuration, token state, and connectivity of a single remote.
 func (s *RemoteAuthService) GetRemoteAuthHealth(ctx context.Context, remoteName string) (models.RemoteAuthInfo, error) {
-	cleanName := strings.TrimRight(remoteName, ":")
+	if err := ValidateRemoteName(remoteName); err != nil {
+		return models.RemoteAuthInfo{
+			Name:          remoteName,
+			Status:        models.AuthStatusError,
+			StatusMessage: err.Error(),
+		}, err
+	}
+	cleanName := strings.TrimRight(strings.TrimSpace(remoteName), ":")
 	activeTarget := ""
 	if s.Config != nil {
 		activeTarget = strings.TrimRight(s.Config.RemotePath, ":")
 	}
 	isActive := (cleanName == activeTarget)
+
+	if s.Client == nil {
+		return models.RemoteAuthInfo{
+			Name:           cleanName,
+			Type:           "unknown",
+			TypeLabel:      "Unknown",
+			IsOAuth:        false,
+			Status:         models.AuthStatusError,
+			StatusMessage:  "Rclone client not initialized",
+			IsActiveTarget: isActive,
+			LastChecked:    time.Now().UTC().Format(time.RFC3339),
+		}, nil
+	}
 
 	cfg, err := s.Client.GetRemoteAuthConfig(ctx, cleanName)
 	if err != nil {
@@ -137,6 +158,9 @@ func (s *RemoteAuthService) GetRemoteAuthHealth(ctx context.Context, remoteName 
 
 // GetAllRemotesAuthStatus queries all configured remotes and calculates the aggregate authentication health.
 func (s *RemoteAuthService) GetAllRemotesAuthStatus(ctx context.Context) (models.AuthStatusResponse, error) {
+	if s.Client == nil {
+		return models.AuthStatusResponse{}, fmt.Errorf("rclone client not initialized")
+	}
 	remotes, err := s.Client.ListRemotes(ctx)
 	if err != nil {
 		return models.AuthStatusResponse{}, err
@@ -188,6 +212,9 @@ func (s *RemoteAuthService) GetAllRemotesAuthStatus(ctx context.Context) (models
 // recording audit entries for each OAuth-capable remote, and calculates aggregate authentication health.
 // This is invoked when the user explicitly clicks "Check Auth & Quotas".
 func (s *RemoteAuthService) CheckAllRemotesAuth(ctx context.Context) (models.AuthStatusResponse, error) {
+	if s.Client == nil {
+		return models.AuthStatusResponse{}, fmt.Errorf("rclone client not initialized")
+	}
 	remotes, err := s.Client.ListRemotes(ctx)
 	if err != nil {
 		return models.AuthStatusResponse{}, err

@@ -9,7 +9,7 @@ Eliminate all 25 verified edge-boundary security, concurrency, state-synchroniza
   - **Scope**: `internal/server/security_middleware.go` (new), `internal/server/server.go`, `proxy_trust.go`, `handlers_config.go`, `config_update.go`, `config_update_sections.go`, `handlers_audit.go`, `internal/app/container.go`, `container_profiles.go`, `internal/services/audit_service.go`, and tests.
   - **Verification**: `go test -race -count=1 ./internal/server/... ./internal/app/... ./internal/services/... -run "TestServer_|TestConfig|TestAudit|TestContainer"`
 
-- [ ] Task 2: RemoteAuth Subprocess Isolation, Cache Invalidation & Request Body/Race Hardening (Issue #168 Part B)
+- [x] Task 2: RemoteAuth Subprocess Isolation, Cache Invalidation & Request Body/Race Hardening (Issue #168 Part B)
   - **Scope**: `internal/remoteauth/service.go`, `reconnect.go`, `migration.go`, `health.go`, `internal/server/handlers_auth.go`, `handlers_dedupe.go`, `handlers_core.go`, `handlers_encryption.go`, and tests.
   - **Verification**: `go test -race -count=1 ./internal/remoteauth/... ./internal/server/... -run "TestRemoteAuth|TestDedupe|TestEncryption|TestCore"`
 
@@ -26,4 +26,6 @@ Eliminate all 25 verified edge-boundary security, concurrency, state-synchroniza
 - 2026-12-16: Initialized branch `fix/batch-e-edge-boundaries` and task plan from approved implementation_plan.md.
 
 - 2026-12-16: Completed Task 1 (HTTP auth perimeter on all /api/* routes with direct loopback GET /api/health exemption, atomic config propagation with inflight reader locks, wildcard host & actor sanitization, and audit page cap & genesis actor tracking). All tests passed with -race.
+
+- 2026-12-16: Completed Task 2 (remote name validation regex ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$, subprocess isolation with --config and context propagation, auth cache invalidation, thread-safe dedupe service lazy initialization, and bounded strict JSON decoding across auth/core/dedupe/encryption). All tests passed with -race.
 

@@ -65,13 +65,13 @@ func collectSessionEnvironment() []string {
 
 // ReconnectRemote executes the desktop-integrated OAuth re-authentication flow for a remote.
 func (s *RemoteAuthService) ReconnectRemote(ctx context.Context, remoteName string) (models.ReconnectResponse, error) {
-	cleanName := strings.TrimRight(remoteName, ":")
-	if cleanName == "" {
+	if err := ValidateRemoteName(remoteName); err != nil {
 		return models.ReconnectResponse{
 			Status: "error",
-			Error:  "Remote name cannot be empty",
-		}, fmt.Errorf("remote name cannot be empty")
+			Error:  err.Error(),
+		}, err
 	}
+	cleanName := strings.TrimRight(strings.TrimSpace(remoteName), ":")
 
 	// Prevent overlapping concurrent reconnects for the same remote
 	s.mu.Lock()
@@ -95,18 +95,24 @@ func (s *RemoteAuthService) ReconnectRemote(ctx context.Context, remoteName stri
 		s.mu.Unlock()
 	}()
 
-	s.AuditLogger.LogEvent("oauth_reconnect_started", cleanName, "started", "Initiating desktop OAuth reconnect flow")
+	s.logAuditEvent("oauth_reconnect_started", cleanName, "started", "Initiating desktop OAuth reconnect flow")
 
 	// Check if rclone RC already has an active OAuth server running with an auth URL
-	_, authURL, _ := s.Client.OAuthStatus(ctx)
+	authURL := ""
+	if s.Client != nil {
+		_, authURL, _ = s.Client.OAuthStatus(ctx)
+	}
 
 	// Execute `rclone config reconnect <remoteName>: --auto-confirm`
 	env := collectSessionEnvironment()
 	args := []string{"config", "reconnect", fmt.Sprintf("%s:", cleanName), "--auto-confirm"}
+	if s.Config != nil && s.Config.RcloneConfigFile != "" {
+		args = append(args, "--config", s.Config.RcloneConfigFile)
+	}
 
 	output, err := s.Runner(reconnectCtx, "rclone", env, args...)
 	if err != nil {
-		s.AuditLogger.LogEvent("oauth_reconnect_failed", cleanName, "failed", err.Error())
+		s.logAuditEvent("oauth_reconnect_failed", cleanName, "failed", err.Error())
 		return models.ReconnectResponse{
 			Status:  "error",
 			Remote:  cleanName,
@@ -115,8 +121,9 @@ func (s *RemoteAuthService) ReconnectRemote(ctx context.Context, remoteName stri
 		}, err
 	}
 
-	// Log success and validate
-	s.AuditLogger.LogEvent("oauth_reconnect_success", cleanName, "success", "OAuth authorization completed successfully")
+	// Log success, invalidate cache and return
+	s.InvalidateAuthCache()
+	s.logAuditEvent("oauth_reconnect_success", cleanName, "success", "OAuth authorization completed successfully")
 
 	return models.ReconnectResponse{
 		Status:  "success",
@@ -128,7 +135,10 @@ func (s *RemoteAuthService) ReconnectRemote(ctx context.Context, remoteName stri
 
 // CancelReconnect cancels any ongoing reconnect runner for a specific remote and releases its lock.
 func (s *RemoteAuthService) CancelReconnect(remoteName string) bool {
-	cleanName := strings.TrimRight(remoteName, ":")
+	if err := ValidateRemoteName(remoteName); err != nil {
+		return false
+	}
+	cleanName := strings.TrimRight(strings.TrimSpace(remoteName), ":")
 	s.mu.Lock()
 	cancel, exists := s.activeReconnects[cleanName]
 	if exists {
@@ -138,7 +148,7 @@ func (s *RemoteAuthService) CancelReconnect(remoteName string) bool {
 	s.mu.Unlock()
 
 	if exists {
-		s.AuditLogger.LogEvent("oauth_reconnect_cancelled", cleanName, "info", "User cancelled OAuth reconnect process")
+		s.logAuditEvent("oauth_reconnect_cancelled", cleanName, "info", "User cancelled OAuth reconnect process")
 	}
 	return exists
 }
@@ -152,7 +162,10 @@ func (s *RemoteAuthService) StopOAuth(ctx context.Context) error {
 	}
 	s.mu.Unlock()
 
-	err := s.Client.OAuthStop(ctx)
-	s.AuditLogger.LogEvent("oauth_stop", "all", "info", "Stopped OAuth authentication processes")
+	var err error
+	if s.Client != nil {
+		err = s.Client.OAuthStop(ctx)
+	}
+	s.logAuditEvent("oauth_stop", "all", "info", "Stopped OAuth authentication processes")
 	return err
 }

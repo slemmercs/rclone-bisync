@@ -37,7 +37,16 @@ func isAuthError(msg string) bool {
 // probeRemote performs active accessibility and authentication validation without generating audit log events.
 // This is used for background health checks and dashboard status polling.
 func (s *RemoteAuthService) probeRemote(ctx context.Context, remoteName string) (models.ValidateResponse, error) {
-	cleanName := strings.TrimRight(remoteName, ":")
+	if err := ValidateRemoteName(remoteName); err != nil {
+		return models.ValidateResponse{
+			Status: models.AuthStatusError,
+			Remote: remoteName,
+			Valid:  false,
+			Msg:    "Invalid remote name",
+			Error:  err.Error(),
+		}, err
+	}
+	cleanName := strings.TrimRight(strings.TrimSpace(remoteName), ":")
 	if s.Client == nil {
 		return models.ValidateResponse{
 			Status: models.AuthStatusError,
