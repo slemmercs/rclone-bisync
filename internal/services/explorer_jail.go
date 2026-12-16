@@ -236,4 +236,3 @@ func OpenJailedRoot(rawBaseDir, relPath string) (*os.Root, string, string, error
 	}
 	return root, cleanBase, normRel, nil
 }
-

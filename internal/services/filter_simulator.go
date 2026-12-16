@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -139,17 +138,16 @@ func (s *FilterSimulatorService) simulateLocal(
 	compiled []*CompiledRule,
 	resp *models.FilterSimulationResponse,
 ) {
-	baseDir, cleanTarget, ok := IsLocalPathJailed(localPath, cleanSub)
-	if !ok {
+	root, _, normRel, err := OpenJailedRoot(localPath, cleanSub)
+	if err != nil {
 		resp.Status = "error"
 		resp.Error = "sub_path escapes local path confinement"
 		return
 	}
-	baseClean := filepath.Clean(baseDir)
-	basePrefix := baseClean + string(filepath.Separator)
+	defer root.Close()
 
-	if fi, sErr := os.Stat(cleanTarget); sErr == nil && fi.IsDir() {
-		_ = filepath.Walk(cleanTarget, func(path string, info os.FileInfo, err error) error {
+	if fi, sErr := root.Stat(normRel); sErr == nil && fi.IsDir() {
+		_ = fs.WalkDir(root.FS(), normRel, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				resp.Partial = true
 				resp.Warnings = append(resp.Warnings, fmt.Sprintf("cannot access %s: %v", path, err))
@@ -159,19 +157,20 @@ func (s *FilterSimulatorService) simulateLocal(
 				resp.Truncated = true
 				return fs.SkipAll
 			}
-			cleanItem := filepath.Clean(path)
-			if !strings.HasPrefix(cleanItem, basePrefix) && cleanItem != baseClean {
+			if path == "." {
 				return nil
 			}
-			rel, rErr := filepath.Rel(baseClean, cleanItem)
-			if rErr != nil || rel == "." || strings.HasPrefix(rel, "..") {
+			info, iErr := d.Info()
+			if iErr != nil {
+				resp.Partial = true
+				resp.Warnings = append(resp.Warnings, fmt.Sprintf("cannot access %s: %v", path, iErr))
 				return nil
 			}
-			isDir := info.IsDir()
-			status, matched := s.EvaluateItem(rel, isDir, compiled)
+			isDir := d.IsDir()
+			status, matched := s.EvaluateItem(path, isDir, compiled)
 			resp.Items = append(resp.Items, models.SimulatedFileEntry{
-				Path:        rel,
-				Name:        info.Name(),
+				Path:        path,
+				Name:        d.Name(),
 				Side:        "local",
 				IsDir:       isDir,
 				Size:        info.Size(),

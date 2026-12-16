@@ -165,8 +165,17 @@ func resolveAndEnsureLocalPath(localPath string) (string, error) {
 		checkPath = parent
 	}
 
-	if err := os.MkdirAll(safePath, 0750); err != nil {
-		return "", fmt.Errorf("failed to create local path %q: %w", safePath, err)
+	safeRoot, err := os.OpenRoot(matchedRoot)
+	if err != nil {
+		return "", fmt.Errorf("failed to open safe root %q: %w", matchedRoot, err)
+	}
+	defer safeRoot.Close()
+
+	normRel := filepath.ToSlash(rel)
+	if normRel != "." && normRel != "" && normRel != "/" {
+		if err := safeRoot.MkdirAll(normRel, 0750); err != nil {
+			return "", fmt.Errorf("failed to create local path %q: %w", safePath, err)
+		}
 	}
 
 	realFinal, err := filepath.EvalSymlinks(safePath)
