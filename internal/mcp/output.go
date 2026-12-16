@@ -3,7 +3,6 @@ package mcp
 import (
 	"encoding/json"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/mark3labs/mcp-go/mcp"
@@ -73,10 +72,14 @@ func jsonResourceContents(uri string, data any) ([]mcp.ResourceContents, error) 
 	}, nil
 }
 
-// hasPathTraversal checks if a path contains any ".." segment.
+// hasPathTraversal checks if a path contains any ".." segment across both '/' and '\\' separators,
+// correctly inspecting the path component after any leading "remote:" specifier if present.
 func hasPathTraversal(p string) bool {
-	clean := filepath.ToSlash(p)
-	for _, part := range strings.Split(clean, "/") {
+	normalized := strings.ReplaceAll(p, "\\", "/")
+	if idx := strings.Index(normalized, ":"); idx != -1 {
+		normalized = normalized[idx+1:]
+	}
+	for _, part := range strings.Split(normalized, "/") {
 		if part == ".." {
 			return true
 		}

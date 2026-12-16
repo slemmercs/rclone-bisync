@@ -146,7 +146,7 @@ func (s *CryptService) WrapRemoteInCrypt(ctx context.Context, req models.CryptWr
 		}
 
 		cleanLocal := filepath.Clean(localPath)
-		if strings.Contains(cleanLocal, "..") {
+		if hasPathTraversal(cleanLocal) {
 			res.Message += " (profile skipped: invalid path traversal in local_path)"
 			return res, nil
 		}

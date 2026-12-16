@@ -107,7 +107,7 @@ func (s *Server) handleProvisionCanary(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, models.CanaryResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
 		return
 	}
-	if strings.Contains(req.Path, "..") {
+	if hasPathTraversal(req.Path) {
 		writeJSON(w, http.StatusOK, models.CanaryResponse{Status: "error", Error: "Path traversal forbidden"})
 		return
 	}
@@ -133,7 +133,7 @@ func (s *Server) handleCopyItem(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, models.CopyResponse{Status: "error", Error: "Invalid request body: " + err.Error()})
 		return
 	}
-	if strings.Contains(req.SrcPath, "..") || strings.Contains(req.DstPath, "..") {
+	if hasPathTraversal(req.SrcPath) || hasPathTraversal(req.DstPath) {
 		writeJSON(w, http.StatusOK, models.CopyResponse{Status: "error", Error: "Path traversal forbidden"})
 		return
 	}
@@ -180,7 +180,7 @@ func (s *Server) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, models.DeleteResponse{Status: "error", Error: "Invalid request body: " + err.Error()})
 		return
 	}
-	if strings.Contains(req.Path, "..") {
+	if hasPathTraversal(req.Path) {
 		writeJSON(w, http.StatusOK, models.DeleteResponse{Status: "error", Error: "Path traversal forbidden"})
 		return
 	}
@@ -226,7 +226,7 @@ func (s *Server) handleExplorerUpload(w http.ResponseWriter, r *http.Request) {
 	targetPath := strings.TrimSpace(r.FormValue("path"))
 	profileID := strings.TrimSpace(r.FormValue("profile_id"))
 
-	if strings.Contains(targetPath, "..") || strings.Contains(header.Filename, "..") {
+	if hasPathTraversal(targetPath) || hasPathTraversal(header.Filename) || strings.ContainsAny(header.Filename, "/\\") {
 		writeJSON(w, http.StatusOK, models.UploadResponse{Status: "error", Error: "Path traversal forbidden"})
 		return
 	}

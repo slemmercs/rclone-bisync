@@ -386,10 +386,11 @@ func TestValidateFlags(t *testing.T) {
 	maxDel := profiles.MaxDeleteValue("25%")
 	cmp := "modtime"
 	prof := &profiles.Profile{
-		ID:        "prof-val",
-		Name:      "Validation Profile",
-		LocalPath: tempDir,
-		Remote:    "gdrive:backups",
+		ID:         "prof-val",
+		Name:       "Validation Profile",
+		LocalPath:  tempDir,
+		Remote:     "gdrive",
+		RemotePath: "backups",
 		Flags: profiles.ProfileFlags{
 			MaxDelete:   &maxDel,
 			CompareMode: &cmp,

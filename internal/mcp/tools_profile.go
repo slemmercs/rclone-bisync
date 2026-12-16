@@ -87,7 +87,10 @@ func (s *Server) handleCreateProfile(ctx context.Context, req mcp.CallToolReques
 		return mcp.NewToolResultError("missing required parameter 'local_path'"), nil
 	}
 
-	if strings.Contains(localPath, "..") {
+	if strings.HasPrefix(strings.TrimSpace(localPath), "-") {
+		return mcp.NewToolResultError("local_path cannot start with '-'"), nil
+	}
+	if hasPathTraversal(localPath) {
 		return mcp.NewToolResultError("local_path contains prohibited path traversal sequence ('..')"), nil
 	}
 	cleanLocal := filepath.Clean(localPath)
@@ -95,6 +98,13 @@ func (s *Server) handleCreateProfile(ctx context.Context, req mcp.CallToolReques
 	cleanRemote := strings.TrimRight(strings.TrimSpace(remote), ":")
 	if cleanRemote == "" {
 		return mcp.NewToolResultError("remote cannot be empty"), nil
+	}
+	cleanRemotePath := strings.Trim(req.GetString("remote_path", ""), "/\\ ")
+	if strings.HasPrefix(cleanRemotePath, "-") {
+		return mcp.NewToolResultError("remote_path cannot start with '-'"), nil
+	}
+	if hasPathTraversal(cleanRemotePath) {
+		return mcp.NewToolResultError("remote_path contains prohibited path traversal sequence ('..')"), nil
 	}
 
 	sched := strings.TrimSpace(req.GetString("schedule", ""))
@@ -175,14 +185,23 @@ func (s *Server) handleUpdateProfile(ctx context.Context, req mcp.CallToolReques
 		existing.Remote = cleanRem
 	}
 	if loc := strings.TrimSpace(req.GetString("local_path", "")); loc != "" {
-		if strings.Contains(loc, "..") {
+		if strings.HasPrefix(loc, "-") {
+			return mcp.NewToolResultError("local_path cannot start with '-'"), nil
+		}
+		if hasPathTraversal(loc) {
 			return mcp.NewToolResultError("local_path contains prohibited path traversal sequence ('..')"), nil
 		}
 		cleanLoc := filepath.Clean(loc)
 		existing.LocalPath = cleanLoc
 	}
-	if remPath := req.GetString("remote_path", ""); remPath != "" {
-		existing.RemotePath = strings.Trim(remPath, "/\\ ")
+	if remPath := strings.Trim(req.GetString("remote_path", ""), "/\\ "); remPath != "" {
+		if strings.HasPrefix(remPath, "-") {
+			return mcp.NewToolResultError("remote_path cannot start with '-'"), nil
+		}
+		if hasPathTraversal(remPath) {
+			return mcp.NewToolResultError("remote_path contains prohibited path traversal sequence ('..')"), nil
+		}
+		existing.RemotePath = remPath
 	}
 	if sched := strings.TrimSpace(req.GetString("schedule", "")); sched != "" {
 		if !profiles.IsValidSchedule(sched) {

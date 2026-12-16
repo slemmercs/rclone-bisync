@@ -117,7 +117,7 @@ func (s *Server) handlePreviewFile(ctx context.Context, req mcp.CallToolRequest)
 	if err != nil {
 		return mcp.NewToolResultError("missing required parameter 'path'"), nil
 	}
-	if strings.Contains(path, "..") {
+	if hasPathTraversal(path) {
 		return mcp.NewToolResultError("path traversal forbidden"), nil
 	}
 
@@ -162,7 +162,7 @@ func (s *Server) handleMakeDir(ctx context.Context, req mcp.CallToolRequest) (*m
 	if err != nil {
 		return mcp.NewToolResultError("missing required parameter 'path'"), nil
 	}
-	if strings.Contains(path, "..") {
+	if hasPathTraversal(path) {
 		return mcp.NewToolResultError("path traversal forbidden"), nil
 	}
 
@@ -218,7 +218,7 @@ func (s *Server) handleCopyItem(ctx context.Context, req mcp.CallToolRequest) (*
 	if err != nil {
 		return mcp.NewToolResultError("missing required parameter 'dst_path'"), nil
 	}
-	if strings.Contains(srcPath, "..") || strings.Contains(dstPath, "..") {
+	if hasPathTraversal(srcPath) || hasPathTraversal(dstPath) {
 		return mcp.NewToolResultError("path traversal forbidden"), nil
 	}
 
@@ -282,7 +282,7 @@ func (s *Server) handleMoveItem(ctx context.Context, req mcp.CallToolRequest) (*
 	if err != nil {
 		return mcp.NewToolResultError("missing required parameter 'dst_path'"), nil
 	}
-	if strings.Contains(srcPath, "..") || strings.Contains(dstPath, "..") {
+	if hasPathTraversal(srcPath) || hasPathTraversal(dstPath) {
 		return mcp.NewToolResultError("path traversal forbidden"), nil
 	}
 	if strings.Contains(srcPath, "RCLONE_TEST") || strings.Contains(dstPath, "RCLONE_TEST") {

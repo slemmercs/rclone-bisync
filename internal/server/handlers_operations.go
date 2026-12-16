@@ -36,7 +36,7 @@ func (s *Server) handleMoveItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if strings.Contains(req.SrcPath, "..") || strings.Contains(req.DstPath, "..") {
+	if hasPathTraversal(req.SrcPath) || hasPathTraversal(req.DstPath) {
 		writeJSON(w, http.StatusOK, models.MoveResponse{Status: "error", Error: "Path traversal forbidden"})
 		return
 	}
@@ -87,7 +87,7 @@ func (s *Server) handlePurgeDirectory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if strings.Contains(req.Path, "..") {
+	if hasPathTraversal(req.Path) {
 		writeJSON(w, http.StatusOK, models.PurgeResponse{Status: "error", Error: "Path traversal forbidden"})
 		return
 	}
@@ -131,7 +131,7 @@ func (s *Server) handleMakeDir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if strings.Contains(req.Path, "..") {
+	if hasPathTraversal(req.Path) {
 		writeJSON(w, http.StatusOK, models.MkdirResponse{Status: "error", Error: "Path traversal forbidden"})
 		return
 	}

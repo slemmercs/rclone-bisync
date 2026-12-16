@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/slemmercs/rclone-bisync/internal/remoteauth"
 )
 
 // IncompatibleRemoteTypes defines backend remote types that cannot be used as bisync targets (ADR-017).
@@ -22,9 +24,13 @@ type RemoteConfigGetter interface {
 
 // ValidateRemote checks if a remote exists and ensures its backend type is compatible with bisync.
 func ValidateRemote(ctx context.Context, checker RemoteChecker, remote string) error {
-	cleanRemote := strings.TrimSuffix(strings.TrimSpace(remote), ":")
+	cleanRemote := strings.TrimRight(strings.TrimSpace(remote), ":")
 	if strings.EqualFold(cleanRemote, "local") || cleanRemote == "" {
 		return nil
+	}
+
+	if err := remoteauth.ValidateRemoteName(cleanRemote); err != nil {
+		return fmt.Errorf("invalid remote name: %w", err)
 	}
 
 	if checker == nil {

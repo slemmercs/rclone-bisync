@@ -11,8 +11,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"path/filepath"
-
 	"strings"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
@@ -222,10 +220,14 @@ func decodeOptionalJSONBody(w http.ResponseWriter, r *http.Request, dst any) err
 	return nil
 }
 
-// hasPathTraversal checks if a path contains any ".." segment.
+// hasPathTraversal checks if a path contains any ".." segment across both '/' and '\\' separators,
+// correctly inspecting the path component after any leading "remote:" specifier if present.
 func hasPathTraversal(path string) bool {
-	clean := filepath.ToSlash(path)
-	for _, part := range strings.Split(clean, "/") {
+	normalized := strings.ReplaceAll(path, "\\", "/")
+	if idx := strings.Index(normalized, ":"); idx != -1 {
+		normalized = normalized[idx+1:]
+	}
+	for _, part := range strings.Split(normalized, "/") {
 		if part == ".." {
 			return true
 		}

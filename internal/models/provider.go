@@ -96,6 +96,23 @@ var OAuthCapableProviders = map[string]bool{
 	"zoho":          true,
 }
 
+// ProviderLabels maps rclone provider type identifiers to user-friendly display labels.
+var ProviderLabels = map[string]string{
+	"drive":                "Google Drive",
+	"onedrive":             "Microsoft OneDrive",
+	"dropbox":              "Dropbox",
+	"s3":                   "Amazon S3",
+	"b2":                   "Backblaze B2",
+	"box":                  "Box",
+	"pcloud":               "pCloud",
+	"mega":                 "Mega",
+	"sftp":                 "SFTP",
+	"smb":                  "SMB / CIFS",
+	"webdav":               "WebDAV",
+	"azureblob":            "Azure Blob Storage",
+	"google cloud storage": "Google Cloud Storage",
+}
+
 // IsOAuthProvider returns true if the remote provider type uses OAuth authentication.
 func IsOAuthProvider(providerType string) bool {
 	return OAuthCapableProviders[strings.ToLower(strings.TrimSpace(providerType))]
