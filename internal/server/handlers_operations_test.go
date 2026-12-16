@@ -465,4 +465,24 @@ func TestPublicLinkAudit(t *testing.T) {
 			t.Fatal("expected non-empty actor on audit record")
 		}
 	}
+
+	// Test revoking public link
+	bodyUnlink := strings.NewReader(`{"remote":"gdrive:","path":"report.pdf","profile_id":"prof_onedrive","unlink":true}`)
+	reqUnlink := httptest.NewRequest(http.MethodPost, "/api/operations/publiclink", bodyUnlink)
+	reqUnlink.Header.Set("X-Dashboard-Request", "1")
+	wUnlink := httptest.NewRecorder()
+	srv.Mux.ServeHTTP(wUnlink, reqUnlink)
+	if wUnlink.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on unlink, got %d", wUnlink.Code)
+	}
+	if srv.AuditService != nil {
+		records, _, err := srv.AuditService.Query(audit.Filter{
+			ProfileID: "prof_onedrive",
+			Action:    audit.ActionWorkspacePublicLinkRevoked,
+		})
+		if err != nil || len(records) == 0 {
+			t.Fatalf("expected ActionWorkspacePublicLinkRevoked audit record, err: %v, records: %d", err, len(records))
+		}
+	}
+
 }

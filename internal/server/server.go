@@ -166,6 +166,7 @@ func (s *Server) propagateConfigLocked(next *config.Config) {
 	s.Config = next
 	if s.Container != nil {
 		s.Container.UpdateConfig(next)
+		return
 	}
 	if s.SyncService != nil {
 		s.SyncService.Config = next

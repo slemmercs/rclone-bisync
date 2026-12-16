@@ -391,6 +391,45 @@ func TestProfiles_PathTraversalForbidden(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 on traversal path in update, got %d: %s", w.Code, w.Body.String())
 	}
+
+	// 3. POST /api/profiles with traversal in remote_path
+	badRemotePath := map[string]any{
+		"name":        "Bad Remote Path",
+		"remote":      "gdrive",
+		"local_path":  "/tmp/valid",
+		"remote_path": "sub/../../etc",
+		"enabled":     true,
+	}
+	w = doJSONReq(s, http.MethodPost, "/api/profiles", badRemotePath, true)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on traversal in remote_path, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// 4. POST /api/profiles with leading hyphen in remote_path
+	badLeadingDash := map[string]any{
+		"name":        "Dash Remote Path",
+		"remote":      "gdrive",
+		"local_path":  "/tmp/valid",
+		"remote_path": "-flag",
+		"enabled":     true,
+	}
+	w = doJSONReq(s, http.MethodPost, "/api/profiles", badLeadingDash, true)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on leading hyphen in remote_path, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// 5. POST /api/profiles with invalid remote name (flag injection)
+	badRemote := map[string]any{
+		"name":       "Flag Remote",
+		"remote":     "--flag-inject",
+		"local_path": "/tmp/valid",
+		"enabled":    true,
+	}
+	w = doJSONReq(s, http.MethodPost, "/api/profiles", badRemote, true)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid remote name, got %d: %s", w.Code, w.Body.String())
+	}
+
 }
 
 func TestProfiles_OperationalFlagsAndValidation(t *testing.T) {

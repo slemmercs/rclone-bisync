@@ -89,7 +89,10 @@ func (s *Server) handleReviewExecute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req models.ExecuteReviewRequest
-	_ = decodeOptionalJSONBody(w, r, &req)
+	if err := decodeOptionalJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ExecuteReviewResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
+		return
+	}
 
 	sessionID := req.SessionID
 	if !isSafeSessionID(sessionID) {
@@ -137,7 +140,10 @@ func (s *Server) handleReviewRollback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req models.RollbackReviewRequest
-	_ = decodeOptionalJSONBody(w, r, &req)
+	if err := decodeOptionalJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.RollbackReviewResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
+		return
+	}
 
 	sessionID := req.SessionID
 	if !isSafeSessionID(sessionID) {
@@ -180,7 +186,10 @@ func (s *Server) handleReviewDismiss(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req models.DismissReviewRequest
-	_ = decodeOptionalJSONBody(w, r, &req)
+	if err := decodeOptionalJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ActionResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
+		return
+	}
 
 	sessionID := req.SessionID
 	if !isSafeSessionID(sessionID) {
@@ -211,7 +220,10 @@ func (s *Server) handleReviewActionBatch(w http.ResponseWriter, r *http.Request)
 	}
 
 	var req models.BatchReviewActionRequest
-	_ = decodeJSONBody(w, r, &req)
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.BatchReviewActionResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
+		return
+	}
 
 	sessionID := req.SessionID
 	if !isSafeSessionID(sessionID) {

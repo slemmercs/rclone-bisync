@@ -492,4 +492,33 @@ func TestLogDownloadRedaction(t *testing.T) {
 	if !strings.Contains(bodyDaemon, "********") {
 		t.Fatalf("expected ******** in masked output, got: %s", bodyDaemon)
 	}
+
+	// 3. Test nil Config does not panic
+	srvNil := NewServer(nil, nil, nil)
+	srvNil.Config = nil
+	reqNil := httptest.NewRequest(http.MethodGet, "/api/logs/daemon", nil)
+	recNil := httptest.NewRecorder()
+	srvNil.ServeHTTP(recNil, reqNil)
+	if recNil.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on nil config daemon logs, got %d", recNil.Code)
+	}
+
+	// 4. Test large log line (>100KB) with secret
+	largeLog := strings.Repeat("A", 120*1024) + " --rc-pass=super_secret_password\n"
+	err := os.WriteFile(daemonLog, []byte(largeLog), 0644)
+	if err != nil {
+		t.Fatalf("failed to write large daemon log: %v", err)
+	}
+	recLarge := httptest.NewRecorder()
+	srv.ServeHTTP(recLarge, reqDaemon)
+	if recLarge.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for large line log stream, got %d", recLarge.Code)
+	}
+	if strings.Contains(recLarge.Body.String(), "super_secret_password") {
+		t.Fatalf("large log line leaked secret")
+	}
+	if !strings.Contains(recLarge.Body.String(), "********") {
+		t.Fatalf("large log line did not mask secret")
+	}
+
 }

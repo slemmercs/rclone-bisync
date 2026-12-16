@@ -11,6 +11,8 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
+
 	"strings"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
@@ -218,4 +220,15 @@ func decodeOptionalJSONBody(w http.ResponseWriter, r *http.Request, dst any) err
 		return fmt.Errorf("malformed request payload: unexpected trailing tokens")
 	}
 	return nil
+}
+
+// hasPathTraversal checks if a path contains any ".." segment.
+func hasPathTraversal(path string) bool {
+	clean := filepath.ToSlash(path)
+	for _, part := range strings.Split(clean, "/") {
+		if part == ".." {
+			return true
+		}
+	}
+	return false
 }

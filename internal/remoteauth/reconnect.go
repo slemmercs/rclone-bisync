@@ -166,6 +166,7 @@ func (s *RemoteAuthService) StopOAuth(ctx context.Context) error {
 	if s.Client != nil {
 		err = s.Client.OAuthStop(ctx)
 	}
+	s.InvalidateAuthCache()
 	s.logAuditEvent("oauth_stop", "all", "info", "Stopped OAuth authentication processes")
 	return err
 }

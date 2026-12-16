@@ -19,8 +19,9 @@ func (s *Server) resolveLocalPath(profileID string) string {
 			return p.LocalPath
 		}
 	}
-	if s.Config != nil && s.Config.LocalPath != "" {
-		return s.Config.LocalPath
+	cfg := s.currentConfig()
+	if cfg != nil && cfg.LocalPath != "" {
+		return cfg.LocalPath
 	}
 	return "~/gdrive"
 }
@@ -31,11 +32,12 @@ func (s *Server) resolveExcludePatterns(profileID string) []string {
 			return p.ExcludePatterns
 		}
 	}
-	if s.Config != nil && len(s.Config.RcloneCommonArgs) > 0 {
+	cfg := s.currentConfig()
+	if cfg != nil && len(cfg.RcloneCommonArgs) > 0 {
 		var rules []string
-		for i := 0; i < len(s.Config.RcloneCommonArgs); i++ {
-			if s.Config.RcloneCommonArgs[i] == "--exclude" && i+1 < len(s.Config.RcloneCommonArgs) {
-				rules = append(rules, s.Config.RcloneCommonArgs[i+1])
+		for i := 0; i < len(cfg.RcloneCommonArgs); i++ {
+			if cfg.RcloneCommonArgs[i] == "--exclude" && i+1 < len(cfg.RcloneCommonArgs) {
+				rules = append(rules, cfg.RcloneCommonArgs[i+1])
 				i++
 			}
 		}
@@ -52,7 +54,12 @@ func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req models.BrowseRequest
-	_ = decodeJSONBody(w, r, &req)
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, client.DirectoryListing{
+			Error: "Invalid request payload: " + err.Error(),
+		})
+		return
+	}
 	if strings.Contains(req.Path, "..") {
 		writeJSON(w, http.StatusOK, client.DirectoryListing{
 			Remote: req.Remote,
@@ -96,7 +103,10 @@ func (s *Server) handleProvisionCanary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req models.BrowseRequest
-	_ = decodeJSONBody(w, r, &req)
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.CanaryResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
+		return
+	}
 	if strings.Contains(req.Path, "..") {
 		writeJSON(w, http.StatusOK, models.CanaryResponse{Status: "error", Error: "Path traversal forbidden"})
 		return
@@ -191,6 +201,10 @@ func (s *Server) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleExplorerUpload(w http.ResponseWriter, r *http.Request) {
+	if s.ExplorerService == nil {
+		writeJSON(w, http.StatusOK, models.UploadResponse{Status: "error", Error: "Explorer service not initialized"})
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
 	// #nosec G120 - request body is bounded to 64MB via http.MaxBytesReader
 	if err := r.ParseMultipartForm(32 << 20); err != nil {

@@ -203,5 +203,22 @@ func TestHandler_IntegrityEndpoints_ErrorBranches(t *testing.T) {
 	s2.ServeHTTP(w, req2)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for bad global json body, got %d", w.Code)
+
+		// 404 for unknown profile in resync preview
+		w = doJSONReq(s2, http.MethodPost, "/api/profiles/nonexistent/resync/preview", nil, true)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 for unknown profile in resync preview, got %d", w.Code)
+		}
+
+		// 400 for bad json in verify
+		req3 := httptest.NewRequest(http.MethodPost, "/api/profiles/test/verify", bytes.NewReader([]byte("bad-json")))
+		req3.Header.Set("Content-Type", "application/json")
+		req3.Header.Set("X-Dashboard-Request", "1")
+		w = httptest.NewRecorder()
+		s2.ServeHTTP(w, req3)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for bad json in verify, got %d", w.Code)
+		}
+
 	}
 }

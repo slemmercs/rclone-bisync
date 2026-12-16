@@ -38,11 +38,13 @@ const (
 	ActionProfileRolledBack Action = "PROFILE_ROLLED_BACK"
 
 	// Workspace Staging Operations
-	ActionWorkspaceItemMoved    Action = "WORKSPACE_ITEM_MOVED"
-	ActionWorkspaceDirPurged    Action = "WORKSPACE_DIR_PURGED"
-	ActionWorkspaceDirCreated   Action = "WORKSPACE_DIR_CREATED"
-	ActionWorkspaceFileUploaded Action = "WORKSPACE_FILE_UPLOADED"
-	ActionWorkspaceItemCopied   Action = "WORKSPACE_ITEM_COPIED"
-	ActionWorkspaceItemDeleted  Action = "WORKSPACE_ITEM_DELETED"
-	ActionPublicLinkGenerated   Action = "PUBLIC_LINK_GENERATED"
+	ActionWorkspaceItemMoved         Action = "WORKSPACE_ITEM_MOVED"
+	ActionWorkspaceDirPurged         Action = "WORKSPACE_DIR_PURGED"
+	ActionWorkspaceDirCreated        Action = "WORKSPACE_DIR_CREATED"
+	ActionWorkspaceFileUploaded      Action = "WORKSPACE_FILE_UPLOADED"
+	ActionWorkspaceItemCopied        Action = "WORKSPACE_ITEM_COPIED"
+	ActionWorkspaceItemDeleted       Action = "WORKSPACE_ITEM_DELETED"
+	ActionPublicLinkGenerated        Action = "PUBLIC_LINK_GENERATED"
+	ActionWorkspacePublicLinkShared  Action = "WORKSPACE_PUBLICLINK_SHARED"
+	ActionWorkspacePublicLinkRevoked Action = "WORKSPACE_PUBLICLINK_REVOKED"
 )

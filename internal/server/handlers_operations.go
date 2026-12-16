@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -177,8 +176,9 @@ func (s *Server) handlePublicLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if strings.Contains(req.Path, "..") {
-		writeJSON(w, http.StatusBadRequest, models.PublicLinkResponse{Status: "error", Error: "Path traversal forbidden"})
+	req.Remote = remoteClean
+	if hasPathTraversal(req.Path) || strings.HasPrefix(strings.TrimSpace(req.Path), "-") {
+		writeJSON(w, http.StatusBadRequest, models.PublicLinkResponse{Status: "error", Error: "Path traversal or flag prefix forbidden"})
 		return
 	}
 
@@ -189,7 +189,11 @@ func (s *Server) handlePublicLink(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if resp.Status == "success" && s.AuditService != nil {
-		_, _ = s.AuditService.RecordEvent(req.ProfileID, audit.ActionPublicLinkGenerated, s.resolveActor(r), map[string]any{
+		action := audit.ActionPublicLinkGenerated
+		if req.Unlink {
+			action = audit.ActionWorkspacePublicLinkRevoked
+		}
+		_, _ = s.AuditService.RecordEvent(req.ProfileID, action, s.resolveActor(r), map[string]any{
 			"remote":    req.Remote,
 			"path":      req.Path,
 			"unlink":    req.Unlink,
@@ -217,8 +221,8 @@ func (s *Server) handleExplorerDock(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, status)
 	case http.MethodPost:
 		var item models.UploadQueueItem
-		if err := json.NewDecoder(r.Body).Decode(&item); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request payload"})
+		if err := decodeJSONBody(w, r, &item); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request payload: " + err.Error()})
 			return
 		}
 		enqueued, err := s.UploadDock.Enqueue(item)

@@ -2,6 +2,9 @@ package server
 
 import (
 	"bufio"
+	"errors"
+	"io"
+
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -33,20 +36,27 @@ func streamRedactedLog(w http.ResponseWriter, rootPath, filename, downloadFilena
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%s", downloadFilename))
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", downloadFilename))
 
-	scanner := bufio.NewScanner(file)
-	buf := make([]byte, 64*1024)
-	scanner.Buffer(buf, 1024*1024)
-
+	reader := bufio.NewReaderSize(file, 64*1024)
 	flusher, _ := w.(http.Flusher)
 	lines := 0
-	for scanner.Scan() {
-		masked := logger.MaskLine(scanner.Text())
-		_, _ = w.Write([]byte(masked + "\n"))
-		lines++
-		if flusher != nil && lines%50 == 0 {
-			flusher.Flush()
+	for {
+		line, err := reader.ReadString('\n')
+		if len(line) > 0 {
+			trimmed := strings.TrimRight(line, "\r\n")
+			masked := logger.MaskLine(trimmed)
+			_, _ = w.Write([]byte(masked + "\n"))
+			lines++
+			if flusher != nil && lines%50 == 0 {
+				flusher.Flush()
+			}
+		}
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				_, _ = w.Write([]byte(fmt.Sprintf("[bisync-hub: log stream error: %v]\n", err)))
+			}
+			break
 		}
 	}
 	if flusher != nil {
@@ -146,10 +156,18 @@ func (s *Server) handleDaemonLogs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	cfg := s.currentConfig()
+	logFile := ""
+	baseDir := ""
+	if cfg != nil {
+		logFile = cfg.LogFile
+		baseDir = cfg.BaseDir
+	}
+
 	// 1. Deduplication runs: query bisync.log directly for run_id
 	if runID != "" && strings.HasPrefix(runID, "dedupe-") {
-		if s.LogService != nil {
-			logs, err := s.LogService.FilterLogsByRunID(s.Config.LogFile, runID, limit)
+		if s.LogService != nil && logFile != "" {
+			logs, err := s.LogService.FilterLogsByRunID(logFile, runID, limit)
 			if err != nil {
 				writeJSON(w, http.StatusOK, models.DaemonLogsResponse{
 					RunID: runID,
@@ -174,8 +192,8 @@ func (s *Server) handleDaemonLogs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. Correlated sync run without explicit timestamps: resolve window from bisync.log
-	if runID != "" && startTime.IsZero() && s.LogService != nil {
-		if st, et, found := s.LogService.GetRunTimeWindow(s.Config.LogFile, runID); found {
+	if runID != "" && startTime.IsZero() && s.LogService != nil && logFile != "" {
+		if st, et, found := s.LogService.GetRunTimeWindow(logFile, runID); found {
 			startTime = st
 			endTime = et
 		}
@@ -183,8 +201,8 @@ func (s *Server) handleDaemonLogs(w http.ResponseWriter, r *http.Request) {
 
 	// 3. If a specific run_id was requested but no time window could be resolved:
 	// do NOT fall back to unfiltered tail of all previous daemon runs.
-	if runID != "" && startTime.IsZero() && s.LogService != nil {
-		directLogs, _ := s.LogService.FilterLogsByRunID(s.Config.LogFile, runID, limit)
+	if runID != "" && startTime.IsZero() && s.LogService != nil && logFile != "" {
+		directLogs, _ := s.LogService.FilterLogsByRunID(logFile, runID, limit)
 		if directLogs == nil {
 			directLogs = []string{}
 		}
@@ -208,7 +226,18 @@ func (s *Server) handleDaemonLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	daemonLog := filepath.Join(s.Config.BaseDir, "rclone-daemon.log")
+	if baseDir == "" {
+		writeJSON(w, http.StatusOK, models.DaemonLogsResponse{
+			RunID:      runID,
+			JobID:      jobID,
+			Count:      0,
+			Logs:       []string{},
+			Correlated: !startTime.IsZero(),
+		})
+		return
+	}
+
+	daemonLog := filepath.Join(baseDir, "rclone-daemon.log")
 	if _, err := os.Stat(daemonLog); os.IsNotExist(err) {
 		writeJSON(w, http.StatusOK, models.DaemonLogsResponse{
 			RunID:      runID,
@@ -320,8 +349,8 @@ func (s *Server) handleBisyncLogs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logFile := ""
-	if s.Config != nil {
-		logFile = s.Config.LogFile
+	if cfg := s.currentConfig(); cfg != nil {
+		logFile = cfg.LogFile
 	}
 
 	res := services.TailJSONLogPaginatedFiltered(logFile, page, limit, filter)
