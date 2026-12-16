@@ -44,4 +44,5 @@ const (
 	ActionWorkspaceFileUploaded Action = "WORKSPACE_FILE_UPLOADED"
 	ActionWorkspaceItemCopied   Action = "WORKSPACE_ITEM_COPIED"
 	ActionWorkspaceItemDeleted  Action = "WORKSPACE_ITEM_DELETED"
+	ActionPublicLinkGenerated   Action = "PUBLIC_LINK_GENERATED"
 )

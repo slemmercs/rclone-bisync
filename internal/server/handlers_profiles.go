@@ -277,7 +277,19 @@ func (s *Server) handleProfileSync(w http.ResponseWriter, r *http.Request) {
 		ConfirmationToken string `json:"confirmation_token,omitempty"`
 		ConfirmResync     bool   `json:"confirm_resync,omitempty"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
+		return
+	}
+
+	if s.ReviewService != nil && s.ReviewService.HasBlockingReview(id) {
+		writeJSON(w, http.StatusOK, models.ActionResponse{
+			Status: "error",
+			Msg:    fmt.Sprintf("Sync blocked for profile %q: unresolved interactive review session requires action. Review pending deletions or dismiss the session.", id),
+			Error:  "unresolved interactive review session",
+		})
+		return
+	}
 
 	prof, err := s.ProfileService.Get(id)
 	if err != nil {
@@ -286,12 +298,13 @@ func (s *Server) handleProfileSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	origin := s.resolveActor(r)
+	if origin == "USER" {
+		origin = "dashboard"
+	}
+
 	// Detect if profile has never run a baseline sync and resync wasn't requested
 	if (prof.State.LastSync == nil || prof.State.LastSync.IsZero()) && !req.Resync {
-		origin := s.resolveActor(r)
-		if origin == "USER" {
-			origin = "dashboard"
-		}
 		if l := s.getLogger(); l != nil {
 			_ = l.RecordSyncRun(models.BisyncLogEntry{
 				Time:      time.Now().Format(time.RFC3339),
@@ -318,7 +331,7 @@ func (s *Server) handleProfileSync(w http.ResponseWriter, r *http.Request) {
 		DryRun:            req.DryRun,
 		ConfirmationToken: req.ConfirmationToken,
 		ConfirmResync:     req.ConfirmResync,
-		Origin:            "dashboard",
+		Origin:            origin,
 	}
 	err = s.ProfileService.TriggerSyncWithOptions(r.Context(), id, opts)
 	if err != nil {

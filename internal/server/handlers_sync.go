@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,8 +12,8 @@ import (
 
 func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	var req models.ActionRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, models.ActionResponse{Status: "error", Msg: "Invalid request body", Error: "Invalid request body"})
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.ActionResponse{Status: "error", Msg: "Invalid request body: " + err.Error(), Error: "Invalid request body"})
 		return
 	}
 
@@ -64,7 +63,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 				ConfirmResync:     req.ConfirmResync,
 				Origin:            origin,
 			}
-			if (req.Action == "start_sync" || req.Action == "resync") && s.ReviewService != nil && s.ReviewService.HasBlockingReview(targetProfileID) {
+			if s.ReviewService != nil && s.ReviewService.HasBlockingReview(targetProfileID) {
 				writeJSON(w, http.StatusOK, models.ActionResponse{
 					Status: "error",
 					Msg:    fmt.Sprintf("Sync blocked for profile %q: unresolved interactive review session requires action. Review pending deletions or dismiss the session.", targetProfileID),
@@ -90,6 +89,14 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, models.ActionResponse{Status: "error", Msg: "SyncService not initialized", Error: "SyncService not initialized"})
 		return
 	}
+	if s.ReviewService != nil && s.ReviewService.HasBlockingReview() {
+		writeJSON(w, http.StatusOK, models.ActionResponse{
+			Status: "error",
+			Msg:    "Sync blocked: unresolved interactive review session requires action. Review pending deletions or dismiss the session.",
+			Error:  "unresolved interactive review session",
+		})
+		return
+	}
 	res, err := s.SyncService.HandleAction(r.Context(), req.Action)
 	if err != nil {
 		writeJSON(w, http.StatusOK, models.ActionResponse{Status: "error", Msg: err.Error(), Error: err.Error()})
@@ -99,6 +106,10 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePendingDeletions(w http.ResponseWriter, r *http.Request) {
+	if s.DeletionService == nil {
+		writeJSON(w, http.StatusOK, []any{})
+		return
+	}
 	data := s.DeletionService.GetPendingDeletions()
 	writeJSON(w, http.StatusOK, data)
 }

@@ -8,13 +8,13 @@ import (
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/models"
+	"github.com/slemmercs/rclone-bisync/internal/remoteauth"
 )
 
 func (s *Server) registerOperationsRoutes() {
 	s.Mux.HandleFunc("POST /api/operations/move", s.handleMoveItem)
 	s.Mux.HandleFunc("POST /api/operations/purge", s.handlePurgeDirectory)
 	s.Mux.HandleFunc("POST /api/operations/mkdir", s.handleMakeDir)
-	s.Mux.HandleFunc("GET /api/operations/publiclink", s.handlePublicLink)
 	s.Mux.HandleFunc("POST /api/operations/publiclink", s.handlePublicLink)
 	s.Mux.HandleFunc("GET /api/explorer/preview", s.handleExplorerPreview)
 	s.Mux.HandleFunc("POST /api/browse/upload", s.handleExplorerUpload)
@@ -32,8 +32,8 @@ func (s *Server) handleMoveItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.MoveRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, models.MoveResponse{Status: "error", Error: "Invalid request payload"})
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.MoveResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
 		return
 	}
 
@@ -83,8 +83,8 @@ func (s *Server) handlePurgeDirectory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.PurgeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, models.PurgeResponse{Status: "error", Error: "Invalid request payload"})
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.PurgeResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
 		return
 	}
 
@@ -127,8 +127,8 @@ func (s *Server) handleMakeDir(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.MkdirRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, models.MkdirResponse{Status: "error", Error: "Invalid request payload"})
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.MkdirResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
 		return
 	}
 
@@ -162,21 +162,23 @@ func (s *Server) handlePublicLink(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req models.PublicLinkRequest
-	if r.Method == http.MethodGet {
-		q := r.URL.Query()
-		req.ProfileID = q.Get("profile_id")
-		req.Remote = q.Get("remote")
-		req.Path = q.Get("path")
-		req.Unlink = q.Get("unlink") == "true" || q.Get("unlink") == "1"
-	} else {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, models.PublicLinkResponse{Status: "error", Error: "Invalid request payload"})
-			return
-		}
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.PublicLinkResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
+		return
+	}
+
+	remoteClean := strings.TrimRight(strings.TrimSpace(req.Remote), ":")
+	if remoteClean == "" {
+		writeJSON(w, http.StatusBadRequest, models.PublicLinkResponse{Status: "error", Error: "Remote parameter required"})
+		return
+	}
+	if err := remoteauth.ValidateRemoteName(remoteClean); err != nil {
+		writeJSON(w, http.StatusBadRequest, models.PublicLinkResponse{Status: "error", Error: err.Error()})
+		return
 	}
 
 	if strings.Contains(req.Path, "..") {
-		writeJSON(w, http.StatusOK, models.PublicLinkResponse{Status: "error", Error: "Path traversal forbidden"})
+		writeJSON(w, http.StatusBadRequest, models.PublicLinkResponse{Status: "error", Error: "Path traversal forbidden"})
 		return
 	}
 
@@ -184,6 +186,15 @@ func (s *Server) handlePublicLink(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, http.StatusOK, models.PublicLinkResponse{Status: "error", Error: err.Error()})
 		return
+	}
+
+	if resp.Status == "success" && s.AuditService != nil {
+		_, _ = s.AuditService.RecordEvent(req.ProfileID, audit.ActionPublicLinkGenerated, s.resolveActor(r), map[string]any{
+			"remote":    req.Remote,
+			"path":      req.Path,
+			"unlink":    req.Unlink,
+			"supported": resp.Supported,
+		})
 	}
 
 	writeJSON(w, http.StatusOK, resp)

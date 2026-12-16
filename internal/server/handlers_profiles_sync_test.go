@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/slemmercs/rclone-bisync/internal/models"
 	"github.com/slemmercs/rclone-bisync/internal/profiles"
+	"github.com/slemmercs/rclone-bisync/internal/services"
 )
 
 func TestHandler_ProfileSync(t *testing.T) {
@@ -208,3 +210,64 @@ func TestHandleAction_RequiresResync(t *testing.T) {
 		t.Fatalf("expected status: success after initialization, got %+v", respSubsequent)
 	}
 }
+
+func TestReviewSyncBarrier(t *testing.T) {
+	s, svc := setupTestServerWithProfiles(t)
+
+	// Create test profile
+	p := &profiles.Profile{
+		ID:        "prof_review_block",
+		Name:      "Review Block Test",
+		Remote:    "gdrive",
+		LocalPath: filepath.Join(s.Config.BaseDir, "block_dir"),
+		Schedule:  "manual",
+		Enabled:   true,
+	}
+	now := time.Now()
+	p.State.LastSync = &now
+	p.State.Status = profiles.StatusHealthy
+	if _, err := svc.Create(context.Background(), p); err != nil {
+		t.Fatalf("failed to create test profile: %v", err)
+	}
+
+	// Attach ReviewService with an active blocking review session for this profile
+	reviewSvc := services.NewReviewService(s.Config, nil)
+	s.ReviewService = reviewSvc
+
+	sessionFile := filepath.Join(s.Config.BaseDir, "active_review_session.json")
+	dummySession := &models.ReviewSession{
+		ID:        "session-123",
+		ProfileID: "prof_review_block",
+		Status:    models.ReviewStatusCreated,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	sessData, _ := json.Marshal(dummySession)
+	if err := os.WriteFile(sessionFile, sessData, 0644); err != nil {
+		t.Fatalf("failed to write review session file: %v", err)
+	}
+
+	// 1. /api/profiles/{id}/sync should be blocked
+	reqBody := map[string]any{"force": false}
+	w := doJSONReq(s, http.MethodPost, "/api/profiles/prof_review_block/sync", reqBody, true)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", w.Code)
+	}
+	var resp map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &resp)
+	if resp["status"] != "error" || !strings.Contains(resp["msg"].(string), "unresolved interactive review session") {
+		t.Fatalf("expected sync blocked error, got %+v", resp)
+	}
+
+	// 2. /api/action with dry_run should ALSO be blocked
+	wAction := doJSONReq(s, http.MethodPost, "/api/action", map[string]any{
+		"action":     "dry_run",
+		"profile_id": "prof_review_block",
+	}, true)
+	var respAction map[string]any
+	_ = json.Unmarshal(wAction.Body.Bytes(), &respAction)
+	if respAction["status"] != "error" || !strings.Contains(respAction["msg"].(string), "unresolved interactive review session") {
+		t.Fatalf("expected dry_run blocked error, got %+v", respAction)
+	}
+}
+

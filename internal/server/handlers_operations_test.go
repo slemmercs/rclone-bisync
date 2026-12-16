@@ -7,8 +7,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 	"github.com/slemmercs/rclone-bisync/internal/services"
@@ -193,8 +195,17 @@ func TestHandleOperations_PublicLink(t *testing.T) {
 	rcClient := client.NewRcloneClient(ts.URL, "", "")
 	srv.ExplorerService = services.NewExplorerService(srv.Config, rcClient, srv.CanaryService)
 
-	// 1. GET local -> unsupported
-	reqLocal := httptest.NewRequest(http.MethodGet, "/api/operations/publiclink?remote=local&path=file.pdf", nil)
+	// 1. GET is rejected (CSRF protection)
+	reqGet := httptest.NewRequest(http.MethodGet, "/api/operations/publiclink?remote=onedrive:&path=file.pdf", nil)
+	reqGet.Header.Set("X-Dashboard-Request", "1")
+	wGet := httptest.NewRecorder()
+	srv.Mux.ServeHTTP(wGet, reqGet)
+	if wGet.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 Method Not Allowed for GET, got %d", wGet.Code)
+	}
+
+	// 2. POST local -> unsupported
+	reqLocal := httptest.NewRequest(http.MethodPost, "/api/operations/publiclink", strings.NewReader(`{"remote":"local","path":"file.pdf"}`))
 	reqLocal.Header.Set("X-Dashboard-Request", "1")
 	wLocal := httptest.NewRecorder()
 	srv.Mux.ServeHTTP(wLocal, reqLocal)
@@ -205,8 +216,8 @@ func TestHandleOperations_PublicLink(t *testing.T) {
 		t.Fatal("expected local public link to be unsupported")
 	}
 
-	// 2. GET remote -> success
-	reqRemote := httptest.NewRequest(http.MethodGet, "/api/operations/publiclink?remote=onedrive:&path=file.pdf", nil)
+	// 3. POST remote -> success
+	reqRemote := httptest.NewRequest(http.MethodPost, "/api/operations/publiclink", strings.NewReader(`{"remote":"onedrive:","path":"file.pdf"}`))
 	reqRemote.Header.Set("X-Dashboard-Request", "1")
 	wRemote := httptest.NewRecorder()
 	srv.Mux.ServeHTTP(wRemote, reqRemote)
@@ -217,16 +228,24 @@ func TestHandleOperations_PublicLink(t *testing.T) {
 		t.Fatalf("expected remote public link success, got %+v", respRemote)
 	}
 
-	// 3. Traversal -> rejected
-	reqTrav := httptest.NewRequest(http.MethodGet, "/api/operations/publiclink?remote=onedrive:&path=../etc/passwd", nil)
+	// 4. Traversal -> rejected
+	reqTrav := httptest.NewRequest(http.MethodPost, "/api/operations/publiclink", strings.NewReader(`{"remote":"onedrive:","path":"../etc/passwd"}`))
 	reqTrav.Header.Set("X-Dashboard-Request", "1")
 	wTrav := httptest.NewRecorder()
 	srv.Mux.ServeHTTP(wTrav, reqTrav)
 
-	var respTrav models.PublicLinkResponse
-	_ = json.NewDecoder(wTrav.Body).Decode(&respTrav)
-	if respTrav.Status != "error" {
-		t.Fatal("expected traversal error")
+	if wTrav.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request for traversal, got %d", wTrav.Code)
+	}
+
+	// 5. Invalid remote name -> rejected
+	reqBadRemote := httptest.NewRequest(http.MethodPost, "/api/operations/publiclink", strings.NewReader(`{"remote":"--flag","path":"file.pdf"}`))
+	reqBadRemote.Header.Set("X-Dashboard-Request", "1")
+	wBadRemote := httptest.NewRecorder()
+	srv.Mux.ServeHTTP(wBadRemote, reqBadRemote)
+
+	if wBadRemote.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request for invalid remote name, got %d", wBadRemote.Code)
 	}
 }
 
@@ -396,3 +415,55 @@ func TestHandler_IdenticalPathSafeguards(t *testing.T) {
 		t.Fatalf("expected identical path rejection on copy, got %+v", copyResp)
 	}
 }
+
+func TestPublicLinkAudit(t *testing.T) {
+	srv, _, _ := setupTestServerWithProfilesAndExplorer(t)
+
+	// Mock RC publiclink response
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/operations/publiclink" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"url":"https://drive.google.com/open?id=123"}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer ts.Close()
+
+	rcClient := client.NewRcloneClient(ts.URL, "", "")
+	srv.ExplorerService = services.NewExplorerService(srv.Config, rcClient, srv.CanaryService)
+
+	body := strings.NewReader(`{"remote":"gdrive:","path":"report.pdf","profile_id":"prof_onedrive"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/operations/publiclink", body)
+	req.Header.Set("X-Dashboard-Request", "1")
+	w := httptest.NewRecorder()
+	srv.Mux.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", w.Code)
+	}
+
+	var resp models.PublicLinkResponse
+	_ = json.NewDecoder(w.Body).Decode(&resp)
+	if resp.Status != "success" || !resp.Supported {
+		t.Fatalf("expected successful publiclink, got %+v", resp)
+	}
+
+	// Verify audit event was logged
+	if srv.AuditService != nil {
+		records, _, err := srv.AuditService.Query(audit.Filter{
+			ProfileID: "prof_onedrive",
+			Action:    audit.ActionPublicLinkGenerated,
+		})
+		if err != nil {
+			t.Fatalf("failed to query audit records: %v", err)
+		}
+		if len(records) == 0 {
+			t.Fatal("expected ActionPublicLinkGenerated audit record to be logged")
+		}
+		if records[0].Actor == "" {
+			t.Fatal("expected non-empty actor on audit record")
+		}
+	}
+}
+

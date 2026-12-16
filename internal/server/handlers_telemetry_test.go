@@ -440,3 +440,57 @@ func TestHandler_RawLogsAndMCPStatus(t *testing.T) {
 		t.Errorf("expected daemon log content, got: %s", rec.Body.String())
 	}
 }
+
+func TestLogDownloadRedaction(t *testing.T) {
+	tempDir := t.TempDir()
+	logFile := filepath.Join(tempDir, "bisync.log")
+	daemonLog := filepath.Join(tempDir, "rclone-daemon.log")
+
+	secretContent := "2026/12/16 10:00:00 NOTICE: Connecting to remote with pass=super_secret_password and token=bearer-token-xyz-123\n"
+	if err := os.WriteFile(logFile, []byte(secretContent), 0644); err != nil {
+		t.Fatalf("failed to write bisync log: %v", err)
+	}
+	if err := os.WriteFile(daemonLog, []byte(secretContent), 0644); err != nil {
+		t.Fatalf("failed to write daemon log: %v", err)
+	}
+
+	cfg := &config.Config{
+		BaseDir: tempDir,
+		LogFile: logFile,
+	}
+	srv := NewServer(cfg, nil, embed.FS{})
+
+	// 1. Bisync raw log download
+	req := httptest.NewRequest(http.MethodGet, "/api/logs/bisync/raw", nil)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", rec.Code)
+	}
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("expected nosniff header, got %s", rec.Header().Get("X-Content-Type-Options"))
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, "super_secret_password") || strings.Contains(body, "bearer-token-xyz-123") {
+		t.Fatalf("raw log download leaked secrets: %s", body)
+	}
+	if !strings.Contains(body, "********") {
+		t.Fatalf("expected ******** in masked output, got: %s", body)
+	}
+
+	// 2. Daemon raw log download
+	reqDaemon := httptest.NewRequest(http.MethodGet, "/api/logs/daemon/raw", nil)
+	recDaemon := httptest.NewRecorder()
+	srv.ServeHTTP(recDaemon, reqDaemon)
+	if recDaemon.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", recDaemon.Code)
+	}
+	bodyDaemon := recDaemon.Body.String()
+	if strings.Contains(bodyDaemon, "super_secret_password") || strings.Contains(bodyDaemon, "bearer-token-xyz-123") {
+		t.Fatalf("raw daemon log download leaked secrets: %s", bodyDaemon)
+	}
+	if !strings.Contains(bodyDaemon, "********") {
+		t.Fatalf("expected ******** in masked output, got: %s", bodyDaemon)
+	}
+}
+

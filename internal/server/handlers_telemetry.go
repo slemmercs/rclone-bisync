@@ -1,7 +1,9 @@
 package server
 
 import (
+	"bufio"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,11 +11,56 @@ import (
 	"strings"
 	"time"
 
+	"github.com/slemmercs/rclone-bisync/internal/core/logger"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 	"github.com/slemmercs/rclone-bisync/internal/services"
 )
 
+func streamRedactedLog(w http.ResponseWriter, rootPath, filename, downloadFilename, missingError string) {
+	root, err := os.OpenRoot(rootPath)
+	if err != nil {
+		writeJSON(w, http.StatusOK, models.ErrorResponse{Status: "error", Error: missingError})
+		return
+	}
+	defer root.Close()
+
+	file, err := root.Open(filename)
+	if err != nil {
+		writeJSON(w, http.StatusOK, models.ErrorResponse{Status: "error", Error: missingError})
+		return
+	}
+	defer file.Close()
+
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%s", downloadFilename))
+
+	scanner := bufio.NewScanner(file)
+	buf := make([]byte, 64*1024)
+	scanner.Buffer(buf, 1024*1024)
+
+	flusher, _ := w.(http.Flusher)
+	lines := 0
+	for scanner.Scan() {
+		masked := logger.MaskLine(scanner.Text())
+		_, _ = w.Write([]byte(masked + "\n"))
+		lines++
+		if flusher != nil && lines%50 == 0 {
+			flusher.Flush()
+		}
+	}
+	if flusher != nil {
+		flusher.Flush()
+	}
+}
+
 func (s *Server) handleDaemonHealth(w http.ResponseWriter, r *http.Request) {
+	if s.TelemetryService == nil {
+		writeJSON(w, http.StatusOK, models.DaemonHealthResponse{
+			Status: "offline",
+		})
+		return
+	}
 	health := s.TelemetryService.GetDaemonHealth(r.Context())
 	statusStr, _ := health["status"].(string)
 	latency, _ := health["response_time_ms"].(float64)
@@ -34,24 +81,23 @@ func (s *Server) handleMCPStatus(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleRawBisyncLog(w http.ResponseWriter, r *http.Request) {
-	if _, err := os.Stat(s.Config.LogFile); os.IsNotExist(err) {
+	cfg := s.currentConfig()
+	if cfg == nil || cfg.LogFile == "" {
 		writeJSON(w, http.StatusOK, models.ErrorResponse{Status: "error", Error: "Log file not found"})
 		return
 	}
-	w.Header().Set("Content-Type", "text/plain")
-	w.Header().Set("Content-Disposition", "attachment; filename=bisync.log")
-	http.ServeFile(w, r, s.Config.LogFile)
+	dir := filepath.Dir(cfg.LogFile)
+	base := filepath.Base(cfg.LogFile)
+	streamRedactedLog(w, dir, base, "bisync.log", "Log file not found")
 }
 
 func (s *Server) handleRawDaemonLog(w http.ResponseWriter, r *http.Request) {
-	daemonLog := filepath.Join(s.Config.BaseDir, "rclone-daemon.log")
-	if _, err := os.Stat(daemonLog); os.IsNotExist(err) {
+	cfg := s.currentConfig()
+	if cfg == nil || cfg.BaseDir == "" {
 		writeJSON(w, http.StatusOK, models.ErrorResponse{Status: "error", Error: "Daemon log file not found"})
 		return
 	}
-	w.Header().Set("Content-Type", "text/plain")
-	w.Header().Set("Content-Disposition", "attachment; filename=rclone-daemon.log")
-	http.ServeFile(w, r, daemonLog)
+	streamRedactedLog(w, cfg.BaseDir, "rclone-daemon.log", "rclone-daemon.log", "Daemon log file not found")
 }
 
 func (s *Server) handleDaemonLogs(w http.ResponseWriter, r *http.Request) {
@@ -199,6 +245,10 @@ func (s *Server) handleDaemonLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTelemetry(w http.ResponseWriter, r *http.Request) {
+	if s.TelemetryService == nil {
+		writeJSON(w, http.StatusOK, models.TelemetryResponse{})
+		return
+	}
 	limit := 40
 	if qLimit := r.URL.Query().Get("limit"); qLimit != "" {
 		if parsed, err := strconv.Atoi(qLimit); err == nil && parsed > 0 {

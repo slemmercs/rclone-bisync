@@ -13,7 +13,7 @@ Eliminate all 25 verified edge-boundary security, concurrency, state-synchroniza
   - **Scope**: `internal/remoteauth/service.go`, `reconnect.go`, `migration.go`, `health.go`, `internal/server/handlers_auth.go`, `handlers_dedupe.go`, `handlers_core.go`, `handlers_encryption.go`, and tests.
   - **Verification**: `go test -race -count=1 ./internal/remoteauth/... ./internal/server/... -run "TestRemoteAuth|TestDedupe|TestEncryption|TestCore"`
 
-- [ ] Task 3: Raw Log Redaction, PublicLink CSRF/Audit, Blocking-Review Sync Barrier & REST Handler Hardening (Issue #169)
+- [x] Task 3: Raw Log Redaction, PublicLink CSRF/Audit, Blocking-Review Sync Barrier & REST Handler Hardening (Issue #169)
   - **Scope**: `internal/server/handlers_profiles_sync.go` (new), `handlers_telemetry.go`, `handlers_operations.go`, `handlers_profiles.go`, `handlers_sync.go`, `handlers_explorer.go`, `handlers_review.go`, `handlers_integrity.go`, `internal/audit/taxonomy.go`, and tests.
   - **Verification**: `go test -race -count=1 ./internal/server/...`
 
@@ -28,4 +28,6 @@ Eliminate all 25 verified edge-boundary security, concurrency, state-synchroniza
 - 2026-12-16: Completed Task 1 (HTTP auth perimeter on all /api/* routes with direct loopback GET /api/health exemption, atomic config propagation with inflight reader locks, wildcard host & actor sanitization, and audit page cap & genesis actor tracking). All tests passed with -race.
 
 - 2026-12-16: Completed Task 2 (remote name validation regex ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$, subprocess isolation with --config and context propagation, auth cache invalidation, thread-safe dedupe service lazy initialization, and bounded strict JSON decoding across auth/core/dedupe/encryption). All tests passed with -race.
+- 2026-12-16: Completed Task 3 (capability-confined streaming log download with logger.MaskLine secret redaction and nosniff header, removed GET /api/operations/publiclink for CSRF immunity, added ActionPublicLinkGenerated audit events and remote/path validation, enforced blocking review barrier across all sync actions in handlers_sync.go and handlers_profiles.go, nil-guarded TelemetryService/DeletionService). All tests passed with -race.
+
 
