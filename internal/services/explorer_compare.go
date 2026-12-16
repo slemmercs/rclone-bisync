@@ -8,6 +8,7 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -20,19 +21,23 @@ import (
 )
 
 func (e *ExplorerService) hashLocalFile(rawBase, cleanPath string) models.CompareItemResult {
-	_, targetFile, ok := IsLocalPathJailed(rawBase, cleanPath)
-	if !ok {
-		return models.CompareItemResult{Remote: "local", Path: cleanPath, Name: filepath.Base(cleanPath), Error: "Path traversal forbidden"}
+	root, _, normRel, err := OpenJailedRoot(rawBase, cleanPath)
+	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			return models.CompareItemResult{Remote: "local", Path: cleanPath, Name: filepath.Base(cleanPath), Error: "Path traversal forbidden"}
+		}
+		return models.CompareItemResult{Remote: "local", Path: cleanPath, Name: filepath.Base(cleanPath), Error: err.Error()}
 	}
-	fi, err := os.Stat(targetFile)
+	defer root.Close()
+
+	fi, err := root.Stat(normRel)
 	if err != nil {
 		return models.CompareItemResult{Remote: "local", Path: cleanPath, Name: filepath.Base(cleanPath), Error: err.Error()}
 	}
 	if fi.IsDir() {
 		return models.CompareItemResult{Remote: "local", Path: cleanPath, Name: fi.Name(), Error: "Target is a directory, not a file"}
 	}
-	// #nosec G304 - validated via IsLocalPathJailed
-	f, err := os.Open(targetFile)
+	f, err := root.Open(normRel)
 	if err != nil {
 		return models.CompareItemResult{Remote: "local", Path: cleanPath, Name: fi.Name(), Size: fi.Size(), Error: err.Error()}
 	}

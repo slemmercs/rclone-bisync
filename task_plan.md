@@ -1,24 +1,20 @@
-# Task Plan: Batch D Hardening (Domain Services — Issues #166, #167)
+# Task Plan: Universal os.OpenRoot Capability Confinement for Remaining CodeQL Alerts
 
 ## Goal
-Harden `internal/services` and supporting components against all 17 verified adversarial audit findings in Issues #166 and #167, with unit tests, race detection, adversarial review passes, and pre-commit check verification.
+Migrate all 15 remaining open `go/path-injection` sinks across `internal/services/` and `internal/profiles/` from raw string-path `os.*` / `filepath.Walk` calls to `os.OpenRoot` (`*os.Root`) and `io/fs` capability handles on branch `fix/codeql-openroot-confinement`.
 
 ## Tasks
 
-- [x] Task 1: Batch D Hardening Pass 7 (Issue #166 — Explorer, Canary, Path Jail, Binary/UTF-8 Preview & UploadDock)
-  - **Scope**: `internal/core/client/fs_ops.go`, `internal/services/canary_service.go`, `internal/services/explorer_jail.go`, `internal/services/explorer_copy.go`, `internal/services/explorer_ops.go`, `internal/services/explorer_purge.go`, `internal/services/explorer_move.go`, `internal/services/explorer_compare.go`, `internal/services/mime_types.go`, `internal/services/explorer_preview.go`, `internal/services/upload_dock.go`, `internal/server/handlers_explorer_test.go`, plus regression tests.
-  - **Verification**: `go test -race -count=1 ./internal/services/... ./internal/core/client/... ./internal/server/...` and `./scripts/check.sh all`
+- [x] Task 1: Explorer Read, Stream, Compare, Preview & Browse Services (`explorer_jail.go`, `explorer_service.go`, `explorer_preview.go`, `explorer_download.go`, `explorer_compare.go`)
+  - **Scope**: Add `openJailedRoot` helper; migrate `ListDirectory` (alerts #75-#78), `previewLocalFile` (alerts #73, #74), `DownloadStream` (alerts #69, #70), `hashLocalFile` (alerts #67, #68).
+  - **Verification**: `go test -count=1 ./internal/services/...`
 
-- [x] Task 2: Batch D Hardening Pass 8 (Issue #167 — Log Redaction, Integrity Concurrency, Filter Simulator, Review Scoping/Archive Safety, Config Encryption & Telemetry)
-  - **Scope**: `internal/services/log_service.go`, `internal/services/filetail.go`, `internal/models/integrity.go`, `internal/services/integrity_service.go`, `internal/services/filter_simulator.go`, `internal/services/filter_glob.go`, `internal/services/review_service.go`, `internal/services/review_execution.go`, `internal/services/review_recommendations.go`, `internal/app/container_profiles.go`, `internal/services/config_encryption_service.go`, `internal/config/secrets.go`, `internal/services/telemetry_service.go`, plus regression tests.
-  - **Verification**: `go test -race -count=1 ./internal/services/... ./internal/config/... ./internal/app/...` and `./scripts/check.sh all`
-
-- [x] Task 3: Resolve CodeQL `go/path-injection` on PR #176 via `os.DirFS` & `os.OpenRoot` Capability Confinement
-  - **Scope**: `internal/services/canary_service.go`, `internal/services/explorer_copy.go`, `internal/server/handlers_explorer.go`, `internal/server/handlers_operations.go`.
-  - **Verification**: `MIN_COVERAGE=85.0 ./scripts/check.sh all`, GitHub Actions CI and CodeQL scanning analysis pass green (0 open alerts).
+- [x] Task 2: Move, Filter Simulator & Profiles Validation (`explorer_move.go`, `filter_simulator.go`, `internal/profiles/validation.go`)
+  - **Scope**: Migrate `MoveItem` (alerts #27, #71, #72), `simulateLocal` (alert #38), `resolveAndEnsureLocalPath` (alert #42).
+  - **Verification**: `MIN_COVERAGE=85.0 ./scripts/check.sh all`
 
 ## Status Updates
-- 2026-12-15: Initialized branch `fix/batch-d-domain-services` and task plan from implementation_plan.md.
-- 2026-12-15: Completed Task 1 (Issue #166 — Pass 7 Explorer, Canary, Path Jail, UploadDock hardening). Verified 8/8 quality gates. Checkpoint committed in 22db748.
-- 2026-12-15: Completed Task 2 (Issue #167 — Pass 8 Log Redaction, Integrity Concurrency, Filter Simulator, Review Scoping, Config Encryption & Telemetry caching). Verified 8/8 quality gates and `-race` test suites.
-- 2026-12-15: Completed Task 3 (Resolved all CodeQL `go/path-injection` alerts using Go capability-based directory handles `os.OpenRoot` and `fs.WalkDir(os.DirFS)`). Verified 0 open alerts and all 12 GitHub checks green.
+- 2026-12-16: Initialized branch `fix/codeql-openroot-confinement` and task plan from implementation_plan.md.
+- 2026-12-16: Completed Task 1 (migrated Explorer Read, Stream, Compare, Preview & Browse to `os.OpenRoot` / `fs.ReadDir`, eliminating sinks for alerts #67-#78). All unit tests passed with `-race`.
+- 2026-12-16: Completed Task 2 (migrated `MoveItem`, `simulateLocal`, and `resolveAndEnsureLocalPath` to `os.OpenRoot` / `fs.WalkDir`, eliminating sinks for alerts #27, #38, #42). Verified 8/8 quality gates.
+

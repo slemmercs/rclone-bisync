@@ -2,12 +2,27 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+type jailedFileStream struct {
+	*os.File
+	root *os.Root
+}
+
+func (s *jailedFileStream) Close() error {
+	fErr := s.File.Close()
+	rErr := s.root.Close()
+	if fErr != nil {
+		return fErr
+	}
+	return rErr
+}
 
 // DownloadStream returns an open io.ReadCloser, filename, and file size for direct downloading.
 func (e *ExplorerService) DownloadStream(ctx context.Context, remote, path string, localBase ...string) (io.ReadCloser, string, int64, error) {
@@ -25,25 +40,30 @@ func (e *ExplorerService) DownloadStream(ctx context.Context, remote, path strin
 			rawBase = "~/gdrive"
 		}
 
-		_, targetAbs, safe := IsLocalPathJailed(rawBase, cleanPath)
-		if !safe {
-			return nil, "", 0, fmt.Errorf("access denied: path traversal detected")
+		root, _, normRel, err := OpenJailedRoot(rawBase, cleanPath)
+		if err != nil {
+			if errors.Is(err, os.ErrPermission) {
+				return nil, "", 0, fmt.Errorf("access denied: path traversal detected")
+			}
+			return nil, "", 0, fmt.Errorf("file not found: %w", err)
 		}
 
-		fi, err := os.Stat(targetAbs)
+		fi, err := root.Stat(normRel)
 		if err != nil {
+			_ = root.Close()
 			return nil, "", 0, fmt.Errorf("file not found: %w", err)
 		}
 		if fi.IsDir() {
+			_ = root.Close()
 			return nil, "", 0, fmt.Errorf("cannot download directory")
 		}
 
-		// #nosec G304 - targetAbs is strictly verified by IsLocalPathJailed
-		f, err := os.Open(targetAbs)
+		f, err := root.Open(normRel)
 		if err != nil {
+			_ = root.Close()
 			return nil, "", 0, fmt.Errorf("failed to open file: %w", err)
 		}
-		return f, filepath.Base(targetAbs), fi.Size(), nil
+		return &jailedFileStream{File: f, root: root}, filepath.Base(normRel), fi.Size(), nil
 	}
 
 	if e.Client == nil {

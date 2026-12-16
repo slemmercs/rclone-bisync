@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -43,12 +44,16 @@ func (e *ExplorerService) previewLocalFile(cleanPath string, localBase ...string
 		rawBase = "~/gdrive"
 	}
 
-	_, targetAbs, safe := IsLocalPathJailed(rawBase, cleanPath)
-	if !safe {
-		return nil, fmt.Errorf("access denied: path traversal detected")
+	root, _, normRel, err := OpenJailedRoot(rawBase, cleanPath)
+	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			return nil, fmt.Errorf("access denied: path traversal detected")
+		}
+		return nil, fmt.Errorf("file not found: %w", err)
 	}
+	defer root.Close()
 
-	fi, err := os.Stat(targetAbs)
+	fi, err := root.Stat(normRel)
 	if err != nil {
 		return nil, fmt.Errorf("file not found: %w", err)
 	}
@@ -56,14 +61,13 @@ func (e *ExplorerService) previewLocalFile(cleanPath string, localBase ...string
 		return nil, fmt.Errorf("cannot preview directory")
 	}
 
-	// #nosec G304 - targetAbs is strictly verified by IsLocalPathJailed
-	f, err := os.Open(targetAbs)
+	f, err := root.Open(normRel)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open file: %w", err)
 	}
 	defer f.Close()
 
-	fileName := filepath.Base(targetAbs)
+	fileName := filepath.Base(normRel)
 	size := fi.Size()
 
 	// Sniff initial bytes for MIME detection and binary classification

@@ -78,6 +78,14 @@ func (e *ExplorerService) MoveItem(ctx context.Context, req models.MoveRequest, 
 	var targetSrc string
 
 	if srcIsLocal {
+		srcRoot, _, normSrc, err := OpenJailedRoot(rawBase, cleanSrcPath)
+		if err != nil {
+			return models.MoveResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
+		}
+		defer srcRoot.Close()
+		if _, err := srcRoot.Stat(normSrc); os.IsNotExist(err) {
+			return models.MoveResponse{Status: "error", Error: fmt.Sprintf("Source does not exist: %s", cleanSrcPath)}, nil
+		}
 		baseSrc, tSrc, ok := isLocalPathJailed(rawBase, cleanSrcPath)
 		if !ok {
 			return models.MoveResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
@@ -86,9 +94,6 @@ func (e *ExplorerService) MoveItem(ctx context.Context, req models.MoveRequest, 
 		srcPrefix := cleanBaseSrc + string(filepath.Separator)
 		if tSrc != cleanBaseSrc && !strings.HasPrefix(tSrc, srcPrefix) {
 			return models.MoveResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
-		}
-		if _, err := os.Stat(tSrc); os.IsNotExist(err) {
-			return models.MoveResponse{Status: "error", Error: fmt.Sprintf("Source does not exist: %s", cleanSrcPath)}, nil
 		}
 		targetSrc = tSrc
 		if req.IsDir {
@@ -116,6 +121,12 @@ func (e *ExplorerService) MoveItem(ctx context.Context, req models.MoveRequest, 
 func (e *ExplorerService) executeMove(ctx context.Context, req models.MoveRequest, rawBase, cleanSrcPath, cleanDstPath string, srcIsLocal, dstIsLocal bool, srcFs, srcFile, targetSrc string) (models.MoveResponse, error) {
 	var dstFs, dstFile, targetDst, cleanBaseDst string
 	if dstIsLocal {
+		dstRoot, _, normDst, err := OpenJailedRoot(rawBase, cleanDstPath)
+		if err != nil {
+			return models.MoveResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
+		}
+		defer dstRoot.Close()
+
 		baseDst, tDst, ok := isLocalPathJailed(rawBase, cleanDstPath)
 		if !ok {
 			return models.MoveResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
@@ -129,7 +140,7 @@ func (e *ExplorerService) executeMove(ctx context.Context, req models.MoveReques
 		if req.IsDir {
 			dstFs = targetDst
 		} else {
-			fi, err := os.Stat(targetDst)
+			fi, err := dstRoot.Stat(normDst)
 			if (err == nil && fi.IsDir()) || strings.HasSuffix(req.DstPath, "/") {
 				targetDst = filepath.Join(targetDst, srcFile)
 				dstFs = filepath.Dir(targetDst)
@@ -235,10 +246,28 @@ func (e *ExplorerService) executeMove(ctx context.Context, req models.MoveReques
 			return models.MoveResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
 		}
 
-		if err := os.MkdirAll(cleanDstDir, 0750); err != nil {
-			return models.MoveResponse{Status: "error", Error: fmt.Sprintf("Failed to prepare destination: %v", err)}, nil
+		dstRoot, err := os.OpenRoot(cleanBaseDst)
+		if err != nil {
+			return models.MoveResponse{Status: "error", Error: fmt.Sprintf("Failed to open safe destination root: %v", err)}, nil
 		}
-		if err := os.Rename(cleanTargetSrc, cleanTargetDst); err != nil {
+		defer dstRoot.Close()
+
+		normRelDir := filepath.ToSlash(relDir)
+		if normRelDir != "." && normRelDir != "" && normRelDir != "/" {
+			if err := dstRoot.MkdirAll(normRelDir, 0750); err != nil {
+				return models.MoveResponse{Status: "error", Error: fmt.Sprintf("Failed to prepare destination: %v", err)}, nil
+			}
+		}
+
+		normSrc := filepath.ToSlash(relSrc)
+		normFinalDst := filepath.ToSlash(relFinalDst)
+		renameErr := error(nil)
+		if cleanBaseSrc == cleanBaseDst {
+			renameErr = dstRoot.Rename(normSrc, normFinalDst)
+		} else {
+			renameErr = os.Rename(cleanTargetSrc, cleanTargetDst)
+		}
+		if renameErr != nil {
 			if e.Client != nil {
 				if req.IsDir {
 					if err := e.Client.MoveDir(ctx, srcFs, dstFs); err != nil {
@@ -250,7 +279,7 @@ func (e *ExplorerService) executeMove(ctx context.Context, req models.MoveReques
 					}
 				}
 			} else {
-				return models.MoveResponse{Status: "error", Error: fmt.Sprintf("Failed to move: %v", err)}, nil
+				return models.MoveResponse{Status: "error", Error: fmt.Sprintf("Failed to move: %v", renameErr)}, nil
 			}
 		}
 		return models.MoveResponse{
