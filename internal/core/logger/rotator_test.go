@@ -159,3 +159,23 @@ func TestRotator_WriteAfterClose(t *testing.T) {
 		t.Fatal("expected error writing to closed rotator, got nil")
 	}
 }
+
+func TestNewRotator_DefaultsAndValidation(t *testing.T) {
+	// Empty path
+	_, err := NewRotator("", 100, 2)
+	if err == nil {
+		t.Fatal("expected error for empty filePath")
+	}
+
+	// Default maxSize and maxBackups
+	rot, err := NewRotator("/tmp/test.log", 0, 0)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if rot.maxSize != 10*1024*1024 {
+		t.Errorf("expected default 10MB maxSize, got %d", rot.maxSize)
+	}
+	if rot.maxBackups != 5 {
+		t.Errorf("expected default 5 maxBackups, got %d", rot.maxBackups)
+	}
+}

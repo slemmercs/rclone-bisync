@@ -100,3 +100,35 @@ func TestRunMigrations_ClosedDB(t *testing.T) {
 		t.Error("expected error running migrations on closed DB")
 	}
 }
+
+func TestOpenReadOnly(t *testing.T) {
+	tmpDir := t.TempDir()
+	dbPath := filepath.Join(tmpDir, "audit.db")
+
+	// 1. Nonexistent database file
+	_, err := OpenReadOnly(dbPath)
+	if err == nil {
+		t.Fatal("expected error opening nonexistent database in read-only mode")
+	}
+
+	// 2. Existing database file
+	dbWrite, err := OpenDB(dbPath)
+	if err != nil {
+		t.Fatalf("failed to initialize db: %v", err)
+	}
+	_ = dbWrite.Close()
+
+	dbRO, err := OpenReadOnly(dbPath)
+	if err != nil {
+		t.Fatalf("failed to open read-only db: %v", err)
+	}
+	defer dbRO.Close()
+
+	// 3. Default path resolution via environment variable
+	t.Setenv(EnvAuditDBPath, dbPath)
+	dbDefaultRO, err := OpenReadOnly("")
+	if err != nil {
+		t.Fatalf("failed to open read-only db with empty default path: %v", err)
+	}
+	defer dbDefaultRO.Close()
+}

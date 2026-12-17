@@ -142,3 +142,27 @@ func TestExplorerService_MakeDir_Remote(t *testing.T) {
 		t.Fatalf("expected status success, got %s: %s", resp.Status, resp.Error)
 	}
 }
+
+func TestExplorerService_MakeDir_RemoteErrors(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Client nil
+	svcNil := NewExplorerService(&config.Config{}, nil, nil)
+	resp, err := svcNil.MakeDir(ctx, models.MkdirRequest{Remote: "myremote", Path: "folder"})
+	if err != nil || resp.Status != "error" || resp.Error != "Rclone client unavailable for remote directory creation" {
+		t.Fatalf("expected client unavailable error, got: %+v, %v", resp, err)
+	}
+
+	// 2. Client returns error
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "mkdir failed", http.StatusBadRequest)
+	}))
+	defer ts.Close()
+
+	rcClient := client.NewRcloneClient(ts.URL, "", "")
+	svcFails := NewExplorerService(&config.Config{}, rcClient, nil)
+	resp, err = svcFails.MakeDir(ctx, models.MkdirRequest{Remote: "myremote", Path: "folder"})
+	if err != nil || resp.Status != "error" {
+		t.Fatalf("expected error from failed remote mkdir, got: %+v, %v", resp, err)
+	}
+}

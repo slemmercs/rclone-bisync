@@ -233,3 +233,39 @@ func TestMonitorJob_PopulatesTransferredFiles(t *testing.T) {
 		t.Errorf("unexpected transferred file: %+v", res.TransferredFiles[0])
 	}
 }
+
+func TestQueryGroupTransfers(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		group, _ := req["group"].(string)
+		w.Header().Set("Content-Type", "application/json")
+		switch group {
+		case "group-transfers":
+			_, _ = w.Write([]byte(`{"transfers": 15}`))
+		case "group-total":
+			_, _ = w.Write([]byte(`{"totalTransfers": 22}`))
+		case "group-empty":
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.Error(w, "error", http.StatusBadRequest)
+		}
+	}))
+	defer ts.Close()
+
+	c := NewRcloneClient(ts.URL, "", "")
+	ctx := context.Background()
+
+	if n := c.queryGroupTransfers(ctx, "group-transfers"); n != 15 {
+		t.Errorf("expected 15, got %d", n)
+	}
+	if n := c.queryGroupTransfers(ctx, "group-total"); n != 22 {
+		t.Errorf("expected 22, got %d", n)
+	}
+	if n := c.queryGroupTransfers(ctx, "group-empty"); n != 0 {
+		t.Errorf("expected 0, got %d", n)
+	}
+	if n := c.queryGroupTransfers(ctx, "group-error"); n != 0 {
+		t.Errorf("expected 0 on error, got %d", n)
+	}
+}

@@ -310,3 +310,59 @@ func TestDedupeBatch_AuditAndLogging(t *testing.T) {
 		t.Errorf("expected batch summary log entry in bisync.log, got:\n%s", logStr)
 	}
 }
+
+func TestDedupeBatch_EdgeCasesAndPartialSuccess(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := &config.Config{LocalPath: tmpDir}
+
+	// 1. Missing remote
+	svc := NewDedupeService(cfg, nil, nil, nil)
+	resp, err := svc.ExecuteDedupeBatch(context.Background(), models.DedupeBatchApplyRequest{}, tmpDir)
+	if err != nil || resp.Status != "error" || resp.Error != "remote parameter required" {
+		t.Fatalf("expected remote parameter required error, got: %+v, %v", resp, err)
+	}
+
+	// 2. Empty actions
+	resp, err = svc.ExecuteDedupeBatch(context.Background(), models.DedupeBatchApplyRequest{Remote: "local"}, tmpDir)
+	if err != nil || resp.Status != "success" || resp.SuccessCount != 0 {
+		t.Fatalf("expected success with 0 actions, got: %+v, %v", resp, err)
+	}
+
+	// 3. ExplorerService nil
+	resp, err = svc.ExecuteDedupeBatch(context.Background(), models.DedupeBatchApplyRequest{
+		Remote:  "local",
+		Actions: []models.DedupeStageAction{{Path: "file.txt", Action: "keep"}},
+	}, tmpDir)
+	if err != nil || resp.Status != "error" || resp.Error != "explorer service is unavailable" {
+		t.Fatalf("expected explorer service unavailable, got: %+v, %v", resp, err)
+	}
+
+	// 4. Partial success + unknown action + empty path
+	expSvc := NewExplorerService(cfg, nil, nil)
+	logPath := filepath.Join(tmpDir, "bisync-partial.log")
+	logSink, err := logger.New(logPath, false)
+	if err != nil {
+		t.Fatalf("failed to create logger: %v", err)
+	}
+	defer logSink.Close()
+	auditSvc := NewAuditService(nil, logSink)
+	dedupeSvc := NewDedupeService(cfg, expSvc, auditSvc, nil)
+
+	fileKeep := filepath.Join(tmpDir, "keep.txt")
+	_ = os.WriteFile(fileKeep, []byte("keep"), 0600)
+
+	resp, err = dedupeSvc.ExecuteDedupeBatch(context.Background(), models.DedupeBatchApplyRequest{
+		Remote: "local",
+		Actions: []models.DedupeStageAction{
+			{Path: "keep.txt", Action: "keep"},
+			{Path: "", Action: "keep"},
+			{Path: "unknown.txt", Action: "unsupported_action"},
+		},
+	}, tmpDir)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.Status != "partial_success" || resp.SuccessCount != 1 || resp.FailureCount != 2 {
+		t.Fatalf("expected partial_success with 1 success and 2 failures, got: %+v", resp)
+	}
+}

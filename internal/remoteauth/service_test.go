@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -497,11 +499,43 @@ func TestServiceConstructorAndLabels(t *testing.T) {
 }
 
 func TestCollectSessionEnvironment(t *testing.T) {
-	// Act
+	tmpDir := t.TempDir()
+	t.Setenv("HOME", tmpDir)
+
+	configDir := filepath.Join(tmpDir, ".config")
+	if err := os.MkdirAll(configDir, 0755); err != nil {
+		t.Fatalf("failed to create config dir: %v", err)
+	}
+
+	dbusContent := `# DBus session variables
+DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/dbus-test
+# comment line
+
+DISPLAY=:0
+INVALID_LINE_NO_EQUALS
+`
+	if err := os.WriteFile(filepath.Join(configDir, "dbus-vars"), []byte(dbusContent), 0600); err != nil {
+		t.Fatalf("failed to write dbus-vars: %v", err)
+	}
+
 	env := collectSessionEnvironment()
-	// Assert: Should contain standard env entries
 	if len(env) == 0 {
 		t.Fatal("expected non-empty environment")
+	}
+	foundDbus, foundDisplay := false, false
+	for _, entry := range env {
+		if entry == "DBUS_SESSION_BUS_ADDRESS=unix:path=/tmp/dbus-test" {
+			foundDbus = true
+		}
+		if entry == "DISPLAY=:0" {
+			foundDisplay = true
+		}
+	}
+	if !foundDbus {
+		t.Errorf("expected DBUS_SESSION_BUS_ADDRESS in env")
+	}
+	if !foundDisplay {
+		t.Errorf("expected DISPLAY in env")
 	}
 }
 

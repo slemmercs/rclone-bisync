@@ -521,4 +521,12 @@ func TestLogDownloadRedaction(t *testing.T) {
 		t.Fatalf("large log line did not mask secret")
 	}
 
+	// 5. Test handleRawDaemonLog when BaseDir is empty
+	srvEmpty := &Server{Config: &config.Config{BaseDir: ""}}
+	recEmpty := httptest.NewRecorder()
+	srvEmpty.handleRawDaemonLog(recEmpty, httptest.NewRequest(http.MethodGet, "/api/logs/daemon/raw", nil))
+	if recEmpty.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on empty BaseDir raw daemon log, got %d", recEmpty.Code)
+	}
+
 }

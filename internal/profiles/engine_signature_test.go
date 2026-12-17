@@ -336,3 +336,22 @@ func TestStripProcessGlobalFlags_PreservesQuotes(t *testing.T) {
 		t.Fatalf("expected --bwlimit 10M preserved, got: %s", stripped)
 	}
 }
+
+func TestQuoteCommandLineToken(t *testing.T) {
+	cases := []struct {
+		input    string
+		expected string
+	}{
+		{"", `""`},
+		{"simple-token", "simple-token"},
+		{"hello world", "'hello world'"},
+		{`it's "quote" and $var and \slash`, `"it's \"quote\" and \$var and \\slash"`},
+	}
+
+	for _, c := range cases {
+		got := quoteCommandLineToken(c.input)
+		if got != c.expected {
+			t.Errorf("quoteCommandLineToken(%q) = %q; want %q", c.input, got, c.expected)
+		}
+	}
+}

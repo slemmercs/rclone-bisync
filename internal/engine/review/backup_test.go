@@ -581,3 +581,25 @@ func TestJoinRemoteFs_Conventions(t *testing.T) {
 		}
 	}
 }
+
+func TestCopyLocalFile(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	// 1. Missing src returns error
+	err := copyLocalFile(filepath.Join(tmpDir, "missing.txt"), filepath.Join(tmpDir, "dst.txt"))
+	if err == nil {
+		t.Fatal("expected error copying missing file")
+	}
+
+	// 2. Normal copy
+	src := filepath.Join(tmpDir, "src.txt")
+	_ = os.WriteFile(src, []byte("content"), 0644)
+	dst := filepath.Join(tmpDir, "sub", "dst.txt")
+	if err := copyLocalFile(src, dst); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	data, _ := os.ReadFile(dst)
+	if string(data) != "content" {
+		t.Fatalf("expected 'content', got %s", string(data))
+	}
+}

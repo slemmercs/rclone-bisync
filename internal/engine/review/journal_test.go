@@ -412,3 +412,15 @@ func TestJournal_POSIXFlockConcurrency(t *testing.T) {
 		t.Fatalf("expected %d WAL entries, got %d", expectedWALCount, len(entries))
 	}
 }
+
+func TestSaveActiveSession_NilAndEmpty(t *testing.T) {
+	// Empty path
+	if err := SaveActiveSession("", &models.ReviewSession{}); err == nil {
+		t.Fatal("expected error for empty activeFilePath")
+	}
+
+	// Nil session
+	if err := SaveActiveSession("/tmp/session.json", nil); err == nil {
+		t.Fatal("expected error for nil session")
+	}
+}

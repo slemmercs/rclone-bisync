@@ -110,3 +110,24 @@ func TestUpdateRemoveSecret_ValidationErrors(t *testing.T) {
 		t.Error("expected error creating directory under /dev/null")
 	}
 }
+
+func TestWriteSecretLinesAtomically_Errors(t *testing.T) {
+	// 1. Directory creation failure
+	err := writeSecretLinesAtomically("/dev/null/invalid/secrets.env", []string{"KEY=VAL"})
+	if err == nil {
+		t.Fatal("expected error writing to invalid dir")
+	}
+
+	// 2. Read-only directory where temp file cannot be created
+	tmpDir := t.TempDir()
+	roDir := filepath.Join(tmpDir, "readonly")
+	if err := os.Mkdir(roDir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(roDir, 0700)
+
+	err = writeSecretLinesAtomically(filepath.Join(roDir, "secrets.env"), []string{"KEY=VAL"})
+	if err == nil {
+		t.Fatal("expected error in read-only directory")
+	}
+}

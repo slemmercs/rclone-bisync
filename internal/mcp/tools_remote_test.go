@@ -459,4 +459,21 @@ func TestExtractStringHelpers(t *testing.T) {
 	if resMap["k"] != "v" || resMap["num"] != "42" {
 		t.Errorf("expected parsed string map, got: %v", resMap)
 	}
+
+	mStrMap := map[string]any{"opt": map[string]string{"k2": "v2"}}
+	resStrMap := extractStringMapArg(mStrMap, "opt")
+	if resStrMap["k2"] != "v2" {
+		t.Errorf("expected k2: v2, got: %v", resStrMap)
+	}
+
+	mJSONStr := map[string]any{"opt": `{"k3":"v3"}`}
+	resJSONStr := extractStringMapArg(mJSONStr, "opt")
+	if resJSONStr["k3"] != "v3" {
+		t.Errorf("expected k3: v3 from JSON string, got: %v", resJSONStr)
+	}
+
+	mEmpty := map[string]any{"opt": "   "}
+	if extractStringMapArg(mEmpty, "opt") != nil {
+		t.Error("expected nil for empty string")
+	}
 }

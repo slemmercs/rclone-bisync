@@ -1944,3 +1944,47 @@ func TestServer_DashboardAPIKey_AllAPIEndpointsAndLoopbackHealth(t *testing.T) {
 		t.Fatalf("expected forwarded request to /api/health to return 401, got %d", recSpoof.Code)
 	}
 }
+
+func TestPropagateConfigLocked_StandaloneServices(t *testing.T) {
+	initialCfg := &config.Config{BaseDir: "/tmp/initial"}
+	nextCfg := &config.Config{BaseDir: "/tmp/next"}
+
+	srv := &Server{
+		Config:                  initialCfg,
+		SyncService:             &services.SyncService{},
+		TelemetryService:        &services.TelemetryService{},
+		CanaryService:           &services.CanaryService{},
+		DeletionService:         &services.DeletionService{},
+		ExplorerService:         &services.ExplorerService{},
+		ReviewService:           &services.ReviewService{},
+		CoreService:             &services.CoreService{},
+		ConfigEncryptionService: &services.ConfigEncryptionService{},
+		AuthService:             &remoteauth.RemoteAuthService{},
+		RemoteWizardService:     &services.RemoteWizardService{},
+		DedupeService:           &services.DedupeService{},
+		HasherService:           &services.HasherService{},
+		CryptService:            &services.CryptService{},
+		IntegrityService:        &services.IntegrityService{},
+		FilterSimulatorService:  &services.FilterSimulatorService{},
+	}
+
+	srv.propagateConfigLocked(nextCfg)
+
+	if srv.Config != nextCfg || srv.SyncService.Config != nextCfg ||
+		srv.TelemetryService.Config != nextCfg || srv.CanaryService.Config != nextCfg ||
+		srv.DeletionService.Config != nextCfg || srv.ExplorerService.Config != nextCfg ||
+		srv.ReviewService.Config != nextCfg || srv.CoreService.Config != nextCfg ||
+		srv.ConfigEncryptionService.Config != nextCfg || srv.AuthService.Config != nextCfg ||
+		srv.RemoteWizardService.Config != nextCfg || srv.DedupeService.Config != nextCfg ||
+		srv.HasherService.Config != nextCfg || srv.CryptService.Config != nextCfg ||
+		srv.IntegrityService.Config != nextCfg || srv.FilterSimulatorService.Config != nextCfg {
+		t.Fatal("failed to propagate config to standalone services")
+	}
+}
+
+func TestServer_GetLogger(t *testing.T) {
+	srv := &Server{}
+	if srv.getLogger() != nil {
+		t.Fatal("expected nil logger when no audit service or container configured")
+	}
+}

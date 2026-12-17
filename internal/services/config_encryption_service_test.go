@@ -513,3 +513,23 @@ func TestConfigEncryptionService_HelperScriptAndSecretFailure(t *testing.T) {
 		t.Fatal("expected error from RemovePassword when secrets file fails to update")
 	}
 }
+
+func TestConfigEncryptionService_ResolveSecretsFile(t *testing.T) {
+	// 1. Explicit Config.SecretsFile
+	svc := NewConfigEncryptionService(&config.Config{SecretsFile: "/custom/secrets.env"}, nil, nil)
+	if path := svc.ResolveSecretsFile(); path != "/custom/secrets.env" {
+		t.Fatalf("expected /custom/secrets.env, got %s", path)
+	}
+
+	// 2. Candidate directory exists in custom HOME
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	bisyncDir := filepath.Join(tmpHome, "rclone-bisync")
+	_ = os.MkdirAll(bisyncDir, 0755)
+
+	svc2 := NewConfigEncryptionService(&config.Config{}, nil, nil)
+	expectedCandidate := filepath.Join(bisyncDir, "rc-secrets.env")
+	if path := svc2.ResolveSecretsFile(); path != expectedCandidate {
+		t.Fatalf("expected %s, got %s", expectedCandidate, path)
+	}
+}
