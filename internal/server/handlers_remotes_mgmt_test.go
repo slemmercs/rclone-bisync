@@ -78,6 +78,15 @@ func TestRemoteMgmt_Handlers(t *testing.T) {
 		t.Fatalf("expected 400 Bad Request, got %d", rec.Code)
 	}
 
+	// 2b. POST /api/remotes/create (Strict JSON decoding: unknown field rejected)
+	unknownFieldBody := []byte(`{"name":"test_cloud","type":"drive","unexpected_field":"malicious"}`)
+	req = httptest.NewRequest(http.MethodPost, "/api/remotes/create", bytes.NewReader(unknownFieldBody))
+	rec = httptest.NewRecorder()
+	srv.Mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request on unknown field, got %d (%s)", rec.Code, rec.Body.String())
+	}
+
 	// 3. POST /api/remotes/create (Success with Profile Bridge)
 	syncDir := filepath.Join(tmpDir, "local_sync")
 	validBody, _ := json.Marshal(models.CreateRemoteBridgeRequest{

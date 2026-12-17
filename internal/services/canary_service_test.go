@@ -401,4 +401,3 @@ func TestCanaryService_LocalFailClosedOnPermissionError(t *testing.T) {
 		t.Fatal("expected CanaryInDir to fail closed (return true) on permission error")
 	}
 }
-

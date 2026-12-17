@@ -871,4 +871,3 @@ func TestExplorerOps_PurgeDir_LocalRootConfined(t *testing.T) {
 		t.Fatal("canary file should NOT have been purged")
 	}
 }
-

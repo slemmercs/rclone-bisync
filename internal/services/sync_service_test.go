@@ -588,7 +588,6 @@ func TestSyncService_ReviewBarrierAndFacade(t *testing.T) {
 		t.Fatalf("expected force_sync to be blocked by active review session: %v, err: %v", resBlockedForce, err)
 	}
 
-
 	// 3. Facade GetActiveReviewSession
 	activeSess, err := svc.GetActiveReviewSession(ctx)
 	if err != nil || activeSess == nil || activeSess.ID != sess.ID {
@@ -674,4 +673,3 @@ func TestSyncService_HandleAction_NilGuards(t *testing.T) {
 		t.Fatal("expected IsSyncing to be false when Config is nil")
 	}
 }
-

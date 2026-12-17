@@ -46,8 +46,8 @@ func (s *Server) handleValidateFlags(_ context.Context, req mcp.CallToolRequest)
 			return mcp.NewToolResultError(fmt.Sprintf("profile %q not found", profileID)), nil
 		}
 		globals := config.DefaultGlobalDefaults()
-		if s.container.Config != nil {
-			globals = s.container.Config.GlobalDefaults
+		if cfg := s.container.GetConfig(); cfg != nil {
+			globals = cfg.GlobalDefaults
 		}
 		profileArgs, err := profiles.BuildCLIArgs(p, globals, nil)
 		if err != nil {

@@ -88,8 +88,8 @@ func (s *Server) resolveLocalPath(profileID string) string {
 				return p.LocalPath
 			}
 		}
-		if s.container.Config != nil {
-			return s.container.Config.LocalPath
+		if cfg := s.container.GetConfig(); cfg != nil {
+			return cfg.LocalPath
 		}
 	}
 	return ""

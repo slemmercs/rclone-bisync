@@ -49,8 +49,10 @@ func (s *Server) handleExplorePath(ctx context.Context, req mcp.CallToolRequest)
 			}
 		}
 	}
-	if localBase == "" && s.container.Config != nil {
-		localBase = s.container.Config.LocalPath
+	if localBase == "" && s.container != nil {
+		if cfg := s.container.GetConfig(); cfg != nil {
+			localBase = cfg.LocalPath
+		}
 	}
 
 	listing := s.container.ExplorerService.BrowsePathWithOptions(ctx, remote, relPath, services.BrowseOptions{
