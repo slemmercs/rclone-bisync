@@ -2,6 +2,9 @@ package services
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -162,61 +165,73 @@ func (e *ExplorerService) UploadFile(ctx context.Context, remote, dirPath, fileN
 			rawBase = "~/gdrive"
 		}
 
-		baseDir, targetDir, ok := isLocalPathJailed(rawBase, cleanDirPath)
-		if !ok {
-			return models.UploadResponse{Status: "error", Error: "Directory traversal forbidden"}, nil
-		}
-		cleanBase := filepath.Clean(baseDir)
-		basePrefix := cleanBase + string(filepath.Separator)
-		if targetDir != cleanBase && !strings.HasPrefix(targetDir, basePrefix) {
-			return models.UploadResponse{Status: "error", Error: "Directory traversal forbidden"}, nil
-		}
-
 		destRel := cleanFileName
 		if cleanDirPath != "" {
 			destRel = filepath.Join(cleanDirPath, cleanFileName)
 		}
-		_, _, fileSafe := isLocalPathJailed(rawBase, destRel)
+		cleanBase, targetDest, fileSafe := isLocalPathJailed(rawBase, destRel)
 		if !fileSafe {
 			return models.UploadResponse{Status: "error", Error: "Directory traversal forbidden"}, nil
 		}
+		relDest, err := filepath.Rel(cleanBase, targetDest)
+		if err != nil || strings.HasPrefix(relDest, "..") || filepath.IsAbs(relDest) {
+			return models.UploadResponse{Status: "error", Error: "Directory traversal forbidden"}, nil
+		}
+		normDestRel := filepath.ToSlash(relDest)
 
-		fi, err := os.Stat(targetDir)
-		if err != nil || !fi.IsDir() {
+		root, _, normDirRel, err := OpenJailedRoot(rawBase, cleanDirPath)
+		if err != nil {
+			if errors.Is(err, os.ErrPermission) {
+				return models.UploadResponse{Status: "error", Error: "Directory traversal forbidden"}, nil
+			}
+			return models.UploadResponse{Status: "error", Error: fmt.Sprintf("Target directory does not exist: %s", cleanDirPath)}, nil
+		}
+		defer root.Close()
+
+		fi, sErr := root.Stat(normDirRel)
+		if sErr != nil || !fi.IsDir() {
 			return models.UploadResponse{Status: "error", Error: fmt.Sprintf("Target directory does not exist: %s", cleanDirPath)}, nil
 		}
 
-		destPath := filepath.Join(targetDir, cleanFileName)
-		if lfi, lErr := os.Lstat(destPath); lErr == nil {
+		if lfi, lErr := root.Lstat(normDestRel); lErr == nil {
 			if lfi.IsDir() || lfi.Mode()&os.ModeSymlink != 0 {
 				return models.UploadResponse{Status: "error", Error: "Cannot overwrite directory or symlink"}, nil
 			}
 		}
 
-		tmpFile, err := os.CreateTemp(targetDir, fmt.Sprintf(".upload-%d-*.tmp", os.Getpid()))
+		randBytes := make([]byte, 8)
+		_, _ = rand.Read(randBytes)
+		tmpName := fmt.Sprintf(".upload-%d-%s.tmp", os.Getpid(), hex.EncodeToString(randBytes))
+		normTmpRel := tmpName
+		if normDirRel != "." && normDirRel != "" && normDirRel != "/" {
+			normTmpRel = normDirRel + "/" + tmpName
+		}
+
+		tmpFile, err := root.OpenFile(normTmpRel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {
 			return models.UploadResponse{Status: "error", Error: fmt.Sprintf("Failed to create temporary file: %v", err)}, nil
 		}
-		tmpPath := tmpFile.Name()
 		defer func() {
 			_ = tmpFile.Close()
-			_ = os.Remove(tmpPath)
+			_ = root.Remove(normTmpRel)
 		}()
 
 		written, err := io.Copy(tmpFile, io.LimitReader(reader, MaxUploadFileSize+1))
 		if err != nil {
 			return models.UploadResponse{Status: "error", Error: fmt.Sprintf("Failed to write uploaded content: %v", err)}, nil
 		}
-		_ = tmpFile.Close()
 		if written > MaxUploadFileSize {
+			_ = tmpFile.Close()
 			return models.UploadResponse{Status: "error", Error: "Upload exceeds maximum allowed file size of 64MB"}, nil
 		}
 
-		if err := os.Chmod(tmpPath, 0600); err != nil {
+		if err := tmpFile.Chmod(0600); err != nil {
+			_ = tmpFile.Close()
 			return models.UploadResponse{Status: "error", Error: fmt.Sprintf("Failed to set file permissions: %v", err)}, nil
 		}
+		_ = tmpFile.Close()
 
-		if err := os.Rename(tmpPath, destPath); err != nil {
+		if err := root.Rename(normTmpRel, normDestRel); err != nil {
 			return models.UploadResponse{Status: "error", Error: fmt.Sprintf("Failed to commit uploaded file: %v", err)}, nil
 		}
 
@@ -248,9 +263,13 @@ func (e *ExplorerService) UploadFile(ctx context.Context, remote, dirPath, fileN
 	}
 	defer os.RemoveAll(tmpDir)
 
-	tmpFilePath := filepath.Join(tmpDir, cleanFileName)
-	// #nosec G304 - staged file created in isolated temporary directory
-	tmpFile, err := os.OpenFile(tmpFilePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	stgRoot, err := os.OpenRoot(tmpDir)
+	if err != nil {
+		return models.UploadResponse{Status: "error", Error: fmt.Sprintf("Failed to open staging directory: %v", err)}, nil
+	}
+	defer stgRoot.Close()
+
+	tmpFile, err := stgRoot.OpenFile(cleanFileName, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 	if err != nil {
 		return models.UploadResponse{Status: "error", Error: fmt.Sprintf("Failed to create staged upload file: %v", err)}, nil
 	}

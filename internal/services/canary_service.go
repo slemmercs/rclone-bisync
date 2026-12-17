@@ -211,52 +211,32 @@ func (c *CanaryService) CreateCanary(ctx context.Context, remote, path string, l
 			rawBase = "~/gdrive"
 		}
 
-		baseDir, targetDir, ok := isLocalPathJailed(rawBase, cleanPath)
-		if !ok {
-			return models.CanaryResponse{Status: "error", Error: "Directory traversal forbidden", Remote: "local", Path: cleanPath}, nil
-		}
-		cleanBase := filepath.Clean(rawBase)
-		if strings.HasPrefix(cleanBase, "~") {
-			home, _ := os.UserHomeDir()
-			cleanBase = filepath.Join(home, strings.TrimPrefix(cleanBase, "~"))
-		}
-		cleanBase, _ = filepath.Abs(cleanBase)
-		rel, err := filepath.Rel(cleanBase, targetDir)
-		if err != nil || strings.HasPrefix(rel, "..") {
-			return models.CanaryResponse{Status: "error", Error: "Directory traversal forbidden", Remote: "local", Path: cleanPath}, nil
-		}
-		_ = baseDir
-		basePrefix := cleanBase + string(filepath.Separator)
-		if targetDir != cleanBase && !strings.HasPrefix(targetDir, basePrefix) {
-			return models.CanaryResponse{Status: "error", Error: "Directory traversal forbidden", Remote: "local", Path: cleanPath}, nil
-		}
-
-		if _, err := os.Stat(targetDir); os.IsNotExist(err) {
-			return models.CanaryResponse{Status: "error", Error: fmt.Sprintf("Target directory does not exist: %s", cleanPath), Remote: "local", Path: cleanPath}, nil
-		}
-
-		canaryFile := filepath.Join(targetDir, CanaryFilename)
-		relCanary, err := filepath.Rel(cleanBase, canaryFile)
-		if err != nil || strings.HasPrefix(relCanary, "..") {
-			return models.CanaryResponse{Status: "error", Error: "Directory traversal forbidden", Remote: "local", Path: cleanPath}, nil
-		}
-		if !strings.HasPrefix(canaryFile, basePrefix) {
-			return models.CanaryResponse{Status: "error", Error: "Directory traversal forbidden", Remote: "local", Path: cleanPath}, nil
-		}
-		root, err := os.OpenRoot(cleanBase)
+		root, _, normDirRel, err := OpenJailedRoot(rawBase, cleanPath)
 		if err != nil {
-			return models.CanaryResponse{Status: "error", Error: fmt.Sprintf("Failed to open safe root: %v", err), Remote: "local", Path: cleanPath}, nil
+			if errors.Is(err, os.ErrPermission) {
+				return models.CanaryResponse{Status: "error", Error: "Directory traversal forbidden", Remote: "local", Path: cleanPath}, nil
+			}
+			return models.CanaryResponse{Status: "error", Error: fmt.Sprintf("Target directory does not exist: %s", cleanPath), Remote: "local", Path: cleanPath}, nil
 		}
 		defer root.Close()
 
-		// #nosec G304 - canaryFile is strictly confined within safe root
-		f, err := root.OpenFile(filepath.ToSlash(relCanary), os.O_CREATE|os.O_WRONLY, 0600)
+		fi, sErr := root.Stat(normDirRel)
+		if sErr != nil || !fi.IsDir() {
+			return models.CanaryResponse{Status: "error", Error: fmt.Sprintf("Target directory does not exist: %s", cleanPath), Remote: "local", Path: cleanPath}, nil
+		}
+
+		canaryRel := CanaryFilename
+		if normDirRel != "." && normDirRel != "" && normDirRel != "/" {
+			canaryRel = normDirRel + "/" + CanaryFilename
+		}
+
+		f, err := root.OpenFile(canaryRel, os.O_CREATE|os.O_WRONLY, 0600)
 		if err != nil {
 			return models.CanaryResponse{Status: "error", Error: fmt.Sprintf("Failed to create canary file: %v", err), Remote: "local", Path: cleanPath}, nil
 		}
 		_ = f.Close()
 		now := time.Now()
-		_ = root.Chtimes(filepath.ToSlash(relCanary), now, now)
+		_ = root.Chtimes(canaryRel, now, now)
 
 		return models.CanaryResponse{
 			Status: "success",
