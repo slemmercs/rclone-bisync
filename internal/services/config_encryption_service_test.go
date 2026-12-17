@@ -130,7 +130,10 @@ func TestConfigEncryptionService_RemovePassword(t *testing.T) {
 		return "success", nil
 	}
 
-	svc := NewConfigEncryptionService(&config.Config{RcloneConfigFile: encPath}, nil, mockRunner)
+	svc := NewConfigEncryptionService(&config.Config{
+		RcloneConfigFile: encPath,
+		SecretsFile:      filepath.Join(tmpDir, "rc-secrets.env"),
+	}, nil, mockRunner)
 
 	resp, err := svc.RemovePassword(context.Background(), models.RemoveEncryptionRequest{
 		Password: "oldSecret123",
@@ -164,7 +167,10 @@ func TestConfigEncryptionService_RemovePassword_AlreadyUnencrypted(t *testing.T)
 		return "", fmt.Errorf("should not be called")
 	}
 
-	svc := NewConfigEncryptionService(&config.Config{RcloneConfigFile: plainPath}, nil, mockRunner)
+	svc := NewConfigEncryptionService(&config.Config{
+		RcloneConfigFile: plainPath,
+		SecretsFile:      filepath.Join(tmpDir, "rc-secrets.env"),
+	}, nil, mockRunner)
 
 	resp, err := svc.RemovePassword(context.Background(), models.RemoveEncryptionRequest{Password: "any"})
 	if err != nil {

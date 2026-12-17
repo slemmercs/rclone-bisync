@@ -74,8 +74,29 @@ func TestHandleOperations_MoveItem_TraversalAndCanary(t *testing.T) {
 
 	var resp models.MoveResponse
 	_ = json.NewDecoder(w.Body).Decode(&resp)
-	if resp.Status != "error" {
-		t.Fatalf("expected traversal error, got %s", resp.Status)
+	if resp.Status != "error" || !strings.Contains(resp.Error, "Path traversal") {
+		t.Fatalf("expected traversal error, got %s: %s", resp.Status, resp.Error)
+	}
+
+	// 1b. Filename with consecutive dots is NOT rejected as traversal
+	dotDotFile := filepath.Join(profileLocal, "report..v2.txt")
+	_ = os.WriteFile(dotDotFile, []byte("dotdot"), 0644)
+	validReqBody, _ := json.Marshal(models.MoveRequest{
+		ProfileID: "prof_onedrive",
+		SrcRemote: "local",
+		SrcPath:   "report..v2.txt",
+		DstRemote: "local",
+		DstPath:   "archive..2026.txt",
+	})
+	reqValid := httptest.NewRequest(http.MethodPost, "/api/operations/move", bytes.NewReader(validReqBody))
+	reqValid.Header.Set("X-Dashboard-Request", "1")
+	wValid := httptest.NewRecorder()
+	srv.Mux.ServeHTTP(wValid, reqValid)
+
+	var respValid models.MoveResponse
+	_ = json.NewDecoder(wValid.Body).Decode(&respValid)
+	if respValid.Status != "success" {
+		t.Fatalf("expected success for file with '..' in name, got: %s: %s", respValid.Status, respValid.Error)
 	}
 
 	// 2. Canary protection

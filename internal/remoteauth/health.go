@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/models"
-	"github.com/slemmercs/rclone-bisync/internal/services"
 )
 
 // OAuthCapableProviders lists cloud providers that use OAuth 2.0 authorization flows.
@@ -21,7 +20,7 @@ func IsOAuthProvider(providerType string) bool {
 // GetProviderLabel returns a human-friendly provider name.
 func GetProviderLabel(providerType string) string {
 	cleanType := strings.ToLower(strings.TrimSpace(providerType))
-	if lbl, ok := services.ProviderLabels[cleanType]; ok {
+	if lbl, ok := models.ProviderLabels[cleanType]; ok {
 		return lbl
 	}
 	if cleanType == "" {

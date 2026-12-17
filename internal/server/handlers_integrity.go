@@ -199,7 +199,7 @@ func (s *Server) handleFilterSimulate(w http.ResponseWriter, r *http.Request) {
 }
 
 func sanitizeSubPath(sub string) (string, error) {
-	if strings.Contains(sub, "..") || strings.Contains(sub, "\\") {
+	if hasPathTraversal(sub) || strings.Contains(sub, "\\") {
 		return "", fmt.Errorf("directory traversal forbidden")
 	}
 	clean := filepath.Clean(strings.Trim(sub, "/\\"))

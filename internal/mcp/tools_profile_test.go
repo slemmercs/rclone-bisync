@@ -74,6 +74,26 @@ func TestProfileTools_CreateAndPathTraversal(t *testing.T) {
 		t.Fatalf("expected path traversal rejection, got: %v", res)
 	}
 
+	// 1b. Leading flag syntax in local_path / remote_path rejected
+	resFlag, err := callMCP(srv.handleCreateProfile, map[string]any{
+		"name":       "Flag Traversal",
+		"remote":     "local",
+		"local_path": "--dangerous-flag",
+	})
+	if err != nil || !resFlag.IsError || !strings.Contains(resFlag.Content[0].(mcp.TextContent).Text, "cannot start with '-'") {
+		t.Fatalf("expected leading flag rejection for local_path, got: %v", resFlag)
+	}
+
+	resRemFlag, err := callMCP(srv.handleCreateProfile, map[string]any{
+		"name":        "Flag Remote Path",
+		"remote":      "local",
+		"local_path":  filepath.Join(tmpDir, "valid"),
+		"remote_path": "--remote-flag",
+	})
+	if err != nil || !resRemFlag.IsError || !strings.Contains(resRemFlag.Content[0].(mcp.TextContent).Text, "cannot start with '-'") {
+		t.Fatalf("expected leading flag rejection for remote_path, got: %v", resRemFlag)
+	}
+
 	// 2. Valid creation
 	syncDir := filepath.Join(tmpDir, "sync_data")
 	res, err = callMCP(srv.handleCreateProfile, map[string]any{

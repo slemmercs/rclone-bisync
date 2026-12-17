@@ -87,6 +87,9 @@ func TestUpdateRemoveSecret(t *testing.T) {
 	if err := RemoveSecret(filepath.Join(tmpDir, "missing.env"), "KEY"); err != nil {
 		t.Errorf("expected no error removing from non-existent file, got %v", err)
 	}
+	if err := RemoveSecret(filepath.Join(tmpDir, "nonexistent_dir", "missing.env"), "KEY"); err != nil {
+		t.Errorf("expected no error removing from file in non-existent directory, got %v", err)
+	}
 }
 
 func TestFormatSecretValue(t *testing.T) {

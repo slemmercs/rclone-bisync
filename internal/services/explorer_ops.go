@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -40,46 +41,55 @@ func (e *ExplorerService) DeleteItem(ctx context.Context, remote, path string, i
 			rawBase = "~/gdrive"
 		}
 
-		baseDir, target, ok := isLocalPathJailed(rawBase, cleanPath)
-		if !ok || target == baseDir {
+		root, _, normRel, err := OpenJailedRoot(rawBase, cleanPath)
+		if err != nil {
 			return models.DeleteResponse{Status: "error", Error: "Path traversal or root deletion forbidden"}, nil
 		}
-		cleanBase := filepath.Clean(baseDir)
-		basePrefix := cleanBase + string(filepath.Separator)
-		if target == cleanBase || !strings.HasPrefix(target, basePrefix) {
+		defer root.Close()
+
+		if normRel == "" || normRel == "." {
 			return models.DeleteResponse{Status: "error", Error: "Path traversal or root deletion forbidden"}, nil
 		}
 
-		if _, err := os.Stat(target); os.IsNotExist(err) {
-			return models.DeleteResponse{Status: "error", Error: fmt.Sprintf("Target does not exist: %s", cleanPath)}, nil
+		if _, err := root.Stat(normRel); err != nil {
+			if os.IsNotExist(err) {
+				return models.DeleteResponse{Status: "error", Error: fmt.Sprintf("Target does not exist: %s", cleanPath)}, nil
+			}
+			return models.DeleteResponse{Status: "error", Error: fmt.Sprintf("Failed to access local item: %v", err)}, nil
 		}
 
 		if isDir {
 			// Recursive canary protection: refuse to delete directory containing RCLONE_TEST
-			canaryBlocked := false
 			if e.Canary != nil {
-				canaryBlocked = e.Canary.CanaryInDir(ctx, remote, cleanPath, rawBase)
+				hasCanary, cErr := e.Canary.CheckCanaryInDir(ctx, remoteClean, cleanPath, rawBase)
+				if cErr != nil {
+					return models.DeleteResponse{Status: "error", Error: fmt.Sprintf("Canary check failed: %v", cErr)}, nil
+				}
+				if hasCanary {
+					return models.DeleteResponse{Status: "error", Error: "Directory contains canary test file (RCLONE_TEST) and cannot be deleted"}, nil
+				}
 			} else {
-				_ = filepath.Walk(target, func(p string, info os.FileInfo, err error) error {
+				canaryBlocked := false
+				_ = fs.WalkDir(root.FS(), normRel, func(p string, d fs.DirEntry, err error) error {
 					if err != nil {
-						return nil
+						return err
 					}
-					if !info.IsDir() && info.Name() == CanaryFilename {
+					if !d.IsDir() && d.Name() == CanaryFilename {
 						canaryBlocked = true
-						return filepath.SkipAll
+						return fs.SkipAll
 					}
 					return nil
 				})
-			}
-			if canaryBlocked {
-				return models.DeleteResponse{Status: "error", Error: "Directory contains canary test file (RCLONE_TEST) and cannot be deleted"}, nil
+				if canaryBlocked {
+					return models.DeleteResponse{Status: "error", Error: "Directory contains canary test file (RCLONE_TEST) and cannot be deleted"}, nil
+				}
 			}
 
-			if err := os.RemoveAll(target); err != nil {
+			if err := root.RemoveAll(normRel); err != nil {
 				return models.DeleteResponse{Status: "error", Error: fmt.Sprintf("Failed to delete local directory: %v", err)}, nil
 			}
 		} else {
-			if err := os.Remove(target); err != nil {
+			if err := root.Remove(normRel); err != nil {
 				return models.DeleteResponse{Status: "error", Error: fmt.Sprintf("Failed to delete local file: %v", err)}, nil
 			}
 		}

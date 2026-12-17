@@ -140,7 +140,11 @@ func (s *Server) ServeSSE(ctx context.Context, host string, port int) error {
 }
 
 func (s *Server) writeStatusFile(transport, host string, port int) {
-	if s.container == nil || s.container.Config == nil || s.container.Config.MCPStatusFile == "" {
+	if s.container == nil {
+		return
+	}
+	cfg := s.container.GetConfig()
+	if cfg == nil || cfg.MCPStatusFile == "" {
 		return
 	}
 	status := models.MCPStatus{
@@ -156,7 +160,7 @@ func (s *Server) writeStatusFile(transport, host string, port int) {
 	if err != nil {
 		return
 	}
-	targetFile := s.container.Config.MCPStatusFile
+	targetFile := cfg.MCPStatusFile
 	_ = os.MkdirAll(filepath.Dir(targetFile), 0750)
 	tmpFile := fmt.Sprintf("%s.tmp.%d", targetFile, os.Getpid())
 	if err := os.WriteFile(tmpFile, data, 0600); err == nil {
@@ -165,7 +169,11 @@ func (s *Server) writeStatusFile(transport, host string, port int) {
 }
 
 func (s *Server) removeStatusFile() {
-	if s.container != nil && s.container.Config != nil && s.container.Config.MCPStatusFile != "" {
-		_ = os.Remove(s.container.Config.MCPStatusFile)
+	if s.container == nil {
+		return
+	}
+	cfg := s.container.GetConfig()
+	if cfg != nil && cfg.MCPStatusFile != "" {
+		_ = os.Remove(cfg.MCPStatusFile)
 	}
 }

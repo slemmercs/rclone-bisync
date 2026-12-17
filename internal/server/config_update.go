@@ -100,7 +100,7 @@ func applyGlobalDefaultsPatch(cfg *config.Config, p *models.GlobalDefaultsPatch,
 			if strings.HasPrefix(raw, "-") {
 				return fmt.Errorf("invalid default_local_path: leading flag characters not allowed")
 			}
-			if strings.Contains(raw, "..") {
+			if hasPathTraversal(raw) {
 				return fmt.Errorf("invalid default_local_path: path traversal not allowed")
 			}
 		}
@@ -114,7 +114,7 @@ func applyGlobalDefaultsPatch(cfg *config.Config, p *models.GlobalDefaultsPatch,
 			if strings.HasPrefix(raw, "-") {
 				return fmt.Errorf("invalid default_remote_path: leading flag characters not allowed")
 			}
-			if strings.Contains(raw, "..") {
+			if hasPathTraversal(raw) {
 				return fmt.Errorf("invalid default_remote_path: path traversal not allowed")
 			}
 		}

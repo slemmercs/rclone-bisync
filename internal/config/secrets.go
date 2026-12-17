@@ -107,6 +107,10 @@ func RemoveSecret(path, key string) error {
 	// #nosec G304 - lock file adjacent to validated clean path
 	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
+		if os.IsNotExist(err) {
+			// Parent directory doesn't exist, which means cleanPath doesn't exist either.
+			return nil
+		}
 		return fmt.Errorf("failed to open secrets lock file: %w", err)
 	}
 	defer lockFile.Close()

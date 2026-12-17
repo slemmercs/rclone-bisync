@@ -172,6 +172,47 @@ func TestProfile_Validate_EnumsAndNormalization(t *testing.T) {
 		if err := pEmpty.Validate(); !errors.Is(err, ErrInvalidRemote) {
 			t.Errorf("expected ErrInvalidRemote for ':::', got %v", err)
 		}
+
+		// Invalid remote names (leading hyphen, space, inner colon, punctuation)
+		invalidRemotes := []string{
+			"-leadingdash",
+			"remote with spaces",
+			"bad:remote",
+			".leadingdot",
+			"_leadingunderscore",
+			"remote$invalid",
+		}
+		for _, inv := range invalidRemotes {
+			pInv := Profile{
+				ID:        "prof_inv_rem",
+				Name:      "Invalid Remote Profile",
+				Remote:    inv,
+				LocalPath: "/tmp/data",
+			}
+			if err := pInv.Validate(); !errors.Is(err, ErrInvalidRemote) {
+				t.Errorf("expected ErrInvalidRemote for %q, got: %v", inv, err)
+			}
+		}
+
+		// Valid remote names
+		validRemotes := []string{
+			"valid-remote.1_2",
+			"remote1",
+			"GDRIVE_BACKUP",
+			"local",
+			"LOCAL:",
+		}
+		for _, val := range validRemotes {
+			pVal := Profile{
+				ID:        "prof_val_rem",
+				Name:      "Valid Remote Profile",
+				Remote:    val,
+				LocalPath: "/tmp/data",
+			}
+			if err := pVal.Validate(); err != nil {
+				t.Errorf("expected valid remote for %q, got err: %v", val, err)
+			}
+		}
 	})
 
 	t.Run("review mode validation", func(t *testing.T) {

@@ -1,48 +1,49 @@
-# Implementation Plan: Batch D Hardening (Domain Services — Issues #166, #167)
+# Implementation Plan: v1.2.1 Audit & Defense-in-Depth Polish (BUG-1 through BUG-5)
 
 ## Proposed Changes
 
-Harden the domain service layer (`internal/services/*`, with supporting recursive listing in `internal/core/client/fs_ops.go`, model cloning in `internal/models/integrity.go`, and profile DI wiring in `internal/app/container_profiles.go`) against all 17 verified adversarial audit findings across Issues **#166** (Pass 7 — 8 findings) and **#167** (Pass 8 — 9 findings), delivering regression tests (`-race`) and a mandatory line-by-line adversarial code audit at the end of each subtask.
-
-The work is structured into two sequential, atomic tasks:
-1. **Task 1 (Issue #166 — Explorer, Canary, Path Jail, Binary/UTF-8 Preview & UploadDock)**
-2. **Task 2 (Issue #167 — Log Redaction, Integrity Concurrency, Filter Simulator, Review Scoping/Archive Safety, Config Encryption & Telemetry)**
+Eliminate the 5 residual Medium/Low audit findings uncovered in the post-v1.2.0 adversarial review:
+1. Enforce fail-closed remote name validation (`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`) directly inside the `internal/profiles` domain layer so MCP, wizard bridges, and offline-daemon states cannot persist malformed remote names (`BUG-1`).
+2. Standardize cross-platform (`/` and `\`) segment-based `hasPathTraversal` across HTTP handlers, MCP tools, and overlay services so legitimate daily-use filenames containing consecutive dots (e.g., `report..v2.pdf`, `2026..archive`) are no longer falsely rejected while `../` and `..\` remain blocked (`BUG-2`).
+3. Make `CanaryService.CheckCanaryInDir` fail closed on non-`os.ErrNotExist` filesystem errors (such as `EACCES`), and migrate local `ExplorerService.DeleteItem` and `PurgeDir` from raw `os.RemoveAll(target)` to capability-confined `os.Root` (`root.Remove` / `root.RemoveAll`) (`BUG-3`).
+4. Harden `SyncService.HandleAction` with `s.Config` / `s.Client` nil guards, enforce `HasBlockingReview` on `"force_sync"`, and propagate `context.Context` via `exec.CommandContext` to `systemctl` / `systemd-run` invocations (`BUG-4`).
+5. Eliminate unlocked `s.container.Config` reads in `internal/mcp` via `s.container.GetConfig()`, enforce strict `decodeJSONBody` (`DisallowUnknownFields` + trailing-token rejection) on remote/virtual-remote POST endpoints, and document `# DASHBOARD_API_KEY=` in `config/rc-secrets.env.example` (`BUG-5`).
 
 ### Affected Components & Packages
 
-- `internal/core/client/`: `fs_ops.go` (recursive listing `operations/list` with canary detection).
+- `internal/profiles/`:
+  - `model.go`: Enforce `remoteauth.ValidateRemoteName(p.Remote)` (wrapping `ErrInvalidRemote`) inside `Profile.Validate()` for non-`"local"` remotes.
+  - `validation.go`: Normalize trailing colons with `strings.TrimRight` and enforce `remoteauth.ValidateRemoteName(cleanRemote)` at the top of `ValidateRemote` before `checker == nil` / `ListRemotes` early returns.
+- `internal/server/`:
+  - `security_middleware.go`: Update `hasPathTraversal` to split on both `'/'` and `'\\'` so backslash traversal segments are rejected on Linux as well as Windows.
+  - `handlers_explorer.go`, `handlers_operations.go`, `handlers_integrity.go`, `config_update.go`: Replace substring `strings.Contains(..., "..")` checks on file/directory paths with `hasPathTraversal(...)` (and preserve `\` rejection in `sanitizeSubPath` and filename separator rejection on uploads).
+  - `handlers_remotes_mgmt.go`, `handlers_virtual_remotes.go`: Replace raw `json.NewDecoder(r.Body).Decode(&req)` with `decodeJSONBody(w, r, &req)`.
+- `internal/mcp/`:
+  - `output.go`: Update `hasPathTraversal` to split on both `'/'` and `'\\'`.
+  - `tools_profile.go`, `tools_explorer_ops.go`, `tools_explorer_delete.go`: Replace substring `strings.Contains(..., "..")` with `hasPathTraversal(...)` and reject leading `-` on `local_path` / `remote_path`.
+  - `server.go`, `tools_explorer_ops.go`, `tools_read_compiler.go`, `tools_read_explorer.go`: Replace direct `s.container.Config` field reads with `s.container.GetConfig()`.
 - `internal/services/`:
-  - `canary_service.go`: Fail-closed recursive canary check and jailed local exists.
-  - `explorer_jail.go`: Segment-aware traversal check, fail-closed symlink evaluation.
-  - `explorer_copy.go`: Canary protection (direct file copy block + symmetric local walk & RC filter exclusion).
-  - `explorer_ops.go`: Canary check in `DeleteItem`, safe uploads with size limit & jailed dest.
-  - `explorer_purge.go`: Canary check in `PurgeDir`, nil response guard in `GetPublicLink`.
-  - `explorer_move.go`: Segment-aware traversal, canary check on directory moves.
-  - `explorer_compare.go`: Segment-aware traversal, explicit client-unconfigured error on remote stat.
-  - `mime_types.go`: Early NUL and UTF-8 validation before extension trust, `truncateUTF8`.
-  - `explorer_preview.go`: Safe rune truncation and full-buffer binary sniffing.
-  - `upload_dock.go`: Profile-scoped sync checks and bounded history eviction.
-- `internal/models/`: `integrity.go` (`Clone()` method).
-- `internal/app/`: `container_profiles.go` (`ReviewService.Profiles` wiring).
+  - `crypt_service.go`, `hasher_service.go`, `dedupe_service.go`: Replace substring `strings.Contains(..., "..")` on paths with segment-aware `hasPathTraversal(...)`.
+  - `canary_service.go`: In `CheckCanaryInDir`, return `false, nil` only when target path fails with `os.ErrNotExist`; return `true, err` (fail-closed) on `EACCES` or unexpected `OpenRoot` / `Stat` errors.
+  - `explorer_ops.go`, `explorer_purge.go`: Switch local directory `DeleteItem` canary check to `CheckCanaryInDir`, and perform local removals via `OpenJailedRoot` (`root.Remove(normRel)` / `root.RemoveAll(normRel)`), refusing `normRel == "."`.
+  - `sync_actions.go`: Guard nil `s.Config` and `s.Client`, enforce `s.Review.HasBlockingReview(profileID)` on `"force_sync"`, and use `exec.CommandContext(ctx, ...)` in `"stop_sync"` and `runBisyncSystemd(ctx, ...)`.
+- `config/`:
+  - `rc-secrets.env.example`: Document optional `# DASHBOARD_API_KEY=` placeholder and reverse-proxy / headless API usage note.
 
 ### Technical Strategy & Data Flow
 
-- **Canary Exclusion in Copy**: In `CopyItemWithOptions`:
-  1. Direct file copies from/to `RCLONE_TEST` are blocked.
-  2. For directory copies (`isDir == true`), directory-copy exclusion is enforced symmetrically on both storage paths:
-     - Local directory walk: skip any entry where `d.Name() == CanaryFilename`.
-     - Remote RC sync/copy: pass `_filter: {"ExcludeRule": [..., "RCLONE_TEST", "**/RCLONE_TEST"]}` so server-side copies also skip nested `RCLONE_TEST` files.
-- **Fail-Closed Remote Canary Check**: Remote `CanaryInDir` uses `operations/list` (`recurse: true`) via `RcloneClient.ListDirectoryRecursive` and `CanaryService.CheckCanaryInDir`, failing closed on listing errors across `CanaryInDir`, `DeleteItem`, `PurgeDir`, and `MoveItem`.
-- **Path Confinement**: Replace substring `".."` checks with segment-based `hasPathTraversal` to allow legitimate filenames like `report..pdf`. Harden `IsLocalPathJailed` so non-existent bases with external ancestor symlinks or dangling symlinks fail closed (`false`).
+- **Zero Import Cycles**: `internal/remoteauth` does not import `internal/profiles`, allowing `internal/profiles` to directly reuse `remoteauth.ValidateRemoteName` as the single source of truth.
+- **Capability-Confined Local Deletion**: Go 1.26's `*os.Root` natively supports `root.Remove(name)` and `root.RemoveAll(name)`, keeping symlink confinement enforced inside the kernel `openat2` / directory-fd boundary throughout recursive deletion.
+- **LOC Budget Compliance**: Every modified Go file remains well below the 400 LOC ceiling (largest touched file is `config_update.go` / `handlers_telemetry.go` at ~150–358 LOC).
 
 ### Safety & Error Handling
 
-- Zero fail-open assumptions: canary listing failures and symlink resolution failures halt destructive or copy operations immediately.
-- 64 MB ceiling on file uploads via `io.LimitReader`.
-- All Go backend files remain strictly within the ~400–500 LOC budget.
+- **Fail-Closed Canary Protection**: Permission-denied (`0000`) subdirectories inside a local folder will abort directory deletion/purge rather than silently reporting "no canary found".
+- **Root-Purge Guard**: `DeleteItem` and `PurgeDir` explicitly reject `normRel == ""` or `normRel == "."` before invoking `root.Remove` / `root.RemoveAll`.
+- **Race-Free Config Access**: All MCP reads of `Config` go through `Container.GetConfig()` (`c.mu.Lock()`), matching `Container.UpdateConfig()`.
 
 ## Verification Plan
 
-- Task 1: `go test -race -count=1 ./internal/services/... ./internal/core/client/... ./internal/server/...`
-- Task 2: `go test -race -count=1 ./internal/services/... ./internal/config/... ./internal/app/...`
-- Full pre-flight check: `./scripts/check.sh all`
+- **Task 1**: `go test -race -count=1 ./internal/profiles/... ./internal/server/... ./internal/mcp/... ./internal/services/...`
+- **Task 2**: `go test -race -count=1 ./internal/services/...`
+- **Task 3**: `RUN_RACE=true MIN_COVERAGE=85.0 ./scripts/check.sh all` (all 8 quality gates: formatting, static analysis, `govulncheck`, `gosec`, `betterleaks`, LOC `< 400`, race tests + coverage >= 85%, cross-builds).

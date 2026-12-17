@@ -64,7 +64,7 @@ func (s *DedupeService) ExecuteDedupeBatch(ctx context.Context, req models.Dedup
 		if reqPath != "" && !strings.HasPrefix(cleanPath, reqPath+"/") && cleanPath != reqPath {
 			cleanPath = fmt.Sprintf("%s/%s", reqPath, cleanPath)
 		}
-		if strings.Contains(cleanPath, "..") {
+		if hasPathTraversal(cleanPath) {
 			resp.FailureCount++
 			resp.Errors = append(resp.Errors, fmt.Sprintf("path traversal rejected: %s", cleanPath))
 			continue
@@ -106,7 +106,7 @@ func (s *DedupeService) ExecuteDedupeBatch(ctx context.Context, req models.Dedup
 			}
 		case "rename":
 			newName := strings.TrimSpace(action.NewName)
-			if newName == "" || strings.Contains(newName, "/") || strings.Contains(newName, "\\") || strings.Contains(newName, "..") {
+			if newName == "" || strings.Contains(newName, "/") || strings.Contains(newName, "\\") || newName == "." || newName == ".." || hasPathTraversal(newName) {
 				resp.FailureCount++
 				resp.Errors = append(resp.Errors, fmt.Sprintf("invalid rename target %q for %s", newName, cleanPath))
 				continue

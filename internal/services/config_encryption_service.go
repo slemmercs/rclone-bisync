@@ -99,7 +99,10 @@ func (s *ConfigEncryptionService) ResolveSecretsFile() string {
 	if _, err := os.Stat("rc-secrets.env"); err == nil {
 		return "rc-secrets.env"
 	}
-	return candidate
+	if _, err := os.Stat(filepath.Dir(candidate)); err == nil {
+		return candidate
+	}
+	return "rc-secrets.env"
 }
 
 // HasDaemonPassphrase checks whether RCLONE_CONFIG_PASS is set in environment or rc-secrets.env.

@@ -31,7 +31,7 @@ func (s *Server) handleDeleteItem(ctx context.Context, req mcp.CallToolRequest) 
 	if cleanPath == "" {
 		return mcp.NewToolResultError("path cannot be empty"), nil
 	}
-	if strings.Contains(cleanPath, "..") {
+	if hasPathTraversal(cleanPath) {
 		return mcp.NewToolResultError("path traversal forbidden"), nil
 	}
 	if strings.Contains(cleanPath, "RCLONE_TEST") {
@@ -114,7 +114,7 @@ func (s *Server) handlePurgeDir(ctx context.Context, req mcp.CallToolRequest) (*
 	if cleanPath == "" || cleanPath == "." {
 		return mcp.NewToolResultError("purging remote root path is prohibited"), nil
 	}
-	if strings.Contains(cleanPath, "..") {
+	if hasPathTraversal(cleanPath) {
 		return mcp.NewToolResultError("path traversal forbidden"), nil
 	}
 	if strings.Contains(cleanPath, "RCLONE_TEST") {

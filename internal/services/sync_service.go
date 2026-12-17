@@ -13,21 +13,8 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/models"
 )
 
-var ProviderLabels = map[string]string{
-	"drive":                "Google Drive",
-	"onedrive":             "Microsoft OneDrive",
-	"dropbox":              "Dropbox",
-	"s3":                   "Amazon S3",
-	"b2":                   "Backblaze B2",
-	"box":                  "Box",
-	"pcloud":               "pCloud",
-	"mega":                 "Mega",
-	"sftp":                 "SFTP",
-	"smb":                  "SMB / CIFS",
-	"webdav":               "WebDAV",
-	"azureblob":            "Azure Blob Storage",
-	"google cloud storage": "Google Cloud Storage",
-}
+// ProviderLabels maps rclone provider type identifiers to user-friendly display labels.
+var ProviderLabels = models.ProviderLabels
 
 // SyncService orchestrates bisync operations, exploration, and telemetry.
 type SyncService struct {
@@ -92,6 +79,9 @@ func NewSyncService(cfg *config.Config, rcClient *client.RcloneClient) *SyncServ
 
 // IsSyncing checks if a sync is running via flock lockfile.
 func (s *SyncService) IsSyncing() bool {
+	if s.Config == nil || s.Config.LockFile == "" {
+		return false
+	}
 	return lock.IsLocked(s.Config.LockFile)
 }
 

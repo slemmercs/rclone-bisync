@@ -533,7 +533,7 @@ func TestSyncServiceAdditionalBranches(t *testing.T) {
 	// 14. runBisyncSystemd execution path with fallback binary in BaseDir
 	fakeBin := filepath.Join(tmpDir, "rclone-bisync")
 	_ = os.WriteFile(fakeBin, []byte("#!/bin/sh\nexit 0\n"), 0755)
-	_ = svc.runBisyncSystemd([]string{"--dry-run"}, "test-unit", "test")
+	_ = svc.runBisyncSystemd(ctx, []string{"--dry-run"}, "test-unit", "test")
 
 	// 15. clear_rate_limit when flag does not exist
 	svcNoFlag := NewSyncService(&config.Config{RateLimitBackoffFile: filepath.Join(tmpDir, "nonexistent.flag")}, nil)
@@ -581,6 +581,11 @@ func TestSyncService_ReviewBarrierAndFacade(t *testing.T) {
 	resBlockedResync, err := svc.HandleAction(ctx, "force_resync")
 	if err != nil || resBlockedResync.Status != "error" || !strings.Contains(resBlockedResync.Msg, "Resync blocked") {
 		t.Fatalf("expected force_resync to be blocked by active review session: %v, err: %v", resBlockedResync, err)
+	}
+	// 2b. Pre-sync safety barrier should block force_sync
+	resBlockedForce, err := svc.HandleAction(ctx, "force_sync")
+	if err != nil || resBlockedForce.Status != "error" || !strings.Contains(resBlockedForce.Msg, "Force sync blocked") {
+		t.Fatalf("expected force_sync to be blocked by active review session: %v, err: %v", resBlockedForce, err)
 	}
 
 	// 3. Facade GetActiveReviewSession
@@ -640,5 +645,31 @@ func TestSyncService_ReviewBarrierAndFacade(t *testing.T) {
 	}
 	if err := svcNilReview.DismissReviewSession("s"); err == nil {
 		t.Fatal("expected error on nil review service")
+	}
+}
+
+func TestSyncService_HandleAction_NilGuards(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Nil Config returns error gracefully without panic
+	svcNilConfig := &SyncService{Config: nil}
+	resp, err := svcNilConfig.HandleAction(ctx, "start_sync")
+	if err != nil || resp.Status != "error" || !strings.Contains(resp.Msg, "configuration not initialized") {
+		t.Fatalf("expected nil config error, got: %+v, err: %v", resp, err)
+	}
+
+	// 2. Nil Client in stop_sync does not panic
+	svcNilClient := &SyncService{
+		Config: &config.Config{BaseDir: t.TempDir()},
+		Client: nil,
+	}
+	respStop, err := svcNilClient.HandleAction(ctx, "stop_sync")
+	if err != nil || respStop.Status != "success" {
+		t.Fatalf("expected stop_sync to succeed with nil client, got: %+v, err: %v", respStop, err)
+	}
+
+	// 3. IsSyncing with nil Config returns false
+	if svcNilConfig.IsSyncing() {
+		t.Fatal("expected IsSyncing to be false when Config is nil")
 	}
 }

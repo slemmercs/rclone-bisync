@@ -166,3 +166,35 @@ func TestValidateCustomFlags_DisallowedParity(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateRemote_RemoteNameInvariant(t *testing.T) {
+	ctx := t.Context()
+
+	// Invalid remotes must fail before checker is even contacted
+	invalid := []string{
+		"-leadingflag",
+		"space remote",
+		"bad:remote",
+		"invalid$char",
+		".dotstart",
+	}
+	for _, rem := range invalid {
+		err := ValidateRemote(ctx, nil, rem)
+		if err == nil {
+			t.Errorf("expected validation error for invalid remote %q, got nil", rem)
+		}
+	}
+
+	// Valid remotes with nil checker should return nil (no error)
+	valid := []string{
+		"gdrive",
+		"my-remote_1",
+		"local",
+		"",
+	}
+	for _, rem := range valid {
+		if err := ValidateRemote(ctx, nil, rem); err != nil {
+			t.Errorf("expected nil error for %q with nil checker, got: %v", rem, err)
+		}
+	}
+}

@@ -171,4 +171,25 @@ func TestVirtualRemotesHandlers(t *testing.T) {
 			t.Fatalf("expected 400 Bad Request, got %d: %s", rec.Code, rec.Body.String())
 		}
 	})
+
+	t.Run("POST /api/remotes/hasher/wrap - unknown field rejected", func(t *testing.T) {
+		req, _ := http.NewRequest("POST", "/api/remotes/hasher/wrap", bytes.NewBufferString(`{"name":"test","remote":"r:","extra":"forbidden"}`))
+		req.Header.Set("X-Dashboard-Request", "1")
+		rec := httptest.NewRecorder()
+		srv.Mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 Bad Request on unknown field, got %d", rec.Code)
+		}
+	})
+
+	t.Run("POST /api/remotes/crypt/wrap - unknown field rejected", func(t *testing.T) {
+		req, _ := http.NewRequest("POST", "/api/remotes/crypt/wrap", bytes.NewBufferString(`{"name":"test","remote":"r:","password":"pass","extra":"forbidden"}`))
+		req.Header.Set("X-Dashboard-Request", "1")
+		rec := httptest.NewRecorder()
+		srv.Mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 Bad Request on unknown field, got %d", rec.Code)
+		}
+	})
+
 }

@@ -122,7 +122,7 @@ func (s *HasherService) WrapRemoteInHasher(ctx context.Context, req models.Hashe
 		}
 
 		cleanLocal := filepath.Clean(localPath)
-		if strings.Contains(cleanLocal, "..") {
+		if hasPathTraversal(cleanLocal) {
 			res.Message += " (profile skipped: invalid path traversal in local_path)"
 			return res, nil
 		}

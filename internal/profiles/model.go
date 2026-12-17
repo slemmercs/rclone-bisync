@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/slemmercs/rclone-bisync/internal/remoteauth"
 )
 
 var (
@@ -258,6 +260,11 @@ func (p *Profile) Validate() error {
 	p.Remote = strings.TrimRight(p.Remote, ":")
 	if p.Remote == "" {
 		return ErrInvalidRemote
+	}
+	if !strings.EqualFold(p.Remote, "local") {
+		if err := remoteauth.ValidateRemoteName(p.Remote); err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidRemote, err)
+		}
 	}
 	p.LocalPath = strings.TrimSpace(p.LocalPath)
 	if p.LocalPath == "" {
