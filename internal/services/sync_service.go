@@ -79,6 +79,9 @@ func NewSyncService(cfg *config.Config, rcClient *client.RcloneClient) *SyncServ
 
 // IsSyncing checks if a sync is running via flock lockfile.
 func (s *SyncService) IsSyncing() bool {
+	if s.Config == nil || s.Config.LockFile == "" {
+		return false
+	}
 	return lock.IsLocked(s.Config.LockFile)
 }
 

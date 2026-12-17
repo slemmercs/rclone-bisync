@@ -73,7 +73,10 @@ func (c *CanaryService) CheckCanaryInDir(ctx context.Context, remote, path strin
 		_ = baseDir
 		root, err := os.OpenRoot(cleanBase)
 		if err != nil {
-			return false, nil
+			if os.IsNotExist(err) {
+				return false, nil
+			}
+			return true, fmt.Errorf("failed to open local root: %w", err)
 		}
 		defer root.Close()
 
@@ -82,7 +85,10 @@ func (c *CanaryService) CheckCanaryInDir(ctx context.Context, remote, path strin
 			relPath = "."
 		}
 		if _, sErr := root.Stat(relPath); sErr != nil {
-			return false, nil
+			if os.IsNotExist(sErr) {
+				return false, nil
+			}
+			return true, fmt.Errorf("failed to stat local path: %w", sErr)
 		}
 		found := false
 		err = fs.WalkDir(root.FS(), relPath, func(p string, d fs.DirEntry, err error) error {

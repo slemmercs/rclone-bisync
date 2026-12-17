@@ -46,21 +46,24 @@ func (e *ExplorerService) PurgeDir(ctx context.Context, req models.PurgeRequest,
 	}
 
 	if isLocal {
-		baseDir, target, ok := isLocalPathJailed(rawBase, cleanPath)
-		if !ok || target == baseDir {
+		root, _, normRel, err := OpenJailedRoot(rawBase, cleanPath)
+		if err != nil {
 			return models.PurgeResponse{Status: "error", Error: "Path traversal or root purge forbidden"}, nil
 		}
-		cleanBase := filepath.Clean(baseDir)
-		basePrefix := cleanBase + string(filepath.Separator)
-		if target == cleanBase || !strings.HasPrefix(target, basePrefix) {
+		defer root.Close()
+
+		if normRel == "" || normRel == "." {
 			return models.PurgeResponse{Status: "error", Error: "Path traversal or root purge forbidden"}, nil
 		}
 
-		if _, err := os.Stat(target); os.IsNotExist(err) {
-			return models.PurgeResponse{Status: "error", Error: fmt.Sprintf("Target does not exist: %s", cleanPath)}, nil
+		if _, err := root.Stat(normRel); err != nil {
+			if os.IsNotExist(err) {
+				return models.PurgeResponse{Status: "error", Error: fmt.Sprintf("Target does not exist: %s", cleanPath)}, nil
+			}
+			return models.PurgeResponse{Status: "error", Error: fmt.Sprintf("Failed to access local directory: %v", err)}, nil
 		}
 
-		if err := os.RemoveAll(target); err != nil {
+		if err := root.RemoveAll(normRel); err != nil {
 			return models.PurgeResponse{Status: "error", Error: fmt.Sprintf("Failed to purge local directory: %v", err)}, nil
 		}
 

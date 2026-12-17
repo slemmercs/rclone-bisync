@@ -375,3 +375,30 @@ func TestCanaryService_RecursiveCheckAndFailClosed(t *testing.T) {
 		t.Fatal("expected CanaryInDir to fail closed (return true) on error")
 	}
 }
+
+func TestCanaryService_LocalFailClosedOnPermissionError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("skipping permission-based test when running as root")
+	}
+	tmpDir := t.TempDir()
+	cfg := &config.Config{LocalPath: tmpDir}
+	svc := NewCanaryService(cfg, nil)
+	ctx := context.Background()
+
+	// Create unreadable subdirectory
+	unreadable := filepath.Join(tmpDir, "unreadable")
+	_ = os.MkdirAll(unreadable, 0000)
+	defer os.Chmod(unreadable, 0755)
+
+	hasCanary, err := svc.CheckCanaryInDir(ctx, "local", "unreadable", tmpDir)
+	if err == nil {
+		t.Fatal("expected error from CheckCanaryInDir on unreadable directory")
+	}
+	if !hasCanary {
+		t.Fatal("expected CheckCanaryInDir to fail closed (hasCanary=true) on permission error")
+	}
+	if !svc.CanaryInDir(ctx, "local", "unreadable", tmpDir) {
+		t.Fatal("expected CanaryInDir to fail closed (return true) on permission error")
+	}
+}
+

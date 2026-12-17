@@ -764,3 +764,111 @@ func TestExplorerOps_PurgeDir_CanaryFailClosedAndPublicLinkNil(t *testing.T) {
 		t.Logf("got public link: %+v", respLink)
 	}
 }
+
+func TestExplorerOps_DeleteItem_LocalRootConfined(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := &config.Config{LocalPath: tmpDir}
+	canarySvc := NewCanaryService(cfg, nil)
+	expSvc := NewExplorerService(cfg, nil, canarySvc)
+	ctx := context.Background()
+
+	// 1. Delete root or dot is forbidden
+	respRoot, _ := expSvc.DeleteItem(ctx, "local", "", true, tmpDir)
+	if respRoot.Status != "error" || !strings.Contains(respRoot.Error, "cannot be deleted") {
+		t.Fatalf("expected root delete error, got: %+v", respRoot)
+	}
+	respDot, _ := expSvc.DeleteItem(ctx, "local", ".", true, tmpDir)
+	if respDot.Status != "error" || !strings.Contains(respDot.Error, "forbidden") {
+		t.Fatalf("expected dot delete error, got: %+v", respDot)
+	}
+
+	// 2. Traversal path is forbidden
+	respTrav, _ := expSvc.DeleteItem(ctx, "local", "../outside", false, tmpDir)
+	if respTrav.Status != "error" || !strings.Contains(respTrav.Error, "forbidden") {
+		t.Fatalf("expected traversal delete error, got: %+v", respTrav)
+	}
+
+	// 3. Delete file succeeds
+	testFile := filepath.Join(tmpDir, "file_to_del.txt")
+	_ = os.WriteFile(testFile, []byte("data"), 0600)
+	respFile, err := expSvc.DeleteItem(ctx, "local", "file_to_del.txt", false, tmpDir)
+	if err != nil || respFile.Status != "success" {
+		t.Fatalf("expected delete file success, got: %+v, err: %v", respFile, err)
+	}
+	if _, err := os.Stat(testFile); !os.IsNotExist(err) {
+		t.Fatal("expected file to be deleted")
+	}
+
+	// 4. Delete dir succeeds
+	testSub := filepath.Join(tmpDir, "sub_to_del")
+	_ = os.MkdirAll(filepath.Join(testSub, "nested"), 0755)
+	_ = os.WriteFile(filepath.Join(testSub, "nested", "f.txt"), []byte("nested"), 0600)
+	respDir, err := expSvc.DeleteItem(ctx, "local", "sub_to_del", true, tmpDir)
+	if err != nil || respDir.Status != "success" {
+		t.Fatalf("expected delete dir success, got: %+v, err: %v", respDir, err)
+	}
+	if _, err := os.Stat(testSub); !os.IsNotExist(err) {
+		t.Fatal("expected dir to be deleted")
+	}
+
+	// 5. Delete dir containing canary is blocked
+	canarySub := filepath.Join(tmpDir, "canary_sub")
+	_ = os.MkdirAll(canarySub, 0755)
+	_ = os.WriteFile(filepath.Join(canarySub, CanaryFilename), []byte("canary"), 0600)
+	respCanary, _ := expSvc.DeleteItem(ctx, "local", "canary_sub", true, tmpDir)
+	if respCanary.Status != "error" || !strings.Contains(respCanary.Error, "canary test file") {
+		t.Fatalf("expected canary delete to be blocked, got: %+v", respCanary)
+	}
+	if _, err := os.Stat(filepath.Join(canarySub, CanaryFilename)); os.IsNotExist(err) {
+		t.Fatal("canary file should NOT have been deleted")
+	}
+}
+
+func TestExplorerOps_PurgeDir_LocalRootConfined(t *testing.T) {
+	tmpDir := t.TempDir()
+	cfg := &config.Config{LocalPath: tmpDir}
+	canarySvc := NewCanaryService(cfg, nil)
+	expSvc := NewExplorerService(cfg, nil, canarySvc)
+	ctx := context.Background()
+
+	// 1. Purge root or dot is forbidden
+	respRoot, _ := expSvc.PurgeDir(ctx, models.PurgeRequest{Remote: "local", Path: ""}, tmpDir)
+	if respRoot.Status != "error" || !strings.Contains(respRoot.Error, "cannot be purged") {
+		t.Fatalf("expected root purge error, got: %+v", respRoot)
+	}
+	respDot, _ := expSvc.PurgeDir(ctx, models.PurgeRequest{Remote: "local", Path: "."}, tmpDir)
+	if respDot.Status != "error" || !strings.Contains(respDot.Error, "forbidden") {
+		t.Fatalf("expected dot purge error, got: %+v", respDot)
+	}
+
+	// 2. Traversal path is forbidden
+	respTrav, _ := expSvc.PurgeDir(ctx, models.PurgeRequest{Remote: "local", Path: "../outside"}, tmpDir)
+	if respTrav.Status != "error" || !strings.Contains(respTrav.Error, "forbidden") {
+		t.Fatalf("expected traversal purge error, got: %+v", respTrav)
+	}
+
+	// 3. Purge directory succeeds
+	testSub := filepath.Join(tmpDir, "purge_me")
+	_ = os.MkdirAll(filepath.Join(testSub, "child"), 0755)
+	_ = os.WriteFile(filepath.Join(testSub, "child", "file.txt"), []byte("data"), 0600)
+	respPurge, err := expSvc.PurgeDir(ctx, models.PurgeRequest{Remote: "local", Path: "purge_me"}, tmpDir)
+	if err != nil || respPurge.Status != "success" {
+		t.Fatalf("expected purge success, got: %+v, err: %v", respPurge, err)
+	}
+	if _, err := os.Stat(testSub); !os.IsNotExist(err) {
+		t.Fatal("expected dir to be purged")
+	}
+
+	// 4. Purge dir containing canary is blocked
+	canarySub := filepath.Join(tmpDir, "canary_purge")
+	_ = os.MkdirAll(canarySub, 0755)
+	_ = os.WriteFile(filepath.Join(canarySub, CanaryFilename), []byte("canary"), 0600)
+	respCanary, _ := expSvc.PurgeDir(ctx, models.PurgeRequest{Remote: "local", Path: "canary_purge"}, tmpDir)
+	if respCanary.Status != "error" || !strings.Contains(respCanary.Error, "canary test file") {
+		t.Fatalf("expected canary purge to be blocked, got: %+v", respCanary)
+	}
+	if _, err := os.Stat(filepath.Join(canarySub, CanaryFilename)); os.IsNotExist(err) {
+		t.Fatal("canary file should NOT have been purged")
+	}
+}
+

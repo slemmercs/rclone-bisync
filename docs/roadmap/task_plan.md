@@ -9,7 +9,7 @@ Eliminate residual Medium/Low audit findings across remote name validation, segm
   - **Scope**: `internal/profiles/{model.go,validation.go}`, `internal/server/{security_middleware.go,handlers_explorer.go,handlers_operations.go,handlers_integrity.go,config_update.go}`, `internal/mcp/{output.go,tools_profile.go,tools_explorer_ops.go,tools_explorer_delete.go}`, `internal/services/{crypt_service.go,hasher_service.go,dedupe_service.go}`, and unit tests.
   - **Verification**: `go test -race -count=1 ./internal/profiles/... ./internal/server/... ./internal/mcp/... ./internal/services/...`
 
-- [ ] Task 2: Fail-Closed Canary Checks, os.Root Local Deletion/Purge & SyncService.HandleAction Hardening (BUG-3, BUG-4)
+- [x] Task 2: Fail-Closed Canary Checks, os.Root Local Deletion/Purge & SyncService.HandleAction Hardening (BUG-3, BUG-4)
   - **Scope**: `internal/services/{canary_service.go,explorer_ops.go,explorer_purge.go,sync_actions.go}` and unit tests (`canary_service_test.go`, `explorer_ops_test.go`, `sync_service_test.go`).
   - **Verification**: `go test -race -count=1 ./internal/services/...`
 
@@ -21,3 +21,5 @@ Eliminate residual Medium/Low audit findings across remote name validation, segm
 
 - 2026-12-16: Initialized branch `fix/v1.2.1-audit-polish` and canonical task plan in `docs/roadmap/task_plan.md`. Removed root duplicate plans.
 - 2026-12-16: Completed Task 1 (`BUG-1`, `BUG-2`). Enforced remote name invariants in `profiles.Profile.Validate()` and `ValidateRemote`, moved `ProviderLabels` to `internal/models` to break import cycle, standardized cross-platform segment-aware `hasPathTraversal` across HTTP handlers, MCP tools, and overlay services, and verified all tests pass under `-race`.
+- 2026-12-16: Completed Task 2 (`BUG-3`, `BUG-4`). Implemented fail-closed canary checks on non-`os.ErrNotExist` errors, converted local deletion and purge to capability-confined `os.Root` (`root.Remove` / `root.RemoveAll`), added `s.Config` and `s.Client` nil guards, protected `force_sync` with `HasBlockingReview`, and propagated `context.Context` to systemd commands.
+
