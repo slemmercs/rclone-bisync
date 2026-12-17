@@ -521,14 +521,17 @@ func TestConfigEncryptionService_ResolveSecretsFile(t *testing.T) {
 		t.Fatalf("expected /custom/secrets.env, got %s", path)
 	}
 
-	// 2. Candidate directory exists in custom HOME
+	// 2. Candidate file exists in custom HOME
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
 	bisyncDir := filepath.Join(tmpHome, "rclone-bisync")
 	_ = os.MkdirAll(bisyncDir, 0755)
+	expectedCandidate := filepath.Join(bisyncDir, "rc-secrets.env")
+	if err := os.WriteFile(expectedCandidate, []byte(""), 0600); err != nil {
+		t.Fatalf("failed to write candidate file: %v", err)
+	}
 
 	svc2 := NewConfigEncryptionService(&config.Config{}, nil, nil)
-	expectedCandidate := filepath.Join(bisyncDir, "rc-secrets.env")
 	if path := svc2.ResolveSecretsFile(); path != expectedCandidate {
 		t.Fatalf("expected %s, got %s", expectedCandidate, path)
 	}
