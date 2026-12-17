@@ -375,3 +375,103 @@ func TestProfileTools_RollbackConfirmation(t *testing.T) {
 		t.Fatalf("expected rolled back name 'Original Name', got: %s", rolledBack.Name)
 	}
 }
+
+func TestProfileTools_UpdateValidations(t *testing.T) {
+	tmpDir := t.TempDir()
+	profStore, err := profiles.NewStore(filepath.Join(tmpDir, "profiles.json"), filepath.Join(tmpDir, "history.json"))
+	if err != nil {
+		t.Fatalf("failed to create profStore: %v", err)
+	}
+	profSvc := profiles.NewService(profStore, nil, nil)
+	ctr := &app.Container{ProfileService: profSvc}
+	srv, err := NewServer(ctr, ServerConfig{Version: "v1.0.0-test"})
+	if err != nil {
+		t.Fatalf("failed to create server: %v", err)
+	}
+
+	p, err := profSvc.Create(context.Background(), &profiles.Profile{
+		ID:        "prof-val-1",
+		Name:      "Initial",
+		Remote:    "local",
+		LocalPath: tmpDir,
+	})
+	if err != nil {
+		t.Fatalf("failed to create profile: %v", err)
+	}
+
+	// 1. Missing profile_id
+	res, err := callMCP(srv.handleUpdateProfile, map[string]any{})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(mcp.TextContent).Text, "missing required parameter") {
+		t.Errorf("expected missing profile_id error, got: %v", res)
+	}
+
+	// 2. Profile not found
+	res, err = callMCP(srv.handleUpdateProfile, map[string]any{"profile_id": "nonexistent"})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(mcp.TextContent).Text, "not found") {
+		t.Errorf("expected not found error, got: %v", res)
+	}
+
+	// 3. Remote cannot be empty
+	res, err = callMCP(srv.handleUpdateProfile, map[string]any{"profile_id": p.ID, "remote": ":::"})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(mcp.TextContent).Text, "remote cannot be empty") {
+		t.Errorf("expected remote cannot be empty error, got: %v", res)
+	}
+
+	// 4. Local path starting with '-'
+	res, err = callMCP(srv.handleUpdateProfile, map[string]any{"profile_id": p.ID, "local_path": "-bad"})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(mcp.TextContent).Text, "cannot start with '-'") {
+		t.Errorf("expected leading '-' rejection, got: %v", res)
+	}
+
+	// 5. Local path traversal
+	res, err = callMCP(srv.handleUpdateProfile, map[string]any{"profile_id": p.ID, "local_path": tmpDir + "/../etc"})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(mcp.TextContent).Text, "prohibited path traversal") {
+		t.Errorf("expected path traversal error, got: %v", res)
+	}
+
+	// 6. Remote path starting with '-'
+	res, err = callMCP(srv.handleUpdateProfile, map[string]any{"profile_id": p.ID, "remote_path": "-remote"})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(mcp.TextContent).Text, "cannot start with '-'") {
+		t.Errorf("expected leading '-' rejection for remote_path, got: %v", res)
+	}
+
+	// 7. Remote path traversal
+	res, err = callMCP(srv.handleUpdateProfile, map[string]any{"profile_id": p.ID, "remote_path": "path/../sub"})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(mcp.TextContent).Text, "prohibited path traversal") {
+		t.Errorf("expected path traversal error for remote_path, got: %v", res)
+	}
+
+	// 8. Invalid schedule
+	res, err = callMCP(srv.handleUpdateProfile, map[string]any{"profile_id": p.ID, "schedule": "invalid"})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(mcp.TextContent).Text, "invalid schedule") {
+		t.Errorf("expected invalid schedule error, got: %v", res)
+	}
+
+	// 9. Invalid conflict_mode
+	res, err = callMCP(srv.handleUpdateProfile, map[string]any{"profile_id": p.ID, "conflict_mode": "invalid"})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(mcp.TextContent).Text, "invalid conflict_mode") {
+		t.Errorf("expected invalid conflict_mode error, got: %v", res)
+	}
+
+	// 10. Invalid review_mode
+	res, err = callMCP(srv.handleUpdateProfile, map[string]any{"profile_id": p.ID, "review_mode": "invalid"})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(mcp.TextContent).Text, "invalid review_mode") {
+		t.Errorf("expected invalid review_mode error, got: %v", res)
+	}
+
+	// 11. Invalid compare_mode
+	res, err = callMCP(srv.handleUpdateProfile, map[string]any{"profile_id": p.ID, "compare_mode": "invalid"})
+	if err != nil || !res.IsError || !strings.Contains(res.Content[0].(mcp.TextContent).Text, "invalid compare_mode") {
+		t.Errorf("expected invalid compare_mode error, got: %v", res)
+	}
+
+	// 12. Valid conflict_mode and max_delete update
+	res, err = callMCP(srv.handleUpdateProfile, map[string]any{
+		"profile_id":    p.ID,
+		"conflict_mode": "path1",
+		"max_delete":    50,
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("unexpected error updating conflict_mode and max_delete: %v", res)
+	}
+}

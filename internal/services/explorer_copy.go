@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -173,28 +174,20 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 	var cleanBaseSrc, cleanBaseDst string
 
 	if srcIsLocal {
-		baseSrc, targetSrc, ok := isLocalPathJailed(rawBase, cleanSrcPath)
-		if !ok {
+		srcRoot, cleanBase, normSrc, err := OpenJailedRoot(rawBase, cleanSrcPath)
+		if err != nil {
 			return models.CopyResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
 		}
-		cleanBaseSrc = filepath.Clean(rawBase)
-		if strings.HasPrefix(cleanBaseSrc, "~") {
-			home, _ := os.UserHomeDir()
-			cleanBaseSrc = filepath.Join(home, strings.TrimPrefix(cleanBaseSrc, "~"))
-		}
-		cleanBaseSrc, _ = filepath.Abs(cleanBaseSrc)
-		relSrc, err := filepath.Rel(cleanBaseSrc, targetSrc)
-		if err != nil || strings.HasPrefix(relSrc, "..") {
-			return models.CopyResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
-		}
-		_ = baseSrc
-		srcPrefix := cleanBaseSrc + string(filepath.Separator)
-		if targetSrc != cleanBaseSrc && !strings.HasPrefix(targetSrc, srcPrefix) {
-			return models.CopyResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
+		defer srcRoot.Close()
+		cleanBaseSrc = cleanBase
+
+		if _, err := srcRoot.Stat(normSrc); os.IsNotExist(err) {
+			return models.CopyResponse{Status: "error", Error: fmt.Sprintf("Source does not exist: %s", cleanSrcPath)}, nil
 		}
 
-		if _, err := os.Stat(targetSrc); os.IsNotExist(err) {
-			return models.CopyResponse{Status: "error", Error: fmt.Sprintf("Source does not exist: %s", cleanSrcPath)}, nil
+		_, targetSrc, ok := isLocalPathJailed(rawBase, cleanSrcPath)
+		if !ok {
+			return models.CopyResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
 		}
 
 		if isDir {
@@ -233,23 +226,19 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 			}
 		}
 
-		baseDst, targetDst, ok := isLocalPathJailed(rawBase, targetDstPath)
+		dstRoot, cleanBase, normDst, err := OpenJailedRoot(rawBase, targetDstPath)
+		if err != nil {
+			if errors.Is(err, os.ErrPermission) {
+				return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
+			}
+		}
+		if dstRoot != nil {
+			defer dstRoot.Close()
+		}
+		cleanBaseDst = cleanBase
+
+		_, targetDst, ok := isLocalPathJailed(rawBase, targetDstPath)
 		if !ok {
-			return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
-		}
-		cleanBaseDst = filepath.Clean(rawBase)
-		if strings.HasPrefix(cleanBaseDst, "~") {
-			home, _ := os.UserHomeDir()
-			cleanBaseDst = filepath.Join(home, strings.TrimPrefix(cleanBaseDst, "~"))
-		}
-		cleanBaseDst, _ = filepath.Abs(cleanBaseDst)
-		relDst, err := filepath.Rel(cleanBaseDst, targetDst)
-		if err != nil || strings.HasPrefix(relDst, "..") {
-			return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
-		}
-		_ = baseDst
-		dstPrefix := cleanBaseDst + string(filepath.Separator)
-		if targetDst != cleanBaseDst && !strings.HasPrefix(targetDst, dstPrefix) {
 			return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
 		}
 
@@ -257,8 +246,13 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 			dstFs = targetDst
 			dstFile = ""
 		} else {
-			fi, err := os.Stat(targetDst)
-			if (err == nil && fi.IsDir()) || strings.HasSuffix(dstPath, "/") {
+			isTargetDir := false
+			if dstRoot != nil {
+				if fi, sErr := dstRoot.Stat(normDst); sErr == nil && fi.IsDir() {
+					isTargetDir = true
+				}
+			}
+			if isTargetDir || strings.HasSuffix(dstPath, "/") {
 				dstFs = targetDst
 				dstFile = srcFile
 			} else {

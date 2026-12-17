@@ -16,6 +16,7 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
+	"github.com/slemmercs/rclone-bisync/internal/profiles"
 	"github.com/slemmercs/rclone-bisync/internal/services"
 )
 
@@ -357,6 +358,26 @@ func TestExplorerOpsTools_ResolveHelpers(t *testing.T) {
 	patterns := srv.resolveExcludePatterns("")
 	if len(patterns) != 0 {
 		t.Errorf("expected nil exclude patterns, got: %v", patterns)
+	}
+
+	// Profile with exclude patterns
+	profStore, err := profiles.NewStore(filepath.Join(tmpDir, "profiles.json"), filepath.Join(tmpDir, "history.json"))
+	if err == nil {
+		profSvc := profiles.NewService(profStore, nil, nil)
+		srv.container.ProfileService = profSvc
+		p, _ := profSvc.Create(context.Background(), &profiles.Profile{
+			ID:              "prof-patterns",
+			Name:            "With Patterns",
+			Remote:          "local",
+			LocalPath:       tmpDir,
+			ExcludePatterns: []string{"*.tmp", "node_modules/**"},
+		})
+		if p != nil {
+			patternsWithProf := srv.resolveExcludePatterns(p.ID)
+			if len(patternsWithProf) != 2 || patternsWithProf[0] != "*.tmp" {
+				t.Errorf("expected 2 exclude patterns, got: %v", patternsWithProf)
+			}
+		}
 	}
 
 	// With nil container

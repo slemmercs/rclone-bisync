@@ -1,49 +1,45 @@
-# Implementation Plan: v1.2.1 Audit & Defense-in-Depth Polish (BUG-1 through BUG-5)
+# Implementation Plan: CodeQL os.Root Confinement Completion & Coverage Headroom (>86.5%)
 
 ## Proposed Changes
 
-Eliminate the 5 residual Medium/Low audit findings uncovered in the post-v1.2.0 adversarial review:
-1. Enforce fail-closed remote name validation (`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`) directly inside the `internal/profiles` domain layer so MCP, wizard bridges, and offline-daemon states cannot persist malformed remote names (`BUG-1`).
-2. Standardize cross-platform (`/` and `\`) segment-based `hasPathTraversal` across HTTP handlers, MCP tools, and overlay services so legitimate daily-use filenames containing consecutive dots (e.g., `report..v2.pdf`, `2026..archive`) are no longer falsely rejected while `../` and `..\` remain blocked (`BUG-2`).
-3. Make `CanaryService.CheckCanaryInDir` fail closed on non-`os.ErrNotExist` filesystem errors (such as `EACCES`), and migrate local `ExplorerService.DeleteItem` and `PurgeDir` from raw `os.RemoveAll(target)` to capability-confined `os.Root` (`root.Remove` / `root.RemoveAll`) (`BUG-3`).
-4. Harden `SyncService.HandleAction` with `s.Config` / `s.Client` nil guards, enforce `HasBlockingReview` on `"force_sync"`, and propagate `context.Context` via `exec.CommandContext` to `systemctl` / `systemd-run` invocations (`BUG-4`).
-5. Eliminate unlocked `s.container.Config` reads in `internal/mcp` via `s.container.GetConfig()`, enforce strict `decodeJSONBody` (`DisallowUnknownFields` + trailing-token rejection) on remote/virtual-remote POST endpoints, and document `# DASHBOARD_API_KEY=` in `config/rc-secrets.env.example` (`BUG-5`).
+Eliminate all 7 open High-severity CodeQL `go/path-injection` alerts by completing the migration to Go 1.26 `*os.Root` (`OpenJailedRoot`) across `canary_service.go`, `explorer_copy.go`, and `explorer_ops.go`, and expand deterministic unit test coverage across low-coverage internal modules so total statement coverage stays comfortably above `86.5%` (well clear of the `85.0%` Nightly Deep Quality threshold on headless CI runners).
 
 ### Affected Components & Packages
 
-- `internal/profiles/`:
-  - `model.go`: Enforce `remoteauth.ValidateRemoteName(p.Remote)` (wrapping `ErrInvalidRemote`) inside `Profile.Validate()` for non-`"local"` remotes.
-  - `validation.go`: Normalize trailing colons with `strings.TrimRight` and enforce `remoteauth.ValidateRemoteName(cleanRemote)` at the top of `ValidateRemote` before `checker == nil` / `ListRemotes` early returns.
-- `internal/server/`:
-  - `security_middleware.go`: Update `hasPathTraversal` to split on both `'/'` and `'\\'` so backslash traversal segments are rejected on Linux as well as Windows.
-  - `handlers_explorer.go`, `handlers_operations.go`, `handlers_integrity.go`, `config_update.go`: Replace substring `strings.Contains(..., "..")` checks on file/directory paths with `hasPathTraversal(...)` (and preserve `\` rejection in `sanitizeSubPath` and filename separator rejection on uploads).
-  - `handlers_remotes_mgmt.go`, `handlers_virtual_remotes.go`: Replace raw `json.NewDecoder(r.Body).Decode(&req)` with `decodeJSONBody(w, r, &req)`.
-- `internal/mcp/`:
-  - `output.go`: Update `hasPathTraversal` to split on both `'/'` and `'\\'`.
-  - `tools_profile.go`, `tools_explorer_ops.go`, `tools_explorer_delete.go`: Replace substring `strings.Contains(..., "..")` with `hasPathTraversal(...)` and reject leading `-` on `local_path` / `remote_path`.
-  - `server.go`, `tools_explorer_ops.go`, `tools_read_compiler.go`, `tools_read_explorer.go`: Replace direct `s.container.Config` field reads with `s.container.GetConfig()`.
-- `internal/services/`:
-  - `crypt_service.go`, `hasher_service.go`, `dedupe_service.go`: Replace substring `strings.Contains(..., "..")` on paths with segment-aware `hasPathTraversal(...)`.
-  - `canary_service.go`: In `CheckCanaryInDir`, return `false, nil` only when target path fails with `os.ErrNotExist`; return `true, err` (fail-closed) on `EACCES` or unexpected `OpenRoot` / `Stat` errors.
-  - `explorer_ops.go`, `explorer_purge.go`: Switch local directory `DeleteItem` canary check to `CheckCanaryInDir`, and perform local removals via `OpenJailedRoot` (`root.Remove(normRel)` / `root.RemoveAll(normRel)`), refusing `normRel == "."`.
-  - `sync_actions.go`: Guard nil `s.Config` and `s.Client`, enforce `s.Review.HasBlockingReview(profileID)` on `"force_sync"`, and use `exec.CommandContext(ctx, ...)` in `"stop_sync"` and `runBisyncSystemd(ctx, ...)`.
-- `config/`:
-  - `rc-secrets.env.example`: Document optional `# DASHBOARD_API_KEY=` placeholder and reverse-proxy / headless API usage note.
+- `internal/services/canary_service.go`: Refactor `CreateCanary` local branch (Alert #83) to open capability root via `OpenJailedRoot(rawBase, cleanPath)` and verify directory existence via `root.Stat(normDirRel)` prior to `root.OpenFile` / `root.Chtimes`.
+- `internal/services/explorer_copy.go`: Refactor `CopyItemWithOptions` local source check (Alert #84) and local destination check (Alert #85) to inspect paths exclusively via `OpenJailedRoot` and `srcRoot.Stat(normSrc)` / `dstRoot.Stat(normDst)`.
+- `internal/services/explorer_ops.go`: Refactor `UploadFile` local branch (Alerts #86, #87, #88, #89) to confine all filesystem operations inside `*os.Root` (`root.Stat`, `root.Lstat`, `root.OpenFile` with CSPRNG+PID `.upload-<pid>-<randhex>.tmp` and `O_CREATE|O_EXCL|O_WRONLY`, `(*os.File).Chmod(0600)`, `root.Remove`, and `root.Rename`). Also use `os.OpenRoot(tmpDir)` for remote upload staging.
+- Unit Test Suites (Coverage Headroom):
+  - `internal/services/remote_wizard_overlays_test.go`: Cover `overlayTargetMatches`, `findDependentOverlays` (`DumpConfig` + `ListRemotes` fallback), and `applyCryptOverlay` / `applyHasherOverlay` rollback paths.
+  - `internal/services/dedupe_service_test.go`: Cover `ExecuteDedupeBatch` (`keep`, `delete`, `rename`, canary/traversal rejection, audit logging, `TriggerResync`, and `partial_success` / `error` status aggregation).
+  - `internal/server/server_test.go` & `internal/mcp/tools_profile_test.go`: Cover `propagateConfigLocked` (standalone service propagation), `getLogger`, `FormatMajorMinor`, `handleUpdateProfile` field validations, and `handleDeleteProfile` / `handleRollbackProfile` ticket confirmation flows.
+  - `internal/core/client/` & `internal/remoteauth/`: Cover `parseRetryAfter` (seconds, HTTP-date, clamping, past timestamps), `ExtractRCError` truncation, and `collectSessionEnvironment` with deterministic `t.Setenv` values.
 
 ### Technical Strategy & Data Flow
 
-- **Zero Import Cycles**: `internal/remoteauth` does not import `internal/profiles`, allowing `internal/profiles` to directly reuse `remoteauth.ValidateRemoteName` as the single source of truth.
-- **Capability-Confined Local Deletion**: Go 1.26's `*os.Root` natively supports `root.Remove(name)` and `root.RemoveAll(name)`, keeping symlink confinement enforced inside the kernel `openat2` / directory-fd boundary throughout recursive deletion.
-- **LOC Budget Compliance**: Every modified Go file remains well below the 400 LOC ceiling (largest touched file is `config_update.go` / `handlers_telemetry.go` at ~150–358 LOC).
+- **Capability-Confined Local Upload (`UploadFile`)**:
+  1. Validate `cleanFileName` and verify `destRel` via `isLocalPathJailed`.
+  2. Call `root, _, normDirRel, err := OpenJailedRoot(rawBase, cleanDirPath)`:
+     - Map `errors.Is(err, os.ErrPermission)` -> `"Directory traversal forbidden"`.
+     - Map `os.IsNotExist(err)` -> `"Target directory does not exist: ..."`.
+  3. Verify `fi, err := root.Stat(normDirRel)` is an existing directory.
+  4. Guard `root.Lstat(normDestRel)` against overwriting a directory or symlink.
+  5. Generate an 8-byte `crypto/rand` hex suffix and open `normTmpRel` via `root.OpenFile(normTmpRel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)` with `defer root.Remove(normTmpRel)`.
+  6. Stream bounded `io.LimitReader(reader, MaxUploadFileSize+1)`, apply `tmpFile.Chmod(0600)` on the open file descriptor (race-free `fchmod`), close `tmpFile`, and atomically commit via `root.Rename(normTmpRel, normDestRel)`.
+- **Capability-Confined Copy & Canary Creation**:
+  - In `CopyItemWithOptions`, use `OpenJailedRoot` + `srcRoot.Stat` for local source validation, and `OpenJailedRoot` + `dstRoot.Stat` for local destination directory detection (treating `os.IsNotExist` on `OpenRoot(cleanBase)` as non-existent destination directory when rclone will create it, preserving remote-to-local copy semantics without calling `os.Stat`).
+  - In `CreateCanary`, use `OpenJailedRoot` + `root.Stat(normDirRel)` (checking `fi.IsDir()`), eliminating `os.Stat(targetDir)`.
 
 ### Safety & Error Handling
 
-- **Fail-Closed Canary Protection**: Permission-denied (`0000`) subdirectories inside a local folder will abort directory deletion/purge rather than silently reporting "no canary found".
-- **Root-Purge Guard**: `DeleteItem` and `PurgeDir` explicitly reject `normRel == ""` or `normRel == "."` before invoking `root.Remove` / `root.RemoveAll`.
-- **Race-Free Config Access**: All MCP reads of `Config` go through `Container.GetConfig()` (`c.mu.Lock()`), matching `Container.UpdateConfig()`.
+- **Zero Unconfined Path Sinks**: No `os.Stat`, `os.Lstat`, `os.CreateTemp`, `os.Remove`, `os.Chmod`, or `os.Rename` receives user-influenced local paths.
+- **Canary & Symlink Invariants**: Preserves all existing `RCLONE_TEST` canary blocks, symlink-overwrite blocks, 64 MB upload stream limits, and existing error messages asserted by unit/API tests.
+- **400 LOC Ceiling**: Removing duplicate manual path-prefix boilerplate reduces LOC in `canary_service.go` (~293 -> ~265 LOC) and `explorer_copy.go` (~365 -> ~335 LOC) while keeping `explorer_ops.go` (~295 LOC) well under the 400 LOC check gate.
 
 ## Verification Plan
 
-- **Task 1**: `go test -race -count=1 ./internal/profiles/... ./internal/server/... ./internal/mcp/... ./internal/services/...`
-- **Task 2**: `go test -race -count=1 ./internal/services/...`
-- **Task 3**: `RUN_RACE=true MIN_COVERAGE=85.0 ./scripts/check.sh all` (all 8 quality gates: formatting, static analysis, `govulncheck`, `gosec`, `betterleaks`, LOC `< 400`, race tests + coverage >= 85%, cross-builds).
+- Targeted race tests per task:
+  - `go test -race -count=1 ./internal/services/...`
+  - `go test -race -count=1 ./internal/server/... ./internal/mcp/... ./internal/core/client/... ./internal/remoteauth/...`
+- Full Nightly simulation gate:
+  - `ENV -i` / headless-safe `RUN_RACE=true MIN_COVERAGE=85.0 ./scripts/check.sh all` verifying total statement coverage `>= 86.5%` and all 8 quality checks passing.

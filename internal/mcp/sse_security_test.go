@@ -2,13 +2,14 @@ package mcp
 
 import (
 	"encoding/json"
-
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/slemmercs/rclone-bisync/internal/app"
+	"github.com/slemmercs/rclone-bisync/internal/config"
 )
 
 func TestSSESecurity_HostAndAuth(t *testing.T) {
@@ -166,5 +167,30 @@ func TestMCPOutput_Redaction(t *testing.T) {
 	}
 	if parsedQ["token"] != `token"with"quotes\and\slashes` {
 		t.Fatalf("quoted token mismatch: got %v", parsedQ["token"])
+	}
+}
+
+func TestSSESecurity_GetAPIKey(t *testing.T) {
+	// 1. Server config takes priority
+	s1 := &Server{
+		cfg: ServerConfig{APIKey: "key-from-cfg"},
+	}
+	if key := s1.getAPIKey(); key != "key-from-cfg" {
+		t.Fatalf("expected key-from-cfg, got %q", key)
+	}
+
+	// 2. Fall back to container DashboardAPIKey
+	cnt, _ := app.NewContainer(&config.Config{DashboardAPIKey: "key-from-container"})
+	s2 := &Server{
+		container: cnt,
+	}
+	if key := s2.getAPIKey(); key != "key-from-container" {
+		t.Fatalf("expected key-from-container, got %q", key)
+	}
+
+	// 3. No key configured returns empty
+	s3 := &Server{}
+	if key := s3.getAPIKey(); key != "" {
+		t.Fatalf("expected empty key, got %q", key)
 	}
 }

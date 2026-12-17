@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
 	"github.com/slemmercs/rclone-bisync/internal/models"
+	"github.com/slemmercs/rclone-bisync/internal/services"
 )
 
 func TestHandleDiagnostics_OfflineDaemon(t *testing.T) {
@@ -235,5 +237,52 @@ func TestDiagnostics_UnitChecks(t *testing.T) {
 	remCheck := srv.checkRemotesHealth(t.Context())
 	if remCheck.Status != models.DiagnosticStatusWarning || remCheck.Message != "Remote probing services unavailable" {
 		t.Errorf("expected warning when both services nil, got: %+v", remCheck)
+	}
+}
+
+func TestDiagnostics_RemotesHealthTelemetryFallback(t *testing.T) {
+	ctx := t.Context()
+
+	// 1. Telemetry returns 0 remotes
+	tsEmpty := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"remotes": []}`))
+	}))
+	defer tsEmpty.Close()
+
+	rcEmpty := client.NewRcloneClient(tsEmpty.URL, "", "")
+	srv := &Server{
+		TelemetryService: services.NewTelemetryService(&config.Config{}, rcEmpty),
+	}
+	check := srv.checkRemotesHealth(ctx)
+	if check.Status != models.DiagnosticStatusWarning || check.Message != "No remotes configured in Rclone" {
+		t.Fatalf("expected warning for 0 remotes, got: %+v", check)
+	}
+
+	// 2. Telemetry returns 2 remotes
+	tsRemotes := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"remotes": ["remote1:", "remote2:"]}`))
+	}))
+	defer tsRemotes.Close()
+
+	rcRemotes := client.NewRcloneClient(tsRemotes.URL, "", "")
+	srv.TelemetryService = services.NewTelemetryService(&config.Config{}, rcRemotes)
+	checkPass := srv.checkRemotesHealth(ctx)
+	if checkPass.Status != models.DiagnosticStatusPass || checkPass.Message != "2 remote(s) discovered in Rclone configuration" {
+		t.Fatalf("expected pass for 2 remotes, got: %+v", checkPass)
+	}
+
+	// 3. Telemetry client error
+	tsErr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "error", http.StatusInternalServerError)
+	}))
+	defer tsErr.Close()
+
+	rcErr := client.NewRcloneClient(tsErr.URL, "", "")
+	srv.TelemetryService = services.NewTelemetryService(&config.Config{}, rcErr)
+	checkErr := srv.checkRemotesHealth(ctx)
+	if checkErr.Status != models.DiagnosticStatusWarning || !strings.Contains(checkErr.Message, "Failed to query remotes") {
+		t.Fatalf("expected warning for error, got: %+v", checkErr)
 	}
 }

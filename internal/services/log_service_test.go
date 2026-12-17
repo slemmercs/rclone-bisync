@@ -430,3 +430,29 @@ func TestLogService_MultiMegabyteWrappedJSON(t *testing.T) {
 		t.Fatalf("expected matching nested lines, got 0")
 	}
 }
+
+func TestParseFlexibleTime(t *testing.T) {
+	// Empty string
+	if _, ok := parseFlexibleTime(""); ok {
+		t.Error("expected false for empty string")
+	}
+
+	// RFC3339Nano
+	sNano := "2026-12-17T10:00:00.123456789Z"
+	tNano, ok := parseFlexibleTime(sNano)
+	if !ok || tNano.Nanosecond() != 123456789 {
+		t.Errorf("expected parsed RFC3339Nano, got: %v, %v", tNano, ok)
+	}
+
+	// RFC3339
+	sStd := "2026-12-17T10:00:00Z"
+	tStd, ok := parseFlexibleTime(sStd)
+	if !ok || tStd.Year() != 2026 {
+		t.Errorf("expected parsed RFC3339, got: %v, %v", tStd, ok)
+	}
+
+	// Invalid string
+	if _, ok := parseFlexibleTime("not-a-timestamp"); ok {
+		t.Error("expected false for invalid timestamp")
+	}
+}

@@ -1290,3 +1290,70 @@ func TestDispatcher_CohortOptionRestorationBaseline(t *testing.T) {
 		t.Fatalf("expected TPSLimit to be restored to baseline 0, calls: %+v", mockEngine.setCalls)
 	}
 }
+
+func TestScheduler_RemoveFromQueueLocked(t *testing.T) {
+	sched := &Scheduler{}
+	item1 := &QueueItem{ProfileID: "p1"}
+	item2 := &QueueItem{ProfileID: "p2"}
+	item3 := &QueueItem{ProfileID: "p3"}
+	sched.queue = []*QueueItem{item1, item2, item3}
+
+	// Remove middle item
+	sched.removeFromQueueLocked(item2)
+	if len(sched.queue) != 2 || sched.queue[0] != item1 || sched.queue[1] != item3 {
+		t.Fatalf("expected queue [item1, item3], got: %+v", sched.queue)
+	}
+
+	// Remove nonexistent item
+	sched.removeFromQueueLocked(&QueueItem{ProfileID: "p4"})
+	if len(sched.queue) != 2 {
+		t.Fatalf("expected queue unchanged, got %d items", len(sched.queue))
+	}
+}
+
+func TestScheduler_StopWorkerLocked(t *testing.T) {
+	sched := &Scheduler{
+		workers:    make(map[string]*profileWorker),
+		activeJobs: make(map[string]*QueueItem),
+		queue:      make([]*QueueItem, 0),
+	}
+	workerCancelCalled := false
+	sched.workers["p1"] = &profileWorker{
+		profileID: "p1",
+		cancel: func() {
+			workerCancelCalled = true
+		},
+	}
+	activeCancelCalled := false
+	sched.activeJobs["p1"] = &QueueItem{
+		ProfileID: "p1",
+		cancel: func() {
+			activeCancelCalled = true
+		},
+	}
+	errCh := make(chan error, 1)
+	sched.queue = append(sched.queue, &QueueItem{
+		ProfileID: "p1",
+		ErrCh:     errCh,
+	})
+
+	sched.stopWorkerLocked("p1")
+
+	if !workerCancelCalled {
+		t.Error("expected worker cancel called")
+	}
+	if !activeCancelCalled {
+		t.Error("expected active cancel called")
+	}
+	if len(sched.queue) != 0 {
+		t.Errorf("expected empty queue, got %d items", len(sched.queue))
+	}
+	select {
+	case err := <-errCh:
+		if err != ErrProfileNotActive {
+			t.Errorf("expected ErrProfileNotActive, got: %v", err)
+		}
+	default:
+		t.Error("expected ErrProfileNotActive on errCh")
+	}
+}

@@ -2,10 +2,14 @@ package review
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/slemmercs/rclone-bisync/internal/core/client"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 )
 
@@ -234,5 +238,122 @@ func TestRollbackSession_KeepBothConflict(t *testing.T) {
 	expectedDeleted := "folder/file.remote-conflict.txt"
 	if remoteDeleted != expectedDeleted {
 		t.Errorf("expected conflict copy %q to be deleted, got %q", expectedDeleted, remoteDeleted)
+	}
+}
+
+func TestRollbackSession_EdgeCasesAndWAL(t *testing.T) {
+	tmpDir := t.TempDir()
+	localRoot := filepath.Join(tmpDir, "local")
+	_ = os.MkdirAll(localRoot, 0755)
+	walPath := filepath.Join(tmpDir, "wal.log")
+
+	// 1. Missing local backup file
+	sess := &models.ReviewSession{
+		ID:        "sess-missing-backup",
+		ProfileID: "prof-1",
+		Status:    models.ReviewStatusApplying,
+		Actions: []models.ResolutionAction{
+			{
+				ID:         "act-1",
+				ItemPath:   "doc.txt",
+				Status:     "completed",
+				BackupPath: filepath.Join(tmpDir, "nonexistent-backup.bak"),
+			},
+		},
+	}
+	exec := &ResolutionExecutor{
+		LocalRoot: localRoot,
+		WALPath:   walPath,
+	}
+	err := RollbackSession(context.Background(), sess, exec)
+	if err == nil || !strings.Contains(err.Error(), "local backup file missing") {
+		t.Fatalf("expected missing backup file error, got: %v", err)
+	}
+
+	// 2. Ambiguous target side for restore-item
+	sessAmbiguous := &models.ReviewSession{
+		ID:        "sess-ambiguous",
+		ProfileID: "prof-1",
+		Status:    models.ReviewStatusApplying,
+		Actions: []models.ResolutionAction{
+			{
+				ID:       "act-ambig",
+				ItemPath: "ambig.txt",
+				Status:   "completed",
+				Type:     models.DecisionRestoreItem,
+			},
+		},
+	}
+	err = RollbackSession(context.Background(), sessAmbiguous, exec)
+	if err == nil || !strings.Contains(err.Error(), "target side ambiguous") {
+		t.Fatalf("expected target side ambiguous error, got: %v", err)
+	}
+
+	// 3. Rollback restore-item directory on Local and on Remote with WAL logging
+	restoredLocalDir := filepath.Join(localRoot, "restored_dir")
+	_ = os.MkdirAll(restoredLocalDir, 0755)
+
+	purgedRemoteDir := ""
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/operations/purge" {
+			purgedRemoteDir = "purged"
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer ts.Close()
+
+	rc := client.NewRcloneClient(ts.URL, "", "")
+	execRemote := &ResolutionExecutor{
+		LocalRoot:  localRoot,
+		Client:     rc,
+		RemoteName: "remote",
+		WALPath:    walPath,
+	}
+
+	sessDir := &models.ReviewSession{
+		ID:        "sess-dir",
+		ProfileID: "prof-1",
+		Status:    models.ReviewStatusApplying,
+		Actions: []models.ResolutionAction{
+			{
+				ID:         "act-dir-local",
+				ItemPath:   "restored_dir",
+				Status:     "completed",
+				Type:       models.DecisionRestoreItem,
+				TargetSide: models.SideLocal,
+				IsDir:      true,
+			},
+			{
+				ID:         "act-dir-remote",
+				ItemPath:   "remote_dir",
+				Status:     "completed",
+				Type:       models.DecisionRestoreItem,
+				TargetSide: models.SideRemote,
+				IsDir:      true,
+			},
+		},
+	}
+
+	err = RollbackSession(context.Background(), sessDir, execRemote)
+	if err != nil {
+		t.Fatalf("unexpected rollback error: %v", err)
+	}
+	if _, err := os.Stat(restoredLocalDir); !os.IsNotExist(err) {
+		t.Errorf("expected restored_dir to be removed on local rollback")
+	}
+	if purgedRemoteDir != "purged" {
+		t.Errorf("expected remote dir to be purged on remote rollback")
+	}
+
+	// Verify WAL entries were appended
+	walData, err := os.ReadFile(walPath)
+	if err != nil {
+		t.Fatalf("failed to read WAL log: %v", err)
+	}
+	if !strings.Contains(string(walData), "ROLLBACK_COMPLETED") {
+		t.Errorf("expected ROLLBACK_COMPLETED in WAL log, got: %s", string(walData))
 	}
 }

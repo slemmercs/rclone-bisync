@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -268,5 +269,64 @@ func TestReviewSyncBarrier(t *testing.T) {
 	_ = json.Unmarshal(wAction.Body.Bytes(), &respAction)
 	if respAction["status"] != "error" || !strings.Contains(respAction["msg"].(string), "unresolved interactive review session") {
 		t.Fatalf("expected dry_run blocked error, got %+v", respAction)
+	}
+}
+
+func TestHandleAction_EdgeCasesAndSyncServiceFallback(t *testing.T) {
+	s, _ := setupTestServerWithProfiles(t)
+
+	// 1. Invalid JSON body
+	w := doJSONReq(s, http.MethodPost, "/api/action", "invalid-json-string", true)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request for invalid body, got %d", w.Code)
+	}
+
+	// 2. SyncService not initialized (nil)
+	s.SyncService = nil
+	s.ProfileService = nil
+	w = doJSONReq(s, http.MethodPost, "/api/action", map[string]any{"action": "status"}, true)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", w.Code)
+	}
+	var respNil map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &respNil)
+	if respNil["status"] != "error" || respNil["msg"] != "SyncService not initialized" {
+		t.Fatalf("expected SyncService not initialized, got: %+v", respNil)
+	}
+
+	// 3. Review barrier for non-profile action
+	reviewSvc := services.NewReviewService(s.Config, nil)
+	s.ReviewService = reviewSvc
+	sessionFile := filepath.Join(s.Config.BaseDir, "active_review_session.json")
+	dummySession := &models.ReviewSession{
+		ID:        "session-global",
+		Status:    models.ReviewStatusCreated,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+	sessData, _ := json.Marshal(dummySession)
+	_ = os.WriteFile(sessionFile, sessData, 0644)
+
+	s.SyncService = services.NewSyncService(s.Config, nil)
+	w = doJSONReq(s, http.MethodPost, "/api/action", map[string]any{"action": "status"}, true)
+	var respGlobalBlock map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &respGlobalBlock)
+	if respGlobalBlock["status"] != "error" || !strings.Contains(respGlobalBlock["msg"].(string), "unresolved interactive review session") {
+		t.Fatalf("expected global review barrier error, got: %+v", respGlobalBlock)
+	}
+}
+
+func TestHandlePendingDeletions_NilService(t *testing.T) {
+	s := &Server{
+		DeletionService: nil,
+	}
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/pending-deletions", nil)
+	s.handlePendingDeletions(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", w.Code)
+	}
+	if strings.TrimSpace(w.Body.String()) != "[]" {
+		t.Fatalf("expected empty array, got %s", w.Body.String())
 	}
 }
