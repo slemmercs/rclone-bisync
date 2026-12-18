@@ -71,6 +71,36 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `dashboard/frontend/src/utils/logClustering.ts`, `dashboard/frontend/src/utils/logClustering.test.ts`.
   - **Verification**: `npm --prefix dashboard/frontend run test:run && ./scripts/check.sh all`
 
+### Wave 2: Polling Storms, Connection Resilience & Event Safety
+
+- [x] Task 17: In-Flight Overlap Guards on Polling Loops (FINDING-FE-09)
+  - **Scope**: `dashboard/frontend/src/stores/telemetry.ts`, `queue.ts`, `bandwidth.ts`, `telemetry.test.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend test`
+
+- [ ] Task 18: Prevent Visibility Listener Multiplication (FINDING-FE-10)
+  - **Scope**: `dashboard/frontend/src/stores/app.ts`, `app.test.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend test`
+
+- [ ] Task 19: Request Timeout & AbortSignal Support in API Client (FINDING-FE-04)
+  - **Scope**: `dashboard/frontend/src/api/client.ts`, `client.test.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend test`
+
+- [ ] Task 20: Cross-Pane Drag-and-Drop Origin Validation (FINDING-FE-17)
+  - **Scope**: `dashboard/frontend/src/components/explorer/ExplorerPane.vue`, `ExplorerTable.vue`, test.
+  - **Verification**: `npm --prefix dashboard/frontend test`
+
+- [ ] Task 21: Unify Modal Visibility Single Source of Truth (FINDING-FE-28)
+  - **Scope**: `dashboard/frontend/src/App.vue`.
+  - **Verification**: `npm --prefix dashboard/frontend run build && npm --prefix dashboard/frontend test`
+
+- [ ] Task 22: Remote Deletion Safeguards Against Active Sync Profiles (FINDING-FE-24)
+  - **Scope**: `dashboard/frontend/src/components/ModalRemoteDelete.vue`, test.
+  - **Verification**: `npm --prefix dashboard/frontend test`
+
+- [ ] Task 23: Authenticated & Resilient Audit Export Downloads (FINDING-FE-29)
+  - **Scope**: `dashboard/frontend/src/views/ViewAudit.vue`, `api/client.ts`, test.
+  - **Verification**: `npm --prefix dashboard/frontend test && ./scripts/check.sh all`
+
 ## Status Updates
 
 - 2026-12-18: Initialized branch `audit/frontend-adversarial-review` from `main`. Drafted implementation plan and task execution plan for Option 1 (audit-first master report) and Vitest frontend unit testing harness.
@@ -90,6 +120,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 - 2026-12-18: Completed Task 14 (Wave 1.6: Clear Plaintext Credentials on Component Dismount — FINDING-FE-22). Implemented explicit credential memory erasure (`clearSecrets()` and `clearSensitiveFields()`) in `ModalCryptWrap.vue` and `ModalRemoteWizard.vue` hooked into `onUnmounted`, modal hide/cancel watchers, and post-dispatch completion handlers. Authored test suite in `dashboard/frontend/src/components/ModalCryptWrap.test.ts` verifying memory erasure on dismount and submission. Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
 - 2026-12-18: Completed Task 15 (Wave 1.7: Align Candidate Review Type Models Across Backend and Frontend — FINDING-FE-01). Realigned `RuleResult`, `ConflictRecommendation`, `ResolutionAction`, and `ReviewSession` type contracts in `dashboard/frontend/src/types/models.ts` with canonical Go backend models in `internal/models/review.go`. Added backend test coverage for JSON serialization in `internal/models/review_test.go`. Verified with `./scripts/check.sh contracts` and `npm --prefix dashboard/frontend run type-check`.
 - 2026-12-18: Completed Task 16 (Wave 1.8: Fix Whitespace Truncation in Log Path Extraction & Short Line Clustering — FINDING-FE-02, FINDING-FE-07). Updated `extractPathFromLogMsg` regex in `dashboard/frontend/src/utils/logClustering.ts` to support quoted patterns with spaces and symbols (`"..."`, `'...'`) alongside unquoted tokens. Updated `clusterLogEntries` to allow clustering of short normalized messages without suppression. Added unit test cases in `dashboard/frontend/src/utils/logClustering.test.ts`. Rebuilt dist assets and verified all 9 quality stages clean via `./scripts/check.sh all`.
+- 2026-12-18: Completed Task 17 (Wave 2.1: In-Flight Overlap Guards on Polling Loops — FINDING-FE-09). Added sequential `isPollingInFlight` guards to `telemetry.ts`, `queue.ts`, and `bandwidth.ts` to suppress duplicate concurrent interval fetches during backend latency or network spikes. Authored unit test suites verifying in-flight suppression with fake timers in `telemetry.test.ts`, `queue.test.ts`, and `bandwidth.test.ts` (51 passing unit tests across 12 suites). Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
 
 
 
