@@ -17,16 +17,10 @@ import type {
   UploadDockStatus,
   UploadQueueItem,
   ExplorerDragPayload,
+  CompareSelectItem,
 } from '../types/explorer'
 
-export interface CompareSelectItem {
-  remote: string
-  path: string
-  name: string
-  size: number
-  modTime?: string
-  pane: 'left' | 'right'
-}
+export type { CompareSelectItem }
 
 export const useExplorerStore = defineStore('explorer', () => {
   const currentRemote = ref<string>('local')
