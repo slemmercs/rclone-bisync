@@ -9,7 +9,7 @@ Restore root canary presence inheritance across remote Explorer subdirectories a
   - **Scope**: Create branch `fix/explorer-root-canary-and-jump-scroll`, draft `docs/roadmap/implementation_plan.md` and `docs/roadmap/task_plan.md`.
   - **Verification**: `git status -s && git branch --show-current`
 
-- [ ] Task 2: Backend Remote Root Canary Inheritance & Unit Tests
+- [x] Task 2: Backend Remote Root Canary Inheritance & Unit Tests
   - **Scope**: `internal/services/explorer_service.go`, `internal/server/handlers_explorer.go`, `internal/mcp/tools_read_explorer.go`, and test suites `internal/services/explorer_service_test.go`, `internal/server/handlers_explorer_test.go`.
   - **Verification**: `go test -race -count=1 ./internal/services/... ./internal/server/... ./internal/mcp/...`
 
@@ -20,5 +20,7 @@ Restore root canary presence inheritance across remote Explorer subdirectories a
 ## Status Updates
 
 - 2026-12-18: Initialized branch `fix/explorer-root-canary-and-jump-scroll` from `main`. Drafted implementation plan and task execution plan.
+- 2026-12-18: Completed Task 2. Extended `BrowseOptions` with `RemoteRoot` and implemented remote root canary inheritance in `ExplorerService.BrowsePathWithOptions`. Configured profile `RemotePath` root propagation in `handlers_explorer.go` and `tools_read_explorer.go`. Added comprehensive unit tests in `explorer_service_test.go` and `handlers_explorer_test.go`. Verified with `-race` across `internal/services`, `internal/server`, and `internal/mcp`.
+
 
 

@@ -37,6 +37,7 @@ func NewExplorerService(cfg *config.Config, rcClient *client.RcloneClient, canar
 // BrowseOptions defines optional flags and filtering when exploring directories.
 type BrowseOptions struct {
 	LocalBase       string
+	RemoteRoot      string
 	SkipGdocs       bool
 	ExcludePatterns []string
 }
@@ -298,5 +299,22 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 		}
 		listing.Items = filtered
 	}
+
+	cleanRemoteRoot := strings.Trim(opts.RemoteRoot, "/")
+	if cleanRemoteRoot == "." {
+		cleanRemoteRoot = ""
+	}
+	if listing.Error == "" && !listing.HasCanary && cleanPath != cleanRemoteRoot && listing.Path != cleanRemoteRoot {
+		hasRootCanary := false
+		if e.Canary != nil {
+			hasRootCanary = e.Canary.CanaryExists(ctx, remoteClean, cleanRemoteRoot)
+		} else if e.Client != nil {
+			hasRootCanary = e.Client.ListDirectory(ctx, remoteClean, cleanRemoteRoot).HasCanary
+		}
+		if hasRootCanary {
+			listing.HasCanary = true
+		}
+	}
+
 	return listing
 }

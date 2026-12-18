@@ -38,11 +38,15 @@ func (s *Server) handleExplorePath(ctx context.Context, req mcp.CallToolRequest)
 	filterStr := strings.ToLower(strings.TrimSpace(req.GetString("filter", "")))
 
 	var localBase string
+	var remoteRoot string
 	var skipGdocs bool
 	if s.container.ProfileService != nil && profileID != "" {
 		if p, err := s.container.ProfileService.Get(profileID); err == nil && p != nil {
 			if p.LocalPath != "" {
 				localBase = p.LocalPath
+			}
+			if strings.ToLower(remote) != "local" && (strings.TrimSuffix(remote, ":") == strings.TrimSuffix(p.Remote, ":") || p.Remote == "") {
+				remoteRoot = p.RemotePath
 			}
 			if p.Flags.ProviderOptions != nil && p.Flags.ProviderOptions["drive_skip_gdocs"] == "true" {
 				skipGdocs = true
@@ -56,8 +60,9 @@ func (s *Server) handleExplorePath(ctx context.Context, req mcp.CallToolRequest)
 	}
 
 	listing := s.container.ExplorerService.BrowsePathWithOptions(ctx, remote, relPath, services.BrowseOptions{
-		LocalBase: localBase,
-		SkipGdocs: skipGdocs,
+		LocalBase:  localBase,
+		RemoteRoot: remoteRoot,
+		SkipGdocs:  skipGdocs,
 	})
 	if listing.Error != "" {
 		return mcp.NewToolResultError(fmt.Sprintf("explore path failed: %s", listing.Error)), nil
