@@ -17,7 +17,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `src/api/client.ts`, `src/types/*` (`models.ts` vs `models.gen.ts`), `src/utils/*`.
   - **Verification**: Document findings in `docs/architecture/frontend-code-review.md`.
 
-- [ ] Task 4: Audit Pass 2 (Batch B) — Pinia State Stores, Polling Loops & Tab Visibility
+- [x] Task 4: Audit Pass 2 (Batch B) — Pinia State Stores, Polling Loops & Tab Visibility
   - **Scope**: All 14 stores in `src/stores/*`.
   - **Verification**: Document findings in `docs/architecture/frontend-code-review.md`.
 
@@ -38,6 +38,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 - 2026-12-18: Initialized branch `audit/frontend-adversarial-review` from `main`. Drafted implementation plan and task execution plan for Option 1 (audit-first master report) and Vitest frontend unit testing harness.
 - 2026-12-18: Completed Task 2. Installed `vitest`, `@vue/test-utils`, `happy-dom`. Configured Vitest runner in `vite.config.ts` and `package.json`. Created baseline unit test suites in `api/client.test.ts` and `utils/logClustering.test.ts`. Verified with 18 passing tests, clean type-check, and clean production build.
 - 2026-12-18: Completed Task 3 (Audit Pass 1: Network Boundary, Pure Parsers & Type Contracts). Drafted initial Executive Summary, Checklist Audit, and 7 findings (2 High, 3 Medium, 2 Low) in `docs/architecture/frontend-code-review.md`. Discovered critical contract drift in heuristic conflict review models, silent whitespace truncation in log path parsing, and provider catalog type divergence.
+- 2026-12-18: Completed Task 4 (Audit Pass 2: Pinia State Stores, Polling Loops & Tab Visibility). Audited all 14 stores in `src/stores/*`. Added 7 new findings (2 High, 3 Medium, 2 Low: FINDING-FE-08 through FINDING-FE-14) covering destructive review session state loss on network errors, unbounded concurrent polling overlap storms, memory leaks in visibility listeners, and raw fetch bypasses. Updated checklist and master ledger.
 
 
 

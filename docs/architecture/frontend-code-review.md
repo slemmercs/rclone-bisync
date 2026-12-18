@@ -9,19 +9,20 @@
 
 ## 1. Executive Summary & Verdict
 
-### **Verdict**: `CHANGES REQUESTED (PASS 1: CONTRACT DRIFT & TOKENIZER BUGS FOUND)`
-*(Adversarial audit of Pass 1 (Batch A: Network Boundary, Pure Parsers & Type Contracts) identified 2 High Severity defects, 3 Medium Severity architectural discrepancies, and 2 Low Severity polish items.)*
+### **Verdict**: `CHANGES REQUESTED (PASS 1 & 2: CONTRACT DRIFT, RACE CONDITIONS & STATE WIPES)`
+*(Adversarial audit of Pass 1 (Batch A: Network Boundary, Pure Parsers & Type Contracts) and Pass 2 (Batch B: Pinia State Stores, Polling Loops & Tab Visibility) identified 4 High Severity defects, 6 Medium Severity architectural discrepancies, and 4 Low Severity polish items across the core runtime layer.)*
 
 The Bisync Hub frontend demonstrates strong architectural boundaries:
 - **Centralized Network Dispatch**: `api/client.ts` strictly injects the `X-Dashboard-Request: 1` CSRF guard header on all mutating and read queries.
 - **Pure-Function Parsers**: `utils/logClustering.ts` provides robust multi-format log parsing (structured JSON, legacy syslog, and wrapped Rclone RC messages) with zero DOM pollution.
 - **Zero Runtime Dependencies**: The distribution artifact (`dashboard/frontend/dist/`) remains embedded in the static Go binary, preserving developer independence for Go contributors.
 
-However, adversarial line-by-line inspection of the network boundary and type definitions exposed significant contract drift:
-1. **Heuristic Conflict Contract Drift**: Go review engine (`internal/models/review.go`) serializes `evaluated_rules: []RuleResult` with `rule_name` and `risk`, whereas `types/models.ts` defines `rule_evaluations?: RuleResult[]` with `rule_id` and `risk_tier`.
-2. **Silent Whitespace Truncation in Log Path Extraction**: `extractPathFromLogMsg` uses regex `[^"',\s]+` when parsing key-value entries (`file="..."`, `path="..."`). Paths with spaces (e.g. `file="Budget 2026.xlsx"`) are truncated to `"Budget"`.
-3. **Provider Catalog Schema Divergence**: `types/remotes.ts` types `categories` as `Record<string, string[]>` and declares root-level `popular: string[]`, whereas the backend returns `categories: []string` and embeds `popular: bool` inside each item.
-4. **Duplicate Shadowed Interfaces**: Multiple files (`models.ts`, `models.gen.ts`, `explorer.ts`, `queue.ts`) declare identical or conflicting interface names (`ActiveTransfer`, `FilePreviewResponse`, `CompareItemRequest`), risking import drift.
+However, adversarial line-by-line inspection of state stores and polling loops uncovered critical resilience flaws:
+1. **Interactive Review Session Wipeout**: `stores/review.ts:fetchActiveReview` destroys the local review session (`session.value = null`) upon any caught error, wiping unsaved operator decisions during transient network glitches.
+2. **Unbounded Polling Overlaps**: `telemetry.ts`, `queue.ts`, and `bandwidth.ts` invoke concurrent HTTP fetches via `setInterval` without `inFlight` guards, causing request pileups during server latency spikes.
+3. **Heuristic Conflict Contract Drift**: Go review engine (`internal/models/review.go`) serializes `evaluated_rules: []RuleResult` with `rule_name` and `risk`, whereas `types/models.ts` defines `rule_evaluations?: RuleResult[]` with `rule_id` and `risk_tier`.
+4. **Silent Whitespace Truncation in Log Path Extraction**: `extractPathFromLogMsg` uses regex `[^"',\s]+` when parsing key-value entries (`file="..."`, `path="..."`). Paths with spaces (e.g. `file="Budget 2026.xlsx"`) are truncated to `"Budget"`.
+5. **Memory Leak in Polling Visibility**: `stores/app.ts:initPolling` appends anonymous `visibilitychange` listeners to `document` on every invocation without cleanup.
 
 ---
 
@@ -32,6 +33,9 @@ However, adversarial line-by-line inspection of the network boundary and type de
 | **Network & Security** | CSRF protection header `X-Dashboard-Request: 1` enforced | ✅ Pass | `request()` in `src/api/client.ts` unconditionally attaches the header. |
 | | JSON content-type negotiation consistent | ⚠️ Advisory | Body serialization assumes JSON strings; passing `FormData` or binary payloads is not supported by `client.ts`. |
 | | Network timeout / AbortSignal resilience | 🟡 Warning | `request()` lacks `AbortSignal.timeout(...)`; hung connections can freeze UI components indefinitely. |
+| **State & Polling** | Polling loops race-free and guarded against overlap | 🔴 Fail | `setInterval` in `telemetry.ts`, `queue.ts`, `bandwidth.ts` fires without in-flight request guards. |
+| | Tab visibility power management clean | 🟡 Warning | `app.ts` adds duplicate `visibilitychange` listeners on repeated `initPolling()` calls. |
+| | Error resilience & non-destructive state handling | 🔴 Fail | `review.ts:fetchActiveReview` destroys active review sessions on transient network errors. |
 | **Type Governance** | Strict alignment with Go backend `internal/models/` | 🔴 Fail | High contract drift in `RuleResult`, `ConflictRecommendation`, and `ProviderCatalogResponse`. |
 | | Interface deduplication and single source of truth | 🟡 Warning | Handcrafted `types/models.ts` conflicts with auto-generated `types/models.gen.ts` and `types/explorer.ts`. |
 | **Pure Parsers & Safety** | Path tokenizer whitespace and delimiter safety | 🔴 Fail | Regex in `extractPathFromLogMsg` stops at first whitespace, truncating valid file paths with spaces. |
@@ -177,5 +181,87 @@ However, adversarial line-by-line inspection of the network boundary and type de
 - **Remediation**: Allow clustering for identical keys regardless of length when `key` contains explicit action/profile tags, or lower threshold to `> 0`.
 
 ---
-*(Passes 2–5 findings will be appended sequentially in subsequent review iterations.)*
+
+## 4. Detailed Architectural Findings by Severity (Pass 2: Pinia Stores & Polling Loops)
+
+### 🔴 High Severity Findings
+
+#### FINDING-FE-08: Review Session Destruction on Transient Network Glitch
+- **Affected File**: `dashboard/frontend/src/stores/review.ts` (lines 56–60)
+- **Code**:
+  ```ts
+  } catch (e: any) {
+    error.value = e.message || 'Error fetching review session'
+    session.value = null
+  }
+  ```
+- **Root Cause**: `fetchActiveReview` unconditionally nullifies `session.value` whenever an API call fails or encounters a transient network timeout.
+- **Impact**: In interactive sync review mode, an operator could have staged decisions on dozens of conflict candidates. A transient Wi-Fi blip or 504 gateway timeout from a slow background check destroys the local `session` state and resets the UI, losing all unsaved triage work.
+- **Remediation**: Preserve existing `session.value` when an exception is caught in `fetchActiveReview`. Only clear `session.value` when the server explicitly returns `{ active: false }` or HTTP 404.
+
+---
+
+#### FINDING-FE-09: Unbounded Concurrent Polling Overlaps in Interval Timers
+- **Affected Files**: `dashboard/frontend/src/stores/telemetry.ts` (lines 118–123), `dashboard/frontend/src/stores/queue.ts` (line 99), `dashboard/frontend/src/stores/bandwidth.ts` (lines 107–110)
+- **Code**:
+  ```ts
+  pollTimer = setInterval(() => {
+    fetchTelemetry()
+    if (showDeletionsModal.value) {
+      fetchPendingDeletions()
+    }
+  }, intervalMs)
+  ```
+- **Root Cause**: `setInterval` fires unconditionally every `intervalMs` (3s or 5s) without checking whether the previous asynchronous HTTP request is still in flight (`inFlight` guard).
+- **Impact**: If the Go backend daemon is under heavy I/O load or network latency spikes (e.g. 4+ seconds), new requests fire before the previous one completes. This creates request pileups, thread pool starvation, and out-of-order state mutations in the client.
+- **Remediation**: Implement a sequential chained timer pattern (`setTimeout` scheduled upon completion of the previous cycle) or guard each poll with `if (loading.value) return;`.
+---
+
+### 🟡 Medium Severity Findings
+
+#### FINDING-FE-10: Event Listener Multiplication & Leaks in `app.ts:initPolling`
+- **Affected File**: `dashboard/frontend/src/stores/app.ts` (lines 48–63)
+- **Root Cause**: `initPolling()` attaches an anonymous `visibilitychange` callback to `document` without storing a reference or removing prior listeners:
+  ```ts
+  document.addEventListener('visibilitychange', () => { ... })
+  ```
+- **Impact**: If `initPolling()` is called on re-mount, during router navigation, or by tests, multiple identical listeners pile up on `document`, creating duplicate polling start/stop calls and memory leaks.
+- **Remediation**: Guard listener registration with an `isVisibilityListenerAttached` flag or store the listener reference to detach before re-binding.
+
+---
+
+#### FINDING-FE-11: Raw `fetch()` Bypass in `explorer.ts` Due to Client `FormData` Incompatibility
+- **Affected File**: `dashboard/frontend/src/stores/explorer.ts` (lines 167–173)
+- **Root Cause**: `uploadFile` directly calls browser native `fetch()` instead of `api.post()`, manually hardcoding the `X-Dashboard-Request: 1` CSRF header because `api/client.ts` unconditionally converts bodies to `JSON.stringify(body)`.
+- **Impact**: Violates DRY and single network gateway principles; any global error handling, logging, or token refresh logic added to `api/client.ts` is bypassed during file uploads.
+- **Remediation**: Enhance `api/client.ts` `request()` to detect `FormData` or binary instances, omitting `Content-Type: application/json` and passing the raw body to `fetch()`.
+
+---
+
+#### FINDING-FE-12: Unbounded Cache Growth in `logs.ts:expandedClusters` and Storage Quota Risk in `dedupe.ts`
+- **Affected Files**: `dashboard/frontend/src/stores/logs.ts` (line 33), `dashboard/frontend/src/stores/dedupe.ts` (lines 112–117)
+- **Root Cause**: In `logs.ts`, `expandedClusters` accumulates cluster keys across all paginated views without eviction. In `dedupe.ts`, scan outputs of arbitrary size are written to `sessionStorage` via `JSON.stringify(data)`.
+- **Impact**: For users with 50,000+ log lines, `expandedClusters` leaks memory over extended sessions. For large directory deduplication runs with hundreds of MBs of output, `sessionStorage` throws `QuotaExceededError`.
+- **Remediation**: Reset or prune `expandedClusters` when changing log filter/pages. In `dedupe.ts`, store only essential collision metadata in `sessionStorage` or cap output string length.
+
+---
+
+### 🟢 Low Severity Findings
+
+#### FINDING-FE-13: Unhandled Promise Rejection in Clipboard Operations
+- **Affected File**: `dashboard/frontend/src/stores/audit.ts` (lines 93–100)
+- **Issue**: `navigator.clipboard.writeText(hash).then(...)` lacks a `.catch(...)` handler. In non-HTTPS contexts or when clipboard permissions are denied, an unhandled promise rejection is thrown.
+- **Remediation**: Add `.catch(() => { /* handle or notify user */ })` to clipboard operations.
+
+---
+
+#### FINDING-FE-14: Uncleaned `setTimeout` Timers on Action Feedback
+- **Affected Files**: `dashboard/frontend/src/stores/remotes.ts` (lines 179, 300), `dashboard/frontend/src/stores/explorer.ts` (line 68)
+- **Issue**: Temporary feedback timeouts (`setTimeout(..., 4000)`) update reactive store state without being tracked or cleared on unmount.
+- **Remediation**: Store timer IDs and provide cleanup hooks or reset logic on navigation.
+
+---
+*(Passes 3–5 findings will be appended sequentially in subsequent review iterations.)*
+
+
 
