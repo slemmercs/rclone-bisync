@@ -189,7 +189,6 @@ function handleDragStart(item: BrowseItem, event: DragEvent) {
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'copyMove'
     try {
-      event.dataTransfer.setData('application/json', JSON.stringify(payload))
       event.dataTransfer.setData('text/plain', relativePath)
     } catch (_) {}
   }

@@ -85,7 +85,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `dashboard/frontend/src/api/client.ts`, `client.test.ts`.
   - **Verification**: `npm --prefix dashboard/frontend test`
 
-- [ ] Task 20: Cross-Pane Drag-and-Drop Origin Validation (FINDING-FE-17)
+- [x] Task 20: Cross-Pane Drag-and-Drop Origin Validation (FINDING-FE-17)
   - **Scope**: `dashboard/frontend/src/components/explorer/ExplorerPane.vue`, `ExplorerTable.vue`, test.
   - **Verification**: `npm --prefix dashboard/frontend test`
 
@@ -123,6 +123,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 - 2026-12-18: Completed Task 17 (Wave 2.1: In-Flight Overlap Guards on Polling Loops — FINDING-FE-09). Added sequential `isPollingInFlight` guards to `telemetry.ts`, `queue.ts`, and `bandwidth.ts` to suppress duplicate concurrent interval fetches during backend latency or network spikes. Authored unit test suites verifying in-flight suppression with fake timers in `telemetry.test.ts`, `queue.test.ts`, and `bandwidth.test.ts` (51 passing unit tests across 12 suites). Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
 - 2026-12-18: Completed Task 18 (Wave 2.2: Prevent Visibility Listener Multiplication — FINDING-FE-10). Guarded `visibilitychange` event registration in `dashboard/frontend/src/stores/app.ts` to attach at most once across multiple `initPolling()` calls and added `teardownPolling()` listener cleanup. Authored regression tests in `src/stores/app.test.ts` (54 passing unit tests across 13 suites). Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
 - 2026-12-18: Completed Task 19 (Wave 2.3: Request Timeout & AbortSignal Support in API Client — FINDING-FE-04). Added configurable timeout (default 15,000ms), external `AbortSignal` merging, explicit timer cleanup on response/error, and HTTP 408 `ApiError` timeout rejection in `dashboard/frontend/src/api/client.ts`. Authored unit tests in `src/api/client.test.ts` validating custom timeout, external cancellation, timer cleanup, and custom headers (59 passing unit tests across 13 suites). Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
+- 2026-12-18: Completed Task 20 (Wave 2.4: Cross-Pane Drag-and-Drop Origin Validation — FINDING-FE-17). Enforced strict in-memory reactive validation for cross-pane drops via `explorerStore.draggedPayload` in `dashboard/frontend/src/components/explorer/ExplorerPane.vue` and removed untrusted external `application/json` dataTransfer serialization/parsing from `ExplorerTable.vue` and `ExplorerPane.vue`. Authored test suite in `ExplorerPane.test.ts` verifying external payload rejection, legitimate cross-pane transfer, same-pane drop isolation, and file upload drop handling (63 passing unit tests across 14 suites). Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
 
 
 
