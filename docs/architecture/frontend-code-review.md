@@ -9,20 +9,21 @@
 
 ## 1. Executive Summary & Verdict
 
-### **Verdict**: `CHANGES REQUESTED (PASS 1 & 2: CONTRACT DRIFT, RACE CONDITIONS & STATE WIPES)`
-*(Adversarial audit of Pass 1 (Batch A: Network Boundary, Pure Parsers & Type Contracts) and Pass 2 (Batch B: Pinia State Stores, Polling Loops & Tab Visibility) identified 4 High Severity defects, 6 Medium Severity architectural discrepancies, and 4 Low Severity polish items across the core runtime layer.)*
+### **Verdict**: `CHANGES REQUESTED (PASS 1–3: HOTKEY HIJACKING, PATH CONFINEMENT, RACE CONDITIONS)`
+*(Adversarial audit of Pass 1 (Batch A: Network Boundary, Pure Parsers & Type Contracts), Pass 2 (Batch B: Pinia State Stores, Polling Loops & Tab Visibility), and Pass 3 (Batch C: Dual-Pane Explorer, Dedupe & Composables) identified 6 High Severity defects, 8 Medium Severity architectural discrepancies, and 6 Low Severity polish items across the core runtime and UI interaction layers.)*
 
 The Bisync Hub frontend demonstrates strong architectural boundaries:
 - **Centralized Network Dispatch**: `api/client.ts` strictly injects the `X-Dashboard-Request: 1` CSRF guard header on all mutating and read queries.
 - **Pure-Function Parsers**: `utils/logClustering.ts` provides robust multi-format log parsing (structured JSON, legacy syslog, and wrapped Rclone RC messages) with zero DOM pollution.
 - **Zero Runtime Dependencies**: The distribution artifact (`dashboard/frontend/dist/`) remains embedded in the static Go binary, preserving developer independence for Go contributors.
 
-However, adversarial line-by-line inspection of state stores and polling loops uncovered critical resilience flaws:
+However, adversarial line-by-line inspection across state stores, polling loops, explorer controls, and composables uncovered critical resilience and interaction flaws:
 1. **Interactive Review Session Wipeout**: `stores/review.ts:fetchActiveReview` destroys the local review session (`session.value = null`) upon any caught error, wiping unsaved operator decisions during transient network glitches.
-2. **Unbounded Polling Overlaps**: `telemetry.ts`, `queue.ts`, and `bandwidth.ts` invoke concurrent HTTP fetches via `setInterval` without `inFlight` guards, causing request pileups during server latency spikes.
-3. **Heuristic Conflict Contract Drift**: Go review engine (`internal/models/review.go`) serializes `evaluated_rules: []RuleResult` with `rule_name` and `risk`, whereas `types/models.ts` defines `rule_evaluations?: RuleResult[]` with `rule_id` and `risk_tier`.
-4. **Silent Whitespace Truncation in Log Path Extraction**: `extractPathFromLogMsg` uses regex `[^"',\s]+` when parsing key-value entries (`file="..."`, `path="..."`). Paths with spaces (e.g. `file="Budget 2026.xlsx"`) are truncated to `"Budget"`.
-5. **Memory Leak in Polling Visibility**: `stores/app.ts:initPolling` appends anonymous `visibilitychange` listeners to `document` on every invocation without cleanup.
+2. **Global Hotkey Input Hijacking**: `useKeyboardShortcuts.ts` shallowly checks `tagName !== 'input'` and intercepts numbers `1–5` and single letters `c, n, r, l`, hijacking input when focus is inside custom dropdowns, comboboxes, or number inputs.
+3. **Missing Client-Side Path Confinement**: `useExplorerModals.ts` and `ModalExplorerMkdir.vue` do not validate folder names, permitting relative traversal (`..`) or unvetted slashes to be dispatched to cloud remotes.
+4. **Unbounded Polling Overlaps**: `telemetry.ts`, `queue.ts`, and `bandwidth.ts` invoke concurrent HTTP fetches via `setInterval` without `inFlight` guards, causing request pileups during server latency spikes.
+5. **Heuristic Conflict Contract Drift**: Go review engine (`internal/models/review.go`) serializes `evaluated_rules: []RuleResult` with `rule_name` and `risk`, whereas `types/models.ts` defines `rule_evaluations?: RuleResult[]` with `rule_id` and `risk_tier`.
+6. **Silent Whitespace Truncation in Log Path Extraction**: `extractPathFromLogMsg` uses regex `[^"',\s]+` when parsing key-value entries (`file="..."`, `path="..."`). Paths with spaces (e.g. `file="Budget 2026.xlsx"`) are truncated to `"Budget"`.
 
 ---
 
@@ -36,6 +37,11 @@ However, adversarial line-by-line inspection of state stores and polling loops u
 | **State & Polling** | Polling loops race-free and guarded against overlap | 🔴 Fail | `setInterval` in `telemetry.ts`, `queue.ts`, `bandwidth.ts` fires without in-flight request guards. |
 | | Tab visibility power management clean | 🟡 Warning | `app.ts` adds duplicate `visibilitychange` listeners on repeated `initPolling()` calls. |
 | | Error resilience & non-destructive state handling | 🔴 Fail | `review.ts:fetchActiveReview` destroys active review sessions on transient network errors. |
+| **Explorer & Storage** | Path traversal confinement enforced client-side | 🔴 Fail | `ModalExplorerMkdir` and `useExplorerModals` send unsanitized directory paths to remotes. |
+| | Cross-pane drag-and-drop origin validation | 🟡 Warning | `ExplorerPane` parses untrusted JSON from external `e.dataTransfer` if internal payload is missing. |
+| | Drag event isolation on interactive elements | ✅ Pass | `draggable="false"` and `@mousedown.stop` correctly isolated on compare checkboxes and buttons. |
+| **UI & UX Controls** | Keyboard shortcuts scoped and non-interfering | 🔴 Fail | Keys `1-5` and single letters `c, n, r, l` switch views while focused in custom dropdowns. |
+| | Clipboard error trapping and feedback | 🟡 Warning | Multiple components invoke `navigator.clipboard.writeText` directly without `.catch(...)`. |
 | **Type Governance** | Strict alignment with Go backend `internal/models/` | 🔴 Fail | High contract drift in `RuleResult`, `ConflictRecommendation`, and `ProviderCatalogResponse`. |
 | | Interface deduplication and single source of truth | 🟡 Warning | Handcrafted `types/models.ts` conflicts with auto-generated `types/models.gen.ts` and `types/explorer.ts`. |
 | **Pure Parsers & Safety** | Path tokenizer whitespace and delimiter safety | 🔴 Fail | Regex in `extractPathFromLogMsg` stops at first whitespace, truncating valid file paths with spaces. |
@@ -261,7 +267,93 @@ However, adversarial line-by-line inspection of state stores and polling loops u
 - **Remediation**: Store timer IDs and provide cleanup hooks or reset logic on navigation.
 
 ---
-*(Passes 3–5 findings will be appended sequentially in subsequent review iterations.)*
+
+## 5. Detailed Architectural Findings by Severity (Pass 3: Dual-Pane Explorer, Dedupe & Composables)
+
+### 🔴 High Severity Findings
+
+#### FINDING-FE-15: Keyboard Shortcut Hijacking of Complex Form Controls & Dropdown Inputs
+- **Affected File**: `dashboard/frontend/src/composables/useKeyboardShortcuts.ts` (lines 24–25, 92–135)
+- **Code**:
+  ```ts
+  const tag = target?.tagName?.toLowerCase() || ''
+  const isEditing = tag === 'input' || tag === 'textarea' || tag === 'select' || !!target?.isContentEditable
+  ...
+  // 1-5: Workspace View Navigation
+  if (['1', '2', '3', '4', '5'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    ...
+    appStore.switchTab(targetTab)
+  }
+  ```
+- **Root Cause**: `isEditing` checks only shallow HTML tag names (`input`, `textarea`, `select`). Non-native component controls (PrimeVue `Dropdown`, custom comboboxes, `InputNumber` wrappers, or filter boxes) render container elements like `<div role="combobox">` or `<div tabindex="0">`.
+- **Impact**: While interacting with dropdown filters or keyboard-navigating options inside modals, pressing `1`, `2`, `3`, `4`, `5` or single-letter hotkeys (`C`, `N`, `R`, `L`) triggers `e.preventDefault()` and unexpectedly switches cockpit views or launches new modals, aborting the user's active form edits.
+- **Remediation**: Use `target?.closest('input, textarea, select, [contenteditable="true"], [role="combobox"], [role="textbox"], .p-inputtext, .p-dropdown')` or check `e.composedPath()` to properly detect active input context.
+
+---
+
+#### FINDING-FE-16: Missing Client-Side Path Confinement & Traversal Sanitization in Directory Creation
+- **Affected Files**: `dashboard/frontend/src/composables/useExplorerModals.ts` (line 155), `dashboard/frontend/src/components/ModalExplorerMkdir.vue` (line 85)
+- **Code**:
+  ```ts
+  const base = mkdirTargetRemotePath.value
+  const fullPath = base ? `${base.replace(/\/+$/, '')}/${dirName}` : dirName
+  await explorerStore.createDirectory(mkdirTargetRemote.value, fullPath, activeProfile.value?.id)
+  ```
+- **Root Cause**: `dirName` is joined directly onto the current path without client-side checks for path traversal sequences (`..`), forward slashes (`/`), or backslashes (`\`).
+- **Impact**: While the Go backend strictly enforces path jails on `local` paths, cloud storage remotes (e.g. S3, Drive, OneDrive) receive unconstrained paths that can inadvertently create deep recursive directories or escape the intended folder hierarchy.
+- **Remediation**: Enforce client-side sanitization in `ModalExplorerMkdir.vue`: reject names containing `/`, `\`, or traversal segments `..`, and trim leading/trailing whitespace.
+
+---
+
+### 🟡 Medium Severity Findings
+
+#### FINDING-FE-17: Cross-Pane Drag-and-Drop Payload Security & External Origin Trust
+- **Affected Files**: `dashboard/frontend/src/components/explorer/ExplorerTable.vue` (lines 192–194), `dashboard/frontend/src/components/explorer/ExplorerPane.vue` (lines 292–296)
+- **Code**:
+  ```ts
+  let payload = explorerStore.draggedPayload
+  if (!payload && e.dataTransfer) {
+    try {
+      const raw = e.dataTransfer.getData('application/json')
+      if (raw) payload = JSON.parse(raw)
+    } catch (_) {}
+  }
+  ```
+- **Root Cause**: If `explorerStore.draggedPayload` is missing, `ExplorerPane` parses untrusted JSON directly from `e.dataTransfer.getData('application/json')` without validating remote schema or origin.
+- **Impact**: External browser drag events (e.g., from an attacker tab or untrusted desktop asset) could forge a drag payload to trigger transfer modals with malicious source or destination paths.
+- **Remediation**: Restrict cross-pane drag operations strictly to the reactive `explorerStore.draggedPayload` reference and reject unverified `dataTransfer` payloads.
+
+---
+
+#### FINDING-FE-18: Direct Unhandled Clipboard Calls Bypassing `useClipboard` Composable
+- **Affected Files**: `dashboard/frontend/src/composables/useExplorerModals.ts` (line 217), `dashboard/frontend/src/components/explorer/ExplorerPane.vue` (line 311)
+- **Code**:
+  ```ts
+  navigator.clipboard.writeText(fullPath)
+  ```
+- **Root Cause**: Individual components bypass the centralized `useClipboard` composable and call `navigator.clipboard.writeText` without fallback or `.catch(...)` error handling.
+- **Impact**: In non-secure contexts (HTTP) or when clipboard permissions are denied, an unhandled promise rejection occurs with zero user feedback.
+- **Remediation**: Route all clipboard write operations through `useClipboard()`, ensuring `execCommand` fallback and error toast notifications.
+
+---
+
+### 🟢 Low Severity Findings
+
+#### FINDING-FE-19: Fractional Byte Formatting & Negative Index Edge Condition
+- **Affected File**: `dashboard/frontend/src/composables/useFormatters.ts` (lines 9–10)
+- **Issue**: In `formatBytes(bytes)`, `Math.floor(Math.log(bytes) / Math.log(1024))` can yield negative values if `0 < bytes < 1`, potentially causing index underflow on the units array.
+- **Remediation**: Wrap calculation in `Math.max(0, ...)` to ensure the index never drops below 0.
+
+---
+
+#### FINDING-FE-20: Redundant Type Declarations in Explorer Modules
+- **Affected Files**: `dashboard/frontend/src/types/explorer.ts`, `dashboard/frontend/src/composables/useExplorerPanes.ts`
+- **Issue**: Duplication of `CompareSelectItem` and breadcrumb structures between type definitions and composables.
+- **Remediation**: Centralize interface declarations into `types/explorer.ts`.
+
+---
+*(Passes 4–5 findings will be appended sequentially in subsequent review iterations.)*
+
 
 
 
