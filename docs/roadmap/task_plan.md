@@ -101,6 +101,22 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `dashboard/frontend/src/views/ViewAudit.vue`, `api/client.ts`, test.
   - **Verification**: `npm --prefix dashboard/frontend test && ./scripts/check.sh all`
 
+- [ ] Task 24: Robust Number, Duration, Latency & Fractional Byte Formatting (FINDING-FE-19, FINDING-FE-30, FINDING-FE-06)
+  - **Scope**: `dashboard/frontend/src/composables/useFormatters.ts`, `ViewFleet.vue`, `ViewTelemetryLedger.vue`, `utils/logClustering.ts`, `useFormatters.test.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend test`
+
+- [ ] Task 25: Explorer Module Interface Deduplication (FINDING-FE-20)
+  - **Scope**: `dashboard/frontend/src/types/explorer.ts`, `dashboard/frontend/src/composables/useExplorerPanes.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend run type-check && npm --prefix dashboard/frontend test`
+
+- [ ] Task 26: Brace-Aware Glob Pattern Splitter for Profile Excludes (FINDING-FE-25)
+  - **Scope**: `dashboard/frontend/src/utils/globUtils.ts`, `globUtils.test.ts`, `ProfileFormTab.vue`.
+  - **Verification**: `npm --prefix dashboard/frontend test`
+
+- [ ] Task 27: FSM State Synchronization on Conflict Review Modal Dismissal (FINDING-FE-26)
+  - **Scope**: `dashboard/frontend/src/components/ConflictReviewModal.vue`, `stores/fsm.ts`, test.
+  - **Verification**: `npm --prefix dashboard/frontend test && ./scripts/check.sh all`
+
 ## Status Updates
 
 - 2026-12-18: Initialized branch `audit/frontend-adversarial-review` from `main`. Drafted implementation plan and task execution plan for Option 1 (audit-first master report) and Vitest frontend unit testing harness.
