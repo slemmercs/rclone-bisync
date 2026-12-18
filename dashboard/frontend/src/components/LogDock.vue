@@ -193,6 +193,7 @@
         v-for="(log, idx) in paginatedEntries"
         :key="idx"
         @click="handleRowClick(log, idx)"
+        @dblclick="handleRowDblClick(log)"
         class="px-3 py-1.5 hover:bg-carbon-800/50 flex items-start justify-between gap-3 transition-colors cursor-pointer group"
         :class="selectedIdx === idx ? 'bg-indigo-950/40 border-l-2 border-indigo-500' : ''"
       >
@@ -356,8 +357,11 @@ function handleJump(path: string | null) {
   explorerStore.jumpToPath(path)
 }
 
-function handleRowClick(log: LogEntry, idx: number) {
+function handleRowClick(_log: LogEntry, idx: number) {
   selectedIdx.value = idx
+}
+
+function handleRowDblClick(log: LogEntry) {
   const path = getEntryPath(log)
   if (path) {
     handleJump(path)
@@ -373,8 +377,6 @@ function logDockStep(direction: number) {
     if (page.value > 1) {
       prevPage()
       selectedIdx.value = paginatedEntries.value.length - 1
-      const item = paginatedEntries.value[selectedIdx.value]
-      if (item && getEntryPath(item)) handleJump(getEntryPath(item))
       return
     }
     newIdx = 0
@@ -382,18 +384,12 @@ function logDockStep(direction: number) {
     if (page.value < totalPages.value) {
       nextPage()
       selectedIdx.value = 0
-      const item = paginatedEntries.value[0]
-      if (item && getEntryPath(item)) handleJump(getEntryPath(item))
       return
     }
     newIdx = currentItems.length - 1
   }
 
   selectedIdx.value = newIdx
-  const item = currentItems[newIdx]
-  if (item && getEntryPath(item)) {
-    handleJump(getEntryPath(item))
-  }
 }
 
 function handleKeyDown(e: KeyboardEvent) {
