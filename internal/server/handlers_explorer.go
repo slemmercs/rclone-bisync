@@ -86,8 +86,13 @@ func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 				prof = list[0]
 			}
 		}
-		if prof != nil && prof.Flags.ProviderOptions != nil && prof.Flags.ProviderOptions["drive_skip_gdocs"] == "true" {
-			opts.SkipGdocs = true
+		if prof != nil {
+			if prof.Flags.ProviderOptions != nil && prof.Flags.ProviderOptions["drive_skip_gdocs"] == "true" {
+				opts.SkipGdocs = true
+			}
+			if strings.ToLower(remote) != "local" && (strings.TrimSuffix(remote, ":") == strings.TrimSuffix(prof.Remote, ":") || prof.Remote == "") {
+				opts.RemoteRoot = prof.RemotePath
+			}
 		}
 	}
 	res := s.ExplorerService.BrowsePathWithOptions(r.Context(), remote, req.Path, opts)

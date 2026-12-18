@@ -683,3 +683,82 @@ func TestExplorerService_DeleteItem_Extended(t *testing.T) {
 		t.Fatalf("expected delete file failure, got: %v", resDelErr)
 	}
 }
+func TestExplorerService_RemoteCanaryInheritance(t *testing.T) {
+	mockSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		reqBody, _ := io.ReadAll(r.Body)
+		bodyStr := string(reqBody)
+
+		// Root with canary
+		if strings.Contains(bodyStr, `"remote":""`) && strings.Contains(bodyStr, `"fs":"remote_with_canary:"`) {
+			_, _ = w.Write([]byte(`{"list":[{"Path":"RCLONE_TEST","Name":"RCLONE_TEST","IsDir":false}]}`))
+			return
+		}
+		// Subfolder in remote_with_canary
+		if strings.Contains(bodyStr, `"remote":"subfolder"`) && strings.Contains(bodyStr, `"fs":"remote_with_canary:"`) {
+			_, _ = w.Write([]byte(`{"list":[{"Path":"subfolder/file.txt","Name":"file.txt","IsDir":false}]}`))
+			return
+		}
+		// Custom RemoteRoot "backup" with canary
+		if strings.Contains(bodyStr, `"remote":"backup"`) && strings.Contains(bodyStr, `"fs":"remote_custom_root:"`) {
+			_, _ = w.Write([]byte(`{"list":[{"Path":"backup/RCLONE_TEST","Name":"RCLONE_TEST","IsDir":false}]}`))
+			return
+		}
+		// Subfolder in remote_custom_root
+		if strings.Contains(bodyStr, `"remote":"backup/deep"`) && strings.Contains(bodyStr, `"fs":"remote_custom_root:"`) {
+			_, _ = w.Write([]byte(`{"list":[{"Path":"backup/deep/data.csv","Name":"data.csv","IsDir":false}]}`))
+			return
+		}
+		// Remote without canary
+		if strings.Contains(bodyStr, `"fs":"remote_no_canary:"`) {
+			_, _ = w.Write([]byte(`{"list":[{"Path":"file.txt","Name":"file.txt","IsDir":false}]}`))
+			return
+		}
+
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"directory not found"}`))
+	}))
+	defer mockSrv.Close()
+
+	rcClient := client.NewRcloneClient(mockSrv.URL, "user", "pass")
+	canarySvc := NewCanaryService(nil, rcClient)
+	expSvc := NewExplorerService(nil, rcClient, canarySvc)
+
+	// 1. Root browsing when canary exists at root
+	resRoot := expSvc.BrowsePathWithOptions(context.Background(), "remote_with_canary", "", BrowseOptions{})
+	if resRoot.Error != "" {
+		t.Fatalf("unexpected root browse error: %s", resRoot.Error)
+	}
+	if !resRoot.HasCanary {
+		t.Fatal("expected root browse to detect canary directly")
+	}
+
+	// 2. Subfolder browsing inherits root canary
+	resSubInherited := expSvc.BrowsePathWithOptions(context.Background(), "remote_with_canary", "subfolder", BrowseOptions{})
+	if resSubInherited.Error != "" {
+		t.Fatalf("unexpected subfolder browse error: %s", resSubInherited.Error)
+	}
+	if !resSubInherited.HasCanary {
+		t.Fatal("expected subfolder to inherit root canary status")
+	}
+
+	// 3. Subfolder browsing with custom RemoteRoot inherits RemoteRoot canary
+	resCustomRoot := expSvc.BrowsePathWithOptions(context.Background(), "remote_custom_root", "backup/deep", BrowseOptions{
+		RemoteRoot: "backup",
+	})
+	if resCustomRoot.Error != "" {
+		t.Fatalf("unexpected custom root browse error: %s", resCustomRoot.Error)
+	}
+	if !resCustomRoot.HasCanary {
+		t.Fatal("expected deep subfolder to inherit custom RemoteRoot canary status")
+	}
+
+	// 4. Remote without canary at root returns HasCanary = false
+	resNoCanary := expSvc.BrowsePathWithOptions(context.Background(), "remote_no_canary", "subfolder", BrowseOptions{})
+	if resNoCanary.Error != "" {
+		t.Fatalf("unexpected no-canary browse error: %s", resNoCanary.Error)
+	}
+	if resNoCanary.HasCanary {
+		t.Fatal("expected HasCanary to be false when root has no canary")
+	}
+}

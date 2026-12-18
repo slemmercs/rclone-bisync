@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -862,5 +863,111 @@ func TestExplorerHandlers_ValidationAndNilGuards(t *testing.T) {
 	_ = json.Unmarshal(recUpload.Body.Bytes(), &upResp)
 	if upResp.Status != "error" || !strings.Contains(upResp.Error, "Explorer service not initialized") {
 		t.Fatalf("expected Explorer service not initialized, got %+v", upResp)
+	}
+}
+
+func TestHandleBrowse_RemoteRootCanaryInheritance(t *testing.T) {
+	mockSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		body, _ := io.ReadAll(r.Body)
+		bodyStr := string(body)
+
+		if strings.Contains(bodyStr, `"remote":"backup"`) {
+			_, _ = w.Write([]byte(`{"list":[{"Path":"backup/RCLONE_TEST","Name":"RCLONE_TEST","IsDir":false}]}`))
+			return
+		}
+		if strings.Contains(bodyStr, `"remote":"backup/nested"`) {
+			_, _ = w.Write([]byte(`{"list":[{"Path":"backup/nested/file.txt","Name":"file.txt","IsDir":false}]}`))
+			return
+		}
+		if strings.Contains(bodyStr, `"remote":""`) {
+			_, _ = w.Write([]byte(`{"list":[{"Path":"RCLONE_TEST","Name":"RCLONE_TEST","IsDir":false}]}`))
+			return
+		}
+		if strings.Contains(bodyStr, `"remote":"subfolder"`) {
+			_, _ = w.Write([]byte(`{"list":[{"Path":"subfolder/doc.pdf","Name":"doc.pdf","IsDir":false}]}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"not found"}`))
+	}))
+	defer mockSrv.Close()
+
+	tmpDir := t.TempDir()
+	cfg := &config.Config{BaseDir: tmpDir}
+	rcClient := client.NewRcloneClient(mockSrv.URL, "user", "pass")
+	canarySvc := services.NewCanaryService(cfg, rcClient)
+	expSvc := services.NewExplorerService(cfg, rcClient, canarySvc)
+
+	pStore, err := profiles.NewStore(filepath.Join(tmpDir, "profiles.json"), filepath.Join(tmpDir, "history.json"))
+	if err != nil {
+		t.Fatalf("failed to create profile store: %v", err)
+	}
+
+	_ = pStore.Save(&profiles.Profile{
+		ID:         "prof_root",
+		Name:       "Root Profile",
+		Remote:     "gdrive:",
+		RemotePath: "",
+		LocalPath:  tmpDir,
+	}, "init")
+
+	_ = pStore.Save(&profiles.Profile{
+		ID:         "prof_sub",
+		Name:       "Sub Profile",
+		Remote:     "gdrive:",
+		RemotePath: "backup",
+		LocalPath:  tmpDir,
+	}, "init")
+
+	srv := NewServer(cfg, nil, nil)
+	srv.ProfileService = profiles.NewService(pStore, nil, nil)
+	srv.ExplorerService = expSvc
+	srv.CanaryService = canarySvc
+
+	// 1. Browse subfolder under prof_root: inherits root canary
+	body, _ := json.Marshal(models.BrowseRequest{
+		Remote:    "gdrive",
+		Path:      "subfolder",
+		ProfileID: "prof_root",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/browse", bytes.NewBuffer(body))
+	req.Header.Set("X-Dashboard-Request", "1")
+	req.Header.Set("Origin", "http://localhost:8080")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var resRoot models.BrowseResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resRoot); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+	if !resRoot.HasCanary {
+		t.Fatal("expected subfolder to inherit root canary status")
+	}
+
+	// 2. Browse nested under prof_sub (RemotePath: "backup"): inherits backup canary
+	body, _ = json.Marshal(models.BrowseRequest{
+		Remote:    "gdrive",
+		Path:      "backup/nested",
+		ProfileID: "prof_sub",
+	})
+	req = httptest.NewRequest(http.MethodPost, "/api/browse", bytes.NewBuffer(body))
+	req.Header.Set("X-Dashboard-Request", "1")
+	req.Header.Set("Origin", "http://localhost:8080")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var resSub models.BrowseResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resSub); err != nil {
+		t.Fatalf("unmarshal error: %v", err)
+	}
+	if !resSub.HasCanary {
+		t.Fatal("expected nested subfolder to inherit backup RemotePath canary status")
 	}
 }

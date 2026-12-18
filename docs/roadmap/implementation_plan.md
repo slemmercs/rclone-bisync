@@ -1,45 +1,61 @@
-# Implementation Plan: CodeQL os.Root Confinement Completion & Coverage Headroom (>86.5%)
+# Implementation Plan: Explorer Subfolder Canary Inheritance & Dual-Pane Jump Scroll
 
 ## Proposed Changes
 
-Eliminate all 7 open High-severity CodeQL `go/path-injection` alerts by completing the migration to Go 1.26 `*os.Root` (`OpenJailedRoot`) across `canary_service.go`, `explorer_copy.go`, and `explorer_ops.go`, and expand deterministic unit test coverage across low-coverage internal modules so total statement coverage stays comfortably above `86.5%` (well clear of the `85.0%` Nightly Deep Quality threshold on headless CI runners).
+Fix false "No Canary" display when navigating into subfolders in the dual-pane Explorer, and fix the dual-pane jump-to-file scroll desynchronization where only the left pane scrolled to matched files.
 
 ### Affected Components & Packages
 
-- `internal/services/canary_service.go`: Refactor `CreateCanary` local branch (Alert #83) to open capability root via `OpenJailedRoot(rawBase, cleanPath)` and verify directory existence via `root.Stat(normDirRel)` prior to `root.OpenFile` / `root.Chtimes`.
-- `internal/services/explorer_copy.go`: Refactor `CopyItemWithOptions` local source check (Alert #84) and local destination check (Alert #85) to inspect paths exclusively via `OpenJailedRoot` and `srcRoot.Stat(normSrc)` / `dstRoot.Stat(normDst)`.
-- `internal/services/explorer_ops.go`: Refactor `UploadFile` local branch (Alerts #86, #87, #88, #89) to confine all filesystem operations inside `*os.Root` (`root.Stat`, `root.Lstat`, `root.OpenFile` with CSPRNG+PID `.upload-<pid>-<randhex>.tmp` and `O_CREATE|O_EXCL|O_WRONLY`, `(*os.File).Chmod(0600)`, `root.Remove`, and `root.Rename`). Also use `os.OpenRoot(tmpDir)` for remote upload staging.
-- Unit Test Suites (Coverage Headroom):
-  - `internal/services/remote_wizard_overlays_test.go`: Cover `overlayTargetMatches`, `findDependentOverlays` (`DumpConfig` + `ListRemotes` fallback), and `applyCryptOverlay` / `applyHasherOverlay` rollback paths.
-  - `internal/services/dedupe_service_test.go`: Cover `ExecuteDedupeBatch` (`keep`, `delete`, `rename`, canary/traversal rejection, audit logging, `TriggerResync`, and `partial_success` / `error` status aggregation).
-  - `internal/server/server_test.go` & `internal/mcp/tools_profile_test.go`: Cover `propagateConfigLocked` (standalone service propagation), `getLogger`, `FormatMajorMinor`, `handleUpdateProfile` field validations, and `handleDeleteProfile` / `handleRollbackProfile` ticket confirmation flows.
-  - `internal/core/client/` & `internal/remoteauth/`: Cover `parseRetryAfter` (seconds, HTTP-date, clamping, past timestamps), `ExtractRCError` truncation, and `collectSessionEnvironment` with deterministic `t.Setenv` values.
+- `internal/services/explorer_service.go`:
+  - Extend `BrowseOptions` with `RemoteRoot string`.
+  - In `BrowsePathWithOptions` (remote storage path), when `listing.Error == ""` and `!listing.HasCanary` and `cleanPath != cleanRemoteRoot` and `listing.Path != cleanRemoteRoot`, probe root canary presence via `e.Canary.CanaryExists(ctx, remoteClean, cleanRemoteRoot)` (or `e.Client.ListDirectory` fallback).
+  - Ensures remote subfolders inherit sync root canary presence just like local subfolders already do via `root.Stat("RCLONE_TEST")`.
+- `internal/server/handlers_explorer.go`:
+  - In `handleBrowse`, when resolving a profile (`prof != nil`), compare normalized remote (`strings.TrimSuffix(req.Remote, ":") == strings.TrimSuffix(prof.Remote, ":")`). If matching, set `opts.RemoteRoot = prof.RemotePath`.
+- `internal/mcp/tools_read_explorer.go`:
+  - In `handleExplorePath`, populate `opts.RemoteRoot = prof.RemotePath` when exploring the profile's configured remote.
+- `dashboard/frontend/src/stores/explorer.ts`:
+  - Unconditionally update `hasCanary.value = !!data?.has_canary` in `browse()` regardless of subpath depth.
+- `dashboard/frontend/src/composables/useExplorerPanes.ts`:
+  - In `refreshPane(pane)`, unconditionally update `leftCanary.value` and `rightCanary.value` from `data?.has_canary`.
+  - Add request sequence guards (`leftReqSeq`, `rightReqSeq`) in `refreshPane` to prevent out-of-order concurrent responses from clobbering pane state.
+  - In `touchCanary(pane)`, pass `activeProfile.value?.remote_path || ''` when provisioning a canary on the profile's remote.
+- `dashboard/frontend/src/components/explorer/ExplorerTable.vue`:
+  - Attach `ref="listContainerRef"` to the scrollable table items container (`div.overflow-y-auto`).
+  - Replace `document.querySelector(...)` with `listContainerRef.value.querySelector(...)` scoped to the component's container.
+  - Replace `scrollIntoView` with pane-container-scoped `container.scrollTo({ top, behavior: 'smooth' })` to avoid browser cross-pane smooth scroll interruption.
 
 ### Technical Strategy & Data Flow
 
-- **Capability-Confined Local Upload (`UploadFile`)**:
-  1. Validate `cleanFileName` and verify `destRel` via `isLocalPathJailed`.
-  2. Call `root, _, normDirRel, err := OpenJailedRoot(rawBase, cleanDirPath)`:
-     - Map `errors.Is(err, os.ErrPermission)` -> `"Directory traversal forbidden"`.
-     - Map `os.IsNotExist(err)` -> `"Target directory does not exist: ..."`.
-  3. Verify `fi, err := root.Stat(normDirRel)` is an existing directory.
-  4. Guard `root.Lstat(normDestRel)` against overwriting a directory or symlink.
-  5. Generate an 8-byte `crypto/rand` hex suffix and open `normTmpRel` via `root.OpenFile(normTmpRel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)` with `defer root.Remove(normTmpRel)`.
-  6. Stream bounded `io.LimitReader(reader, MaxUploadFileSize+1)`, apply `tmpFile.Chmod(0600)` on the open file descriptor (race-free `fchmod`), close `tmpFile`, and atomically commit via `root.Rename(normTmpRel, normDestRel)`.
-- **Capability-Confined Copy & Canary Creation**:
-  - In `CopyItemWithOptions`, use `OpenJailedRoot` + `srcRoot.Stat` for local source validation, and `OpenJailedRoot` + `dstRoot.Stat` for local destination directory detection (treating `os.IsNotExist` on `OpenRoot(cleanBase)` as non-existent destination directory when rclone will create it, preserving remote-to-local copy semantics without calling `os.Stat`).
-  - In `CreateCanary`, use `OpenJailedRoot` + `root.Stat(normDirRel)` (checking `fi.IsDir()`), eliminating `os.Stat(targetDir)`.
+1. **Remote Canary Root Inheritance**:
+   - Rclone bisync places `RCLONE_TEST` exclusively at the sync base path (`localBase` and `remoteBase`).
+   - For local filesystem browsing, `BrowsePathWithOptions` already validates `root.Stat("RCLONE_TEST")` on the jailed root, returning `HasCanary: true` across all descendant directories.
+   - For remote browsing, `BrowsePathWithOptions` now accepts `opts.RemoteRoot`. If browsing a subdirectory (`cleanPath != cleanRemoteRoot`), it queries the canary service at `cleanRemoteRoot`. If canary exists at root, `listing.HasCanary` is set to `true`.
+   - When browsing the root itself (`cleanPath == cleanRemoteRoot`), the single existing `ListDirectory` call checks for `RCLONE_TEST` directly with zero additional RC requests.
+
+2. **Frontend State & DOM Scoping**:
+   - `browse()` and `refreshPane()` currently omit canary updates if `path` is truthy. Removing `if (!path)` guarantees that direct links, subfolder jumps, and refreshes always present the true sync root canary status.
+   - Scoping DOM queries to `listContainerRef.value` guarantees that both `<ExplorerTable>` instances independently locate their respective target rows and smoothly scroll their inner viewports to center the row.
 
 ### Safety & Error Handling
 
-- **Zero Unconfined Path Sinks**: No `os.Stat`, `os.Lstat`, `os.CreateTemp`, `os.Remove`, `os.Chmod`, or `os.Rename` receives user-influenced local paths.
-- **Canary & Symlink Invariants**: Preserves all existing `RCLONE_TEST` canary blocks, symlink-overwrite blocks, 64 MB upload stream limits, and existing error messages asserted by unit/API tests.
-- **400 LOC Ceiling**: Removing duplicate manual path-prefix boilerplate reduces LOC in `canary_service.go` (~293 -> ~265 LOC) and `explorer_copy.go` (~365 -> ~335 LOC) while keeping `explorer_ops.go` (~295 LOC) well under the 400 LOC check gate.
+- Canary queries for `RemoteRoot` use read-only operations (`operations/list` via `CanaryService.CanaryExists`). No file mutations occur during browsing.
+- If `CanaryService` or `Client` is unavailable or errors out, `HasCanary` safely remains `false` without failing the directory listing.
+- Local jail path confinement remains strictly enforced via `*os.Root` capability checks.
+- Container scrolling in `ExplorerTable.vue` safely guards against null container elements and uses bounded integer offsets (`Math.max(0, ...)`).
 
 ## Verification Plan
 
-- Targeted race tests per task:
-  - `go test -race -count=1 ./internal/services/...`
-  - `go test -race -count=1 ./internal/server/... ./internal/mcp/... ./internal/core/client/... ./internal/remoteauth/...`
-- Full Nightly simulation gate:
-  - `ENV -i` / headless-safe `RUN_RACE=true MIN_COVERAGE=85.0 ./scripts/check.sh all` verifying total statement coverage `>= 86.5%` and all 8 quality checks passing.
+- Unit tests in `internal/services/explorer_service_test.go`:
+  - Remote browse at root with canary returns `HasCanary: true`.
+  - Remote browse at subfolder with root canary returns `HasCanary: true`.
+  - Remote browse at subfolder with profile `RemotePath` root canary returns `HasCanary: true`.
+  - Remote browse at subfolder with missing root canary returns `HasCanary: false`.
+- Server handler tests in `internal/server/handlers_explorer_test.go`:
+  - `/api/browse` on remote subfolder inherits profile's root canary status.
+- Frontend type check & build:
+  - `npm --prefix dashboard/frontend run type-check`
+  - `npm --prefix dashboard/frontend run build`
+- Full test and script suites:
+  - `go test -race -count=1 ./...`
+  - `./scripts/check.sh all`

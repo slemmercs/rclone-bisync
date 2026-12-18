@@ -22,6 +22,7 @@ export function useExplorerPanes() {
   const leftCanary = ref(false)
   const leftSelected = ref<BrowseItem | null>(null)
   const leftUploading = ref(false)
+  let leftReqSeq = 0
 
   const rightRemoteName = ref('')
   const rightPath = ref('')
@@ -30,6 +31,7 @@ export function useExplorerPanes() {
   const rightCanary = ref(false)
   const rightSelected = ref<BrowseItem | null>(null)
   const rightUploading = ref(false)
+  let rightReqSeq = 0
 
   const leftIsLocal = computed(() => !isSwapped.value)
   const rightIsLocal = computed(() => isSwapped.value)
@@ -123,6 +125,7 @@ export function useExplorerPanes() {
   async function refreshPane(pane: 'left' | 'right') {
     const remote = pane === 'left' ? leftRemote.value : rightRemote.value
     const path = pane === 'left' ? leftPath.value : rightPath.value
+    const seq = pane === 'left' ? ++leftReqSeq : ++rightReqSeq
 
     if (pane === 'left') {
       leftLoading.value = true
@@ -134,20 +137,30 @@ export function useExplorerPanes() {
 
     try {
       const data = await explorerStore.browse(remote, path, activeProfile.value?.id)
+      const currentSeq = pane === 'left' ? leftReqSeq : rightReqSeq
+      if (seq !== currentSeq) {
+        return
+      }
       const resItems = Array.isArray(data?.items) ? (data.items as BrowseItem[]) : []
       if (pane === 'left') {
         leftItems.value = resItems
-        if (!path) leftCanary.value = !!data?.has_canary
+        leftCanary.value = !!data?.has_canary
       } else {
         rightItems.value = resItems
-        if (!path) rightCanary.value = !!data?.has_canary
+        rightCanary.value = !!data?.has_canary
       }
     } catch {
-      if (pane === 'left') leftItems.value = []
-      else rightItems.value = []
+      const currentSeq = pane === 'left' ? leftReqSeq : rightReqSeq
+      if (seq === currentSeq) {
+        if (pane === 'left') leftItems.value = []
+        else rightItems.value = []
+      }
     } finally {
-      if (pane === 'left') leftLoading.value = false
-      else rightLoading.value = false
+      const currentSeq = pane === 'left' ? leftReqSeq : rightReqSeq
+      if (seq === currentSeq) {
+        if (pane === 'left') leftLoading.value = false
+        else rightLoading.value = false
+      }
     }
   }
 
@@ -188,8 +201,10 @@ export function useExplorerPanes() {
 
   async function touchCanary(pane: 'left' | 'right') {
     const remote = pane === 'left' ? leftRemote.value : rightRemote.value
+    const isLocal = pane === 'left' ? leftIsLocal.value : rightIsLocal.value
+    const targetPath = isLocal ? '' : (activeProfile.value?.remote_path || '')
     try {
-      await explorerStore.touchCanary(remote, '', activeProfile.value?.id)
+      await explorerStore.touchCanary(remote, targetPath, activeProfile.value?.id)
       if (pane === 'left') leftCanary.value = true
       else rightCanary.value = true
       refreshPane(pane)
