@@ -548,6 +548,59 @@ The 30 adversarial findings identified across Passes 1–5 are synthesized into 
 1. Expand Vitest suite to cover `useKeyboardShortcuts.ts`, `useExplorerModals.ts`, and `stores/review.ts`.
 2. Integrate frontend test stage (`npm --prefix dashboard/frontend test`) into `./scripts/check.sh` pre-commit pipeline.
 
+---
+
+## 9. Automated Regression Testing Architecture & Pre-Flight Integration (Option B)
+
+To guarantee that the 30 adversarial findings documented in this audit cannot regress or reappear, the testing harness leverages Vitest 5.1+, `@vue/test-utils` 2.4+, and `happy-dom` in an in-memory execution tier running in under 2 seconds.
+
+### 9.1 Multi-Tier Regression Testing Strategy
+
+Every bug fix executed under the remediation waves must follow a strict **Test-First Regression Protocol**: write a targeted failing unit test in `*.test.ts` reproducing the failure scenario before modifying source code.
+
+#### Tier 1: Pure Functions, Tokenizers & Formatters (`*.test.ts`)
+*Zero-dependency, pure in-memory unit tests.*
+- **`FINDING-FE-02` (Log Tokenizer Whitespace Truncation)**: In `src/utils/logClustering.test.ts`, assert that file tokens with spaces (`file="Budget 2026 Q4.xlsx"`, `path="/mnt/data/My Documents/file.pdf"`) extract the complete string without whitespace truncation.
+- **`FINDING-FE-19` & `FINDING-FE-30` (Duration/Byte NaN Underflow)**: In `src/composables/useFormatters.test.ts`, assert `formatBytes(0.5)`, `formatBytes(0)`, `formatDuration(NaN)`, and `formatDuration(Infinity)` produce safe fallbacks (`0 B`, `--`) without NaN strings or negative index errors.
+- **`FINDING-FE-25` (Glob Brace Expansion Splitting)**: In `src/composables/useProfileExcludes.test.ts`, assert patterns like `*.{jpg,png}` and `dir/{a,b}/file` preserve brace groups when parsed.
+
+#### Tier 2: Pinia Stores, Polling Resilience & Lifecycles (`stores/*.test.ts`)
+*Mocked HTTP boundary via `vi.stubGlobal('fetch', ...)` and fake timers.*
+- **`FINDING-FE-08` (Review Session Retention on Network Errors)**: In `src/stores/review.test.ts`, populate an active session, simulate a 504 Gateway Timeout or network rejection on `fetchActiveReview()`, and assert that `reviewStore.session` remains retained in state rather than nullified.
+- **`FINDING-FE-09` (In-Flight Polling Overlap Guards)**: In `src/stores/telemetry.test.ts`, advance fake timers (`vi.advanceTimersByTime(3000)`) while an asynchronous fetch is unresolved, asserting that duplicate concurrent requests are suppressed while `inFlight === true`.
+- **`FINDING-FE-10` (Duplicate Visibility Listener Accumulation)**: In `src/stores/app.test.ts`, invoke `initPolling()` multiple times and verify that `document.addEventListener('visibilitychange')` is registered exactly once.
+- **`FINDING-FE-03` (Client Request Timeout Enforcement)**: In `src/api/client.test.ts`, simulate a hung connection and verify rejection with an abort timeout error.
+
+#### Tier 3: DOM Interactions, Modals & Hotkey Safety (`components/*.test.ts`)
+*Simulated DOM events via `@vue/test-utils` and `happy-dom`.*
+- **`FINDING-FE-15` (Hotkey Input Hijacking Guard)**: In `src/composables/useKeyboardShortcuts.test.ts`, mount a container containing `role="combobox"`, `role="textbox"`, `.p-inputtext`, and `contenteditable="true"`. Dispatch hotkeys `1–5` and `c, n, r, l`; assert that cockpit tab switching and modal dispatchers are not triggered.
+- **`FINDING-FE-16` (Path Confinement in Directory Creation)**: In `src/components/ModalExplorerMkdir.test.ts`, attempt submission with `../../etc/passwd` and `sub/folder/name`; assert client-side validation rejection before any API dispatch.
+- **`FINDING-FE-21` (Resync Synthetic Candidate ID Guard)**: In `src/components/ConflictReviewModal.test.ts`, mount modal with zero server session; assert fallback entries render read-only and clicking action buttons does not dispatch invalid `resync-file-X` IDs.
+- **`FINDING-FE-27` (Log Dock Navigation Decoupling)**: In `src/components/LogDock.test.ts`, simulate row clicks and `N`/`P` stepping while `activeTab = 'fleet'`; assert `activeTab` remains `'fleet'` and does not navigate to `'explorer'`.
+- **`FINDING-FE-22` (Crypt Password Memory Erasure)**: In `src/components/ModalCryptWrap.test.ts`, input password values, unmount component via `wrapper.unmount()`, and assert that password reactive state is zeroed.
+
+#### Tier 4: Contract Fidelity & Type Guard Tests (Go AST + TypeScript)
+- **`FINDING-FE-01` & `FINDING-FE-05` (Schema Drift Prevention)**: In `cmd/check/contracts.go`, verify that Go AST model changes automatically flag manual shadow types in `dashboard/frontend/src/types/models.ts` in addition to checking `models.gen.ts`.
+
+---
+
+### 9.2 Option B: Native Pre-Commit Quality Gate Integration (`check.sh`)
+
+To enforce these automated regression tests during developer pre-commit validation without violating the **Zero-Node Invariant** for pure Go developers (mandated in `.clinerules` Section 2.1), the check engine integrates **Option B**:
+
+1. **Dedicated CLI Stage (`./scripts/check.sh frontend` / `./scripts/check.sh vitest`)**:
+   - Explicitly executes the Vitest unit test suite.
+   - If `npm` is not in `$PATH` or `dashboard/frontend/node_modules/` is missing, returns an actionable error instructing the developer to install Node.js and run `npm install`.
+2. **Opportunistic Quality Gate (`./scripts/check.sh all`)**:
+   - `cmd/check` inspects the environment via `exec.LookPath("npm")` and verifies the presence of `dashboard/frontend/node_modules/`.
+   - **If Node/npm and node_modules exist**: Executes Vitest as Stage 9 in ~500ms.
+   - **If Node or node_modules is missing**: Emits an informative skip notice:
+     `"Frontend Unit Tests (Vitest) (skipped: Node/npm not installed — preserving zero-node Go invariant)"`
+     and passes the gate with 0 exit code.
+3. **CI Pipeline Invariant**:
+   - GitHub Actions CI environments install both Go and Node.js toolchains, ensuring that all PRs and master builds strictly validate 100% of both backend Go tests and frontend Vitest regression suites.
+
+
 
 
 
