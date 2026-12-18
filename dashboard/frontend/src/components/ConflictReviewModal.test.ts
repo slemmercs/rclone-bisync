@@ -128,4 +128,86 @@ describe('ConflictReviewModal (FINDING-FE-21)', () => {
     // Assert: stageDecision was invoked with server-issued ID
     expect(stageDecisionSpy).toHaveBeenCalledWith('conflict', 'server-cand-1', 'keep-local')
   })
+
+  it('dismissing modal via Dismiss button invokes reviewStore.dismissSession and emits dismiss (FINDING-FE-26)', async () => {
+    const reviewStore = useReviewStore()
+    const { useFSMStore } = await import('../stores/fsm')
+    const fsmStore = useFSMStore()
+
+    fsmStore.setActiveProfile('prod-profile')
+    fsmStore.transitionState('prod-profile', 'REVIEW_REQUIRED', 'review requested')
+
+    reviewStore.session = {
+      id: 'session-to-dismiss-abc',
+      profile_id: 'prod-profile',
+      status: 'REVIEWING',
+      conflicts: [],
+      deletions: [],
+    } as any
+
+    const dismissSpy = vi.spyOn(reviewStore, 'dismissSession').mockImplementation(async () => {
+      reviewStore.session = null
+      fsmStore.transitionState('prod-profile', 'IDLE', 'review session dismissed')
+    })
+
+    const wrapper = mount(ConflictReviewModal, {
+      props: {
+        visible: true,
+      },
+      global: {
+        plugins: [pinia, PrimeVue],
+        stubs: {
+          Dialog: {
+            template: '<div class="dialog-stub"><slot name="header" /><slot /></div>',
+          },
+        },
+      },
+    })
+
+    await wrapper.vm.$nextTick()
+
+    // Find Dismiss button
+    const dismissButton = wrapper.findAll('button').find(b => b.text() === 'Dismiss')
+    expect(dismissButton).toBeDefined()
+
+    await dismissButton!.trigger('click')
+
+    expect(dismissSpy).toHaveBeenCalledWith('session-to-dismiss-abc')
+    expect(wrapper.emitted('dismiss')).toBeTruthy()
+    expect(wrapper.emitted('update:visible')?.[0]).toEqual([false])
+    expect(fsmStore.currentState).toBe('IDLE')
+  })
+
+  it('closing modal when no active session exists cleans up dangling REVIEW_REQUIRED FSM state', async () => {
+    const reviewStore = useReviewStore()
+    const { useFSMStore } = await import('../stores/fsm')
+    const fsmStore = useFSMStore()
+
+    fsmStore.setActiveProfile('default')
+    fsmStore.transitionState('default', 'REVIEW_REQUIRED', 'orphaned state')
+
+    reviewStore.session = null
+
+    const wrapper = mount(ConflictReviewModal, {
+      props: {
+        visible: true,
+      },
+      global: {
+        plugins: [pinia, PrimeVue],
+        stubs: {
+          Dialog: {
+            template: '<div class="dialog-stub"><slot name="header" /><slot /></div>',
+          },
+        },
+      },
+    })
+
+    await wrapper.vm.$nextTick()
+
+    // Close modal via close() method
+    ;(wrapper.vm as any).close()
+
+    expect(wrapper.emitted('update:visible')?.[0]).toEqual([false])
+    expect(fsmStore.currentState).toBe('IDLE')
+  })
 })

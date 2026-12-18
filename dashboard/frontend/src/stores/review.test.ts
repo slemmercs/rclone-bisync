@@ -63,4 +63,54 @@ describe('useReviewStore (FINDING-FE-08)', () => {
     expect(reviewStore.error).toBeNull()
     expect(reviewStore.session).toBeNull()
   })
+
+  it('dismissSession calls /api/review/dismiss, clears session, and transitions fsmStore to IDLE (FINDING-FE-26)', async () => {
+    const reviewStore = useReviewStore()
+    const { useFSMStore } = await import('./fsm')
+    const fsmStore = useFSMStore()
+
+    fsmStore.setActiveProfile('prod-sync')
+    fsmStore.transitionState('prod-sync', 'REVIEW_REQUIRED', 'safety check tripped')
+
+    reviewStore.session = {
+      id: 'sess-to-dismiss-1',
+      profile_id: 'prod-sync',
+      status: 'REVIEWING',
+    } as any
+
+    const postSpy = vi.spyOn(api, 'post').mockResolvedValueOnce({
+      status: 'success',
+      msg: 'Review session dismissed',
+    })
+
+    await reviewStore.dismissSession('sess-to-dismiss-1')
+
+    expect(postSpy).toHaveBeenCalledWith('/api/review/dismiss', {
+      session_id: 'sess-to-dismiss-1',
+    })
+    expect(reviewStore.session).toBeNull()
+    expect(fsmStore.currentState).toBe('IDLE')
+  })
+
+  it('dismissSession gracefully clears local state and transitions fsmStore even on server error', async () => {
+    const reviewStore = useReviewStore()
+    const { useFSMStore } = await import('./fsm')
+    const fsmStore = useFSMStore()
+
+    fsmStore.setActiveProfile('prod-sync')
+    fsmStore.transitionState('prod-sync', 'REVIEW_REQUIRED', 'safety check tripped')
+
+    reviewStore.session = {
+      id: 'sess-to-dismiss-2',
+      profile_id: 'prod-sync',
+      status: 'REVIEWING',
+    } as any
+
+    vi.spyOn(api, 'post').mockRejectedValueOnce(new Error('Server unavailable'))
+
+    await reviewStore.dismissSession('sess-to-dismiss-2')
+
+    expect(reviewStore.session).toBeNull()
+    expect(fsmStore.currentState).toBe('IDLE')
+  })
 })
