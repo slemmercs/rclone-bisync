@@ -225,6 +225,23 @@ export async function downloadBlob(
   }
 }
 
+function serializeBody(body: any): any {
+  if (body === undefined || body === null) return undefined
+  if (typeof FormData !== 'undefined' && body instanceof FormData) {
+    return body
+  }
+  if (typeof Blob !== 'undefined' && body instanceof Blob) {
+    return body
+  }
+  if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+    return body
+  }
+  if (typeof body === 'string') {
+    return body
+  }
+  return JSON.stringify(body)
+}
+
 export const api = {
   get<T = any>(url: string, options?: ApiOptions | Record<string, string>): Promise<T> {
     const opts = normalizeApiOptions(options)
@@ -236,7 +253,7 @@ export const api = {
     return request<T>(url, {
       method: 'POST',
       ...opts,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: serializeBody(body),
     })
   },
 
@@ -245,7 +262,7 @@ export const api = {
     return request<T>(url, {
       method: 'PUT',
       ...opts,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: serializeBody(body),
     })
   },
 

@@ -117,6 +117,24 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `dashboard/frontend/src/components/ConflictReviewModal.vue`, `stores/fsm.ts`, test.
   - **Verification**: `npm --prefix dashboard/frontend test && ./scripts/check.sh all`
 
+### Wave 4: Reconnect Dismissal, Clipboard Safety, API FormData & Audit Closeout
+
+- [x] Task 28: Safe OAuth Reconnect Dismissal & Resilient Clipboard Handling (FINDING-FE-23, FINDING-FE-18, FINDING-FE-13)
+  - **Scope**: `ModalRemoteReconnect.vue`, `useExplorerModals.ts`, `ExplorerPane.vue`, `stores/audit.ts`, `ModalAuditDetails.vue`, `ModalRemoteReconnect.test.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend test`
+
+- [x] Task 29: Provider Catalog Contract Alignment & FormData API Client Support (FINDING-FE-03, FINDING-FE-11)
+  - **Scope**: `types/remotes.ts`, `api/client.ts`, `api/client.test.ts`, `stores/explorer.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend run type-check && npm --prefix dashboard/frontend test`
+
+- [x] Task 30: Cache Eviction & Store Feedback Timer Cleanup (FINDING-FE-12, FINDING-FE-14)
+  - **Scope**: `stores/logs.ts`, `stores/remotes.ts`, `stores/explorer.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend test`
+
+- [x] Task 31: Documentation Closeout, Master Ledger Update & Check Script Validation
+  - **Scope**: `docs/architecture/frontend-code-review.md`.
+  - **Verification**: `./scripts/check.sh all`
+
 ## Status Updates
 
 - 2026-12-18: Initialized branch `audit/frontend-adversarial-review` from `main`. Drafted implementation plan and task execution plan for Option 1 (audit-first master report) and Vitest frontend unit testing harness.
@@ -147,6 +165,10 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 - 2026-12-18: Completed Task 25 (Wave 3.2: Explorer Module Interface Deduplication — FINDING-FE-20). Deduplicated handcrafted explorer contract interfaces (`FilePreviewResponse`, `CompareItemRequest`, `CompareItemResult`, `FileCompareResponse`, `CopyRequest`, `CopyResponse`, `MoveRequest`, `MoveResponse`, `MkdirRequest`, `MkdirResponse`, `DeleteRequest`, `DeleteResponse`) in `types/explorer.ts` by directly re-exporting canonical models from `models.gen.ts`. Consolidated `CompareSelectItem` into `types/explorer.ts` and re-exported via `stores/explorer.ts`. Verified with `npm --prefix dashboard/frontend run type-check`, `npm --prefix dashboard/frontend test`, and `./scripts/check.sh contracts -v`.
 - 2026-12-18: Completed Task 26 (Wave 3.3: Brace-Aware Glob Pattern Splitter for Profile Excludes — FINDING-FE-25). Implemented `splitExcludePatterns` in `src/utils/globUtils.ts` with escape-sequence and curly brace depth tracking, preventing rclone brace expansions (e.g., `*.{jpg,png}`) from being fragmented into broken globs. Replaced naive `.split(',')` in `ProfileFormTab.vue`, `ProfileManagerModal.vue`, and `FilterSimulatorPanel.vue`. Added unit test suite in `src/utils/globUtils.test.ts` (10 test cases, 97 passing unit tests across 19 suites). Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
 - 2026-12-18: Completed Task 27 (Wave 3.4: FSM State Synchronization on Conflict Review Modal Dismissal — FINDING-FE-26). Implemented `dismissSession` in `src/stores/review.ts` calling `/api/review/dismiss` and cleanly transitioning `fsmStore` to `IDLE`. Wired `handleDismiss` and defensive FSM state resets into `ConflictReviewModal.vue` and `App.vue` (`@dismiss`). Added unit test suites in `ConflictReviewModal.test.ts` and `stores/review.test.ts` (101 passing unit tests across 19 suites). Verified via `npm --prefix dashboard/frontend test` and all 8 quality check stages clean via `./scripts/check.sh all`.
+- 2026-12-18: Completed Task 28 (Wave 4.1: Safe OAuth Reconnect Dismissal & Resilient Clipboard Handling — FINDING-FE-23, FINDING-FE-18, FINDING-FE-13). Added `finally { remotesStore.reconnectModal.show = false }` to `ModalRemoteReconnect.vue` to prevent modal hang on authorization cancellation. Routed path copy operations in `useExplorerModals.ts` and `ExplorerPane.vue` through `useClipboard()` with fallback and user toast notifications, and added `.catch(...)` error handling to clipboard operations in `stores/audit.ts` and `ModalAuditDetails.vue`. Added unit test suite in `ModalRemoteReconnect.test.ts` (104 passing unit tests across 20 suites). Verified via `./scripts/check.sh frontend -v`.
+- 2026-12-18: Completed Task 29 (Wave 4.2: Provider Catalog Contract Alignment & FormData API Client Support — FINDING-FE-03, FINDING-FE-11). Aligned `ProviderCatalogResponse` in `types/remotes.ts` with Go models (`categories: string[]`, `popular?: boolean` on item, removed root `popular: string[]`). Implemented polymorphic `serializeBody` in `api/client.ts` preserving native `FormData`, `Blob`, and `URLSearchParams` instances without mangling into JSON strings, and omitting JSON `Content-Type` headers so browsers set multipart boundaries. Refactored `uploadFile` in `stores/explorer.ts` from raw `fetch()` to `api.post()`. Added unit tests in `api/client.test.ts` (106 passing unit tests across 20 suites). Verified via `./scripts/check.sh contracts -v` and `./scripts/check.sh frontend -v`.
+- 2026-12-18: Completed Task 30 (Wave 4.3: Cache Eviction & Store Feedback Timer Cleanup — FINDING-FE-12, FINDING-FE-14). Implemented LRU eviction in `stores/logs.ts` bounding `expandedClusters` to `MAX_EXPANDED_CLUSTERS = 200`, cleaned up toggle-off key deletion, and provided `resetExpandedClusters()`. Tracked and cleared temporary validation and migration `setTimeout` handles in `stores/remotes.ts` (`clearValidationTimers`). Tracked and cancelled highlight timers in `stores/explorer.ts` (`clearHighlight`). Truncated excessive raw output in `stores/dedupe.ts` (`setDedupeCache`) to prevent `QuotaExceededError`. Added unit test suite in `stores/timersAndCache.test.ts` (114 passing unit tests across 21 suites). Verified via `./scripts/check.sh frontend -v`.
+- 2026-12-18: Completed Task 31 (Wave 4 Closeout: Documentation Closeout, Master Ledger Update & Quality Gate Verification). Updated `docs/architecture/frontend-code-review.md` verdict to `APPROVED (ALL 30 FINDINGS REMEDIATED & VERIFIED)`, upgraded all Checklist Audit entries to `✅ Pass`, documented Wave 1–4 completion milestones, and compiled the Master Remediation Verification & Testing Ledger covering all 30 findings (`FINDING-FE-01` through `FINDING-FE-30`). Validated all 8 pre-commit quality gate stages via `./scripts/check.sh all` (32.4s) and `./scripts/check.sh frontend -v` (114 passing tests across 21 suites). Entire 31-task audit and remediation roadmap complete!
 
 
 

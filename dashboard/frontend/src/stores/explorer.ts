@@ -49,6 +49,7 @@ export const useExplorerStore = defineStore('explorer', () => {
   // Jump to path in Dual Explorer
   const highlightName = ref<string | null>(null)
   const targetJumpPath = ref<{ dir: string; filename: string; timestamp: number } | null>(null)
+  let highlightTimer: ReturnType<typeof setTimeout> | null = null
 
   function jumpToPath(targetPath: string) {
     if (!targetPath) return
@@ -59,11 +60,26 @@ export const useExplorerStore = defineStore('explorer', () => {
     const filename = lastSlash >= 0 ? clean.substring(lastSlash + 1) : clean
     highlightName.value = filename
     targetJumpPath.value = { dir, filename, timestamp: Date.now() }
-    setTimeout(() => {
+
+    if (highlightTimer) {
+      clearTimeout(highlightTimer)
+      highlightTimer = null
+    }
+
+    highlightTimer = setTimeout(() => {
       if (highlightName.value === filename) {
         highlightName.value = null
       }
+      highlightTimer = null
     }, 6000)
+  }
+
+  function clearHighlight() {
+    if (highlightTimer) {
+      clearTimeout(highlightTimer)
+      highlightTimer = null
+    }
+    highlightName.value = null
   }
 
   function consumeTargetJumpPath() {
@@ -158,15 +174,8 @@ export const useExplorerStore = defineStore('explorer', () => {
     formData.append('path', path)
     if (profileId) formData.append('profile_id', profileId)
 
-    const res = await fetch('/api/explorer/upload', {
-      method: 'POST',
-      headers: {
-        'X-Dashboard-Request': '1',
-      },
-      body: formData,
-    })
-    const data = await res.json()
-    if (!res.ok || data.status === 'error') {
+    const data = await api.post<any>('/api/explorer/upload', formData)
+    if (data && data.status === 'error') {
       throw new Error(data.error || 'Failed to upload file')
     }
     return data
@@ -277,6 +286,7 @@ export const useExplorerStore = defineStore('explorer', () => {
     highlightName,
     targetJumpPath,
     jumpToPath,
+    clearHighlight,
     consumeTargetJumpPath,
   }
 }

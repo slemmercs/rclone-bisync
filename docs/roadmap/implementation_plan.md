@@ -1,55 +1,55 @@
-# Implementation Plan: Wave 3 Remediation — Deduplication, Formatting & Architectural Polish
+# Implementation Plan: Wave 4 Remediation — Reconnect Dismissal, Clipboard Safety, API FormData & Audit Closeout
 
 ## Proposed Changes
 
-Remediate the findings categorized under Wave 3 in `docs/architecture/frontend-code-review.md`. Following the Test-First Regression Protocol, introduce unit tests in `dashboard/frontend/src/**/*.test.ts` to verify functionality before applying fixes, and ensure all tests pass cleanly.
+Remediate the remaining findings from `docs/architecture/frontend-code-review.md` across Wave 4 (Safe OAuth Reconnect Dismissal, Resilient Clipboard Operations, Provider Catalog Contract Alignment, Client FormData Support, Cache Bounds & Timer Cleanup) and close out the frontend code review documentation. Following the Test-First Regression Protocol, ensure automated unit tests verify fixes before committing.
 
 ### Affected Components & Packages
 
-1. **Number, Duration, Latency & Fractional Byte Formatting Robustness (`FINDING-FE-19`, `FINDING-FE-30`, `FINDING-FE-06`)**:
-   - `dashboard/frontend/src/composables/useFormatters.ts`
-   - `dashboard/frontend/src/composables/useFormatters.test.ts` (new)
-   - `dashboard/frontend/src/views/ViewFleet.vue`
-   - `dashboard/frontend/src/views/ViewTelemetryLedger.vue`
-   - `dashboard/frontend/src/utils/logClustering.ts`
-2. **Explorer Module Interface Deduplication (`FINDING-FE-20`)**:
-   - `dashboard/frontend/src/types/explorer.ts`
-   - `dashboard/frontend/src/composables/useExplorerPanes.ts`
-3. **Brace Expansion in Comma-Delimited Excludes Input (`FINDING-FE-25`)**:
-   - `dashboard/frontend/src/utils/globUtils.ts` (new)
-   - `dashboard/frontend/src/utils/globUtils.test.ts` (new)
-   - `dashboard/frontend/src/components/profiles/ProfileFormTab.vue`
-4. **FSM State Cleanliness on Review Modal Dismissal (`FINDING-FE-26`)**:
-   - `dashboard/frontend/src/components/ConflictReviewModal.vue`
-   - `dashboard/frontend/src/components/ConflictReviewModal.test.ts`
-   - `dashboard/frontend/src/stores/fsm.ts`
+1. **OAuth Reconnect Dismissal & Resilient Clipboard Handling (`FINDING-FE-23`, `FINDING-FE-18`, `FINDING-FE-13`)**:
+   - `dashboard/frontend/src/components/ModalRemoteReconnect.vue`
+   - `dashboard/frontend/src/components/ModalRemoteReconnect.test.ts` (new)
+   - `dashboard/frontend/src/composables/useExplorerModals.ts`
+   - `dashboard/frontend/src/components/explorer/ExplorerPane.vue`
+   - `dashboard/frontend/src/stores/audit.ts`
+   - `dashboard/frontend/src/components/ModalAuditDetails.vue`
+2. **Provider Catalog Schema Alignment & FormData API Client Support (`FINDING-FE-03`, `FINDING-FE-11`)**:
+   - `dashboard/frontend/src/types/remotes.ts`
+   - `dashboard/frontend/src/api/client.ts`
+   - `dashboard/frontend/src/api/client.test.ts`
+   - `dashboard/frontend/src/stores/explorer.ts`
+3. **Cache Eviction & Store Feedback Timer Cleanup (`FINDING-FE-12`, `FINDING-FE-14`)**:
+   - `dashboard/frontend/src/stores/logs.ts`
+   - `dashboard/frontend/src/stores/remotes.ts`
+   - `dashboard/frontend/src/stores/explorer.ts`
+4. **Documentation Closeout & Master Ledger Verification**:
+   - `docs/architecture/frontend-code-review.md`
 
 ### Technical Strategy & Data Flow
 
-- **Safe Number, Latency & Byte Formatting (`FINDING-FE-19`, `FINDING-FE-30`, `FINDING-FE-06`)**:
-   - In `useFormatters.ts`, update `formatBytes`:
-     - Guard against non-numeric or `<= 0` values returning `'0 B'`.
-     - Bound unit index calculation with `Math.max(0, Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024))))` to eliminate negative index underflow when `0 < bytes < 1`.
-   - Add `formatLatencyMs(ms: number | undefined | null): string` in `useFormatters.ts` checking `Number.isFinite(ms)` before `.toFixed(1)`, returning `'--'` for nil/NaN/infinite inputs.
-   - Replace raw `.toFixed(1)` calls on uninitialized durations in `ViewFleet.vue`, `ViewTelemetryLedger.vue`, and `logClustering.ts` with `formatLatencyMs`.
-- **Interface Single Source of Truth (`FINDING-FE-20`)**:
-   - Consolidate `BreadcrumbItem`, `CompareSelectItem`, and related explorer pane interfaces into `types/explorer.ts`.
-   - Re-export or import them in `useExplorerPanes.ts` rather than redefining redundant identical interfaces.
-- **Brace-Aware Glob Splitter (`FINDING-FE-25`)**:
-   - Implement `splitExcludePatterns(input: string): string[]` in `src/utils/globUtils.ts`.
-   - Track brace depth (`{` and `}`) so commas enclosed in braces (e.g. `*.{jpg,png}`) are NOT treated as pattern delimiters.
-   - Wire `splitExcludePatterns` into `ProfileFormTab.vue`.
-- **FSM State Synchronization on Modal Dismissal (`FINDING-FE-26`)**:
-   - In `ConflictReviewModal.vue`, when dismissing the modal while in `REVIEW_REQUIRED`, invoke a state sync/refresh action or dispatch an explicit transition so that the UI state does not dangle out of sync with backend review progress.
+- **OAuth Reconnect Dismissal (`FINDING-FE-23`)**:
+  - In `ModalRemoteReconnect.vue`, ensure `handleCancel` executes `remotesStore.reconnectModal.show = false` inside a `finally` block so cancellation requests never leave the modal stuck in a hanging authorization state.
+- **Resilient Clipboard Operations (`FINDING-FE-18`, `FINDING-FE-13`)**:
+  - In `useExplorerModals.ts`, route `case 'copy_path'` through `useClipboard()` rather than calling raw unhandled `navigator.clipboard.writeText`.
+  - In `ExplorerPane.vue`, route `handleCopyPath` through `useClipboard()`.
+  - In `stores/audit.ts` and `ModalAuditDetails.vue`, wrap clipboard writes in try/catch or `.catch(...)` with graceful degradation.
+- **Provider Catalog Contract Alignment (`FINDING-FE-03`)**:
+  - In `types/remotes.ts`, align `ProviderCatalogResponse` with Go `internal/models/provider.go:ProviderCatalogResponse`: `categories: string[]` and remove `popular: string[]`.
+- **API Client FormData Compatibility (`FINDING-FE-11`)**:
+  - In `api/client.ts`, detect `body instanceof FormData`. When `body instanceof FormData`, omit `Content-Type: application/json` so the browser generates the multipart boundary header automatically, and pass the `FormData` directly to `fetch()` without `JSON.stringify()`.
+  - Refactor `uploadFile` in `stores/explorer.ts` to use `api.post()` instead of a raw native `fetch()` bypass.
+- **Cache Eviction & Feedback Timer Cleanup (`FINDING-FE-12`, `FINDING-FE-14`)**:
+  - In `stores/logs.ts`, bound `expandedClusters` size with LRU/max-count eviction.
+  - In `stores/remotes.ts` and `stores/explorer.ts`, store timeout handles and clear any pending timers on subsequent operations or reset.
 
 ### Safety & Error Handling
 
-- **Pure Unit Testing**: All utility and formatting logic tested in pure in-memory Vitest suites without side effects.
-- **Backwards Compatibility**: All existing formatters preserve signature and expected string outputs for normal inputs.
-- **Zero Runtime Dependencies**: All additions use vanilla TypeScript.
+- **Test-First Regression Protocol**: Ensure unit tests cover cancellation dismissals, clipboard fallbacks, and FormData upload serialization.
+- **Zero-Node Go Invariant**: Rebuild `dist/` bundle so pre-commit checks pass cleanly with or without Node.
 
 ## Verification Plan
 
 - Unit Tests: `npm --prefix dashboard/frontend test`
 - Build & Type Check: `npm --prefix dashboard/frontend run build && npm --prefix dashboard/frontend run type-check`
 - Full Quality Gate: `./scripts/check.sh all`
+

@@ -283,4 +283,52 @@ describe('api client', () => {
       }
     })
   })
+
+  describe('FormData and body serialization (FINDING-FE-11)', () => {
+    it('passes FormData directly without JSON.stringify and omits application/json Content-Type', async () => {
+      let capturedBody: any = null
+      let capturedHeaders: Headers | null = null
+
+      globalThis.fetch = vi.fn().mockImplementation(async (_url, init) => {
+        capturedBody = init?.body
+        capturedHeaders = init?.headers as Headers
+        return new Response(JSON.stringify({ status: 'ok', file: 'test.txt' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      })
+
+      const formData = new FormData()
+      formData.append('remote', 'gdrive')
+      formData.append('path', 'docs')
+
+      const res = await api.post('/api/explorer/upload', formData)
+
+      expect(res).toEqual({ status: 'ok', file: 'test.txt' })
+      expect(capturedBody).toBe(formData)
+      expect(capturedHeaders!.get('X-Dashboard-Request')).toBe('1')
+      expect(capturedHeaders!.has('Content-Type')).toBe(false)
+    })
+
+    it('stringifies regular JS objects and sets application/json Content-Type', async () => {
+      let capturedBody: any = null
+      let capturedHeaders: Headers | null = null
+
+      globalThis.fetch = vi.fn().mockImplementation(async (_url, init) => {
+        capturedBody = init?.body
+        capturedHeaders = init?.headers as Headers
+        return new Response(JSON.stringify({ status: 'ok' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      })
+
+      const payload = { remote: 'gdrive', path: 'docs' }
+      const res = await api.post('/api/explorer/mkdir', payload)
+
+      expect(res).toEqual({ status: 'ok' })
+      expect(capturedBody).toBe(JSON.stringify(payload))
+      expect(capturedHeaders!.get('Content-Type')).toBe('application/json')
+    })
+  })
 })
