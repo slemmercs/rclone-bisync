@@ -1,0 +1,2 @@
+{"level":"info","msg":"- Path1             File was deleted                            - src/main.rs","time":"2024-11-12T18:40:01.000000Z"}
+{"level":"error","msg":"Bisync critical error: too many deletes (>0%, 3 of 12) on Path1. Run with --force if desired.","time":"2024-11-12T18:40:02.000000Z"}

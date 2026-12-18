@@ -1,0 +1,3 @@
+2024/11/12 18:40:01 INFO  : - Path1             File was deleted                            - src/main.rs
+2024/11/12 18:40:02 ERROR : Bisync critical error: too many deletes (>0%, 3 of 12) on Path1. Run with --force if desired.
+2024/11/12 18:40:02 ERROR : Bisync aborted. Must run --resync to recover.
