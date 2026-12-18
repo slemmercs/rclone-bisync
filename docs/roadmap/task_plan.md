@@ -37,6 +37,40 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `dashboard/frontend/package.json`, `cmd/check/checks.go`, `cmd/check/frontend.go`, `cmd/check/main.go`, `cmd/check/main_test.go`.
   - **Verification**: `go test -count=1 ./cmd/check/... && ./scripts/check.sh frontend -v && ./scripts/check.sh all`
 
+### Wave 1: Critical Safety, State Loss & Security
+
+- [x] Task 9: Prevent Review Session Destruction on Transient Network Glitch (FINDING-FE-08)
+  - **Scope**: `dashboard/frontend/src/stores/review.ts`, `dashboard/frontend/src/stores/review.test.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend run test:run && ./scripts/check.sh frontend -v`
+
+- [ ] Task 10: Prevent Synthesized Candidate ID Action Black Hole (FINDING-FE-21)
+  - **Scope**: `dashboard/frontend/src/components/ConflictReviewModal.vue`, `dashboard/frontend/src/components/ConflictReviewModal.test.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend run test:run`
+
+- [ ] Task 11: Guard Global Hotkeys Against Input Interception in Custom Dropdowns (FINDING-FE-15)
+  - **Scope**: `dashboard/frontend/src/composables/useKeyboardShortcuts.ts`, `dashboard/frontend/src/composables/useKeyboardShortcuts.test.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend run test:run`
+
+- [ ] Task 12: Enforce Client-Side Path Confinement on Directory Creation (FINDING-FE-16)
+  - **Scope**: `dashboard/frontend/src/composables/useExplorerModals.ts`, `dashboard/frontend/src/composables/useExplorerModals.test.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend run test:run`
+
+- [ ] Task 13: Decouple Log Selection From Involuntary View Redirection (FINDING-FE-27)
+  - **Scope**: `dashboard/frontend/src/components/LogDock.vue`, `dashboard/frontend/src/components/LogDock.test.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend run test:run`
+
+- [ ] Task 14: Clear Plaintext Credentials on Component Dismount (FINDING-FE-22)
+  - **Scope**: `dashboard/frontend/src/components/remotes/ModalRemoteWizard.vue`, `ModalCryptWrap.vue`.
+  - **Verification**: `npm --prefix dashboard/frontend run test:run && npm --prefix dashboard/frontend run type-check`
+
+- [ ] Task 15: Align Candidate Review Type Models Across Backend and Frontend (FINDING-FE-01, FINDING-FE-07)
+  - **Scope**: `internal/models/review.go`, `dashboard/frontend/src/types/models.ts`.
+  - **Verification**: `./scripts/check.sh contracts && ./scripts/check.sh frontend -v`
+
+- [ ] Task 16: Fix Whitespace Truncation in Log Path Extraction (FINDING-FE-02)
+  - **Scope**: `dashboard/frontend/src/utils/logClustering.ts`, `dashboard/frontend/src/utils/logClustering.test.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend run test:run && ./scripts/check.sh all`
+
 ## Status Updates
 
 - 2026-12-18: Initialized branch `audit/frontend-adversarial-review` from `main`. Drafted implementation plan and task execution plan for Option 1 (audit-first master report) and Vitest frontend unit testing harness.
@@ -48,6 +82,8 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 
 - 2026-12-18: Completed Task 7 (Audit Pass 5: App Shell, Fleet, Telemetry, Audit & Final Synthesis). Audited `App.vue`, `src/components/fleet/*`, `LogDock.vue`, `TelemetryChart.vue`, `ViewFleet.vue`, `ViewTelemetry.vue`, `ViewTelemetryLedger.vue`, and `ViewAudit.vue`. Added 4 new findings (1 High, 2 Medium, 1 Low: FINDING-FE-27 through FINDING-FE-30) covering involuntary explorer tab navigation on log dock selection, conflicting dual modal visibility sources of truth, direct unauthenticated download links bypassing `client.ts`, and uninitialized duration/latency formatting. Synthesized full 30-finding master architectural audit report and prioritized 4-wave remediation roadmap in `docs/architecture/frontend-code-review.md`. Verified test suite and all 8 quality check stages clean via `./scripts/check.sh all`.
 - 2026-12-18: Completed Task 8 (Integrate Frontend Unit Testing into cmd/check & scripts/check.sh via Option B). Configured npm test scripts in `dashboard/frontend/package.json`. Implemented `checkFrontendTests` in `cmd/check/frontend.go` with zero-node opportunistic skipping when running `all` and strict enforcement when invoking `frontend`/`vitest`. Registered `frontend`/`vitest` stage in `cmd/check/main.go` and integrated as Stage 9 in `runAllStages`. Added unit tests in `cmd/check/main_test.go`. Verified all 9 stages pass cleanly via `./scripts/check.sh all` and `./scripts/check.sh frontend -v`.
+- 2026-12-18: Completed Task 9 (Wave 1.1: Prevent Review Session Destruction on Transient Network Glitch — FINDING-FE-08). Implemented regression test suite in `dashboard/frontend/src/stores/review.test.ts` verifying session retention under network failure. Modified `review.ts:fetchActiveReview` to preserve in-memory session on catch, clearing session exclusively when server explicitly returns `active: false`. Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
+
 
 
 

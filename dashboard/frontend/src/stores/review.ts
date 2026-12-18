@@ -55,7 +55,8 @@ export const useReviewStore = defineStore('review', () => {
       }
     } catch (e: any) {
       error.value = e.message || 'Error fetching review session'
-      session.value = null
+      // FINDING-FE-08: Retain existing in-memory session on transient network error
+      // to preserve operator triage state. Only clear session when server explicitly returns active: false.
     } finally {
       loading.value = false
     }

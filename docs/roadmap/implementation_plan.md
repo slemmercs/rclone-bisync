@@ -1,46 +1,38 @@
-# Implementation Plan: Frontend (Vue 3 / TypeScript) Adversarial Review & Vitest Architecture
+# Implementation Plan: Wave 1 Remediation — Critical Safety, State Loss & Security
 
 ## Proposed Changes
 
-Execute an adversarial line-by-line code review across the entire Vue 3 + TypeScript frontend application (`dashboard/frontend/src/`, ~24.6k LOC across 119 files). Establish a lightweight Vitest frontend unit testing harness for pure TypeScript modules (API client, Pinia stores, utilities/parsers, composables) while preserving 100% build-artifact independence for Go backend developers. Consolidate all findings, severity classifications, and reproduction scenarios into a master architectural report (`docs/architecture/frontend-code-review.md`).
+Remediate the 8 critical findings categorized under Wave 1 in `docs/architecture/frontend-code-review.md`. Every remediation adheres to the Test-First Regression Protocol, introducing automated unit tests in `dashboard/frontend/src/**/*.test.ts` to reproduce the flaw prior to remediation.
 
 ### Affected Components & Packages
 
-- `dashboard/frontend/package.json`: Add Vitest test scripts and devDependencies (`vitest`, `@vue/test-utils`, `happy-dom`).
-- `dashboard/frontend/vite.config.ts`: Configure Vitest runner with test environment and path aliases.
-- `dashboard/frontend/src/**/*.test.ts`: Initial unit tests covering `api/client.ts`, pure parsers, and critical stores.
-- `cmd/check/checks.go`: Implement `checkFrontendTests` with opportunistic skip logic to preserve zero-node invariant.
-- `cmd/check/main.go`: Register `frontend` / `vitest` stage and add Vitest to parallel stages in `runAllStages`.
-- `cmd/check/main_test.go`: Add CLI parsing and invocation tests.
-- `docs/architecture/frontend-code-review.md`: Complete master audit findings report across all 5 review passes.
-- `docs/roadmap/implementation_plan.md`: Technical strategy and scope.
-- `docs/roadmap/task_plan.md`: Atomic sequential execution roadmap.
+- `dashboard/frontend/src/stores/review.ts` & `src/stores/review.test.ts`: Prevent review session destruction on transient network errors (`FINDING-FE-08`).
+- `dashboard/frontend/src/components/ConflictReviewModal.vue`: Guard against synthesized candidate IDs (`resync-file-X`) triggering broken backend action calls (`FINDING-FE-21`).
+- `dashboard/frontend/src/composables/useKeyboardShortcuts.ts` & test: Prevent global hotkeys from intercepting inputs inside custom dropdowns/contenteditable elements (`FINDING-FE-15`).
+- `dashboard/frontend/src/composables/useExplorerModals.ts` & test: Enforce client-side path confinement forbidding traversal sequences (`FINDING-FE-16`).
+- `dashboard/frontend/src/components/LogDock.vue`: Decouple log row click/step from involuntary explorer tab navigation (`FINDING-FE-27`).
+- `dashboard/frontend/src/components/remotes/ModalRemoteWizard.vue` & `ModalCryptWrap.vue`: Clear plaintext passwords/tokens from state upon component dismount (`FINDING-FE-22`).
+- `internal/models/review.go` & `dashboard/frontend/src/types/models.ts`: Realign contract drift on candidate review models (`FINDING-FE-01`, `FINDING-FE-07`).
+- `dashboard/frontend/src/utils/logClustering.ts` & test: Fix whitespace truncation in log path extraction regex (`FINDING-FE-02`).
 
 ### Technical Strategy & Data Flow
 
-1. **Option 1 Master Report Protocol**:
-   - Audit the frontend without premature ad-hoc code mutations across 5 structured passes:
-     - **Pass 1 (Batch A)**: Network Boundary, Pure Parsers & Type Contracts (`api/client.ts`, `types/`, `utils/`).
-     - **Pass 2 (Batch B)**: Pinia State Stores, Polling Loops & Tab Visibility (`stores/*`).
-     - **Pass 3 (Batch C)**: Dual-Pane Explorer, Dedupe & Core Composables (`views/ViewExplorer.vue`, `components/explorer/*`, `components/dedupe/*`, `composables/*`).
-     - **Pass 4 (Batch D)**: High-Blast-Radius Workflows (`ConflictReviewModal.vue`, `components/profiles/*`, `components/remotes/*`, crypto/hasher modals).
-     - **Pass 5 (Batch E)**: App Shell, Fleet, Telemetry, Audit & Quality Pipeline (`App.vue`, `views/*`, `components/fleet/*`, `TelemetryChart.vue`, `LogDock.vue`, `cmd/check`).
-   - Every confirmed finding is graded `🔴 High`, `🟡 Medium`, or `🟢 Low` with exact line citations, blast radius, failure scenario, and remediation blueprint.
-
-2. **Vitest Unit Test Foundation**:
-   - Pure TypeScript stores, API client, and parsers tested with AAA pattern in Node/happy-dom.
-   - Zero runtime dependency overhead; zero Node requirement for Go-only developers (`dashboard/frontend/dist/` remains committed).
+1. **Non-Destructive Polling & Review State**:
+   - In `stores/review.ts`, retain existing in-memory `session` when `fetchActiveReview()` catches a network failure or 504 gateway timeout. Only nullify `session` when the server explicitly returns `{ active: false }` or after `applyDecisions()` resolves.
+2. **Resync Candidates Guard**:
+   - In `ConflictReviewModal.vue`, disable individual triage actions or validate candidate IDs against server session before dispatching `stageDecision()`.
+3. **Form Control Guard for Hotkeys**:
+   - In `useKeyboardShortcuts.ts`, check `isContentEditable` and form control roles (`role="combobox"`, `role="searchbox"`, `role="textbox"`) to prevent hotkeys from overriding user typing.
+4. **Traversal Sanitization**:
+   - In `useExplorerModals.ts`, validate folder paths against `..`, leading `/`, and invalid characters before dispatching remote mkdir requests.
 
 ### Safety & Error Handling
 
-- **Read-Only Audit Phase**: Eliminates regressions during review; produces a clean ledger before executing targeted fix PRs.
-- **Go Developer Independence**: Vitest runs exclusively in npm scripts; `./scripts/check.sh` remains functional in Go-only environments without npm installed.
-- **XSS & Secret Sanitization**: High-severity focus on URL scheme validation, HTML escaping, and eliminating token leaks to logs or clipboard exports.
+- **Test-First Protocol**: Every fix is preceded by a failing unit test in `src/**/*.test.ts`.
+- **Zero Regression**: Complete verification with `./scripts/check.sh frontend -v` and `./scripts/check.sh all`.
 
 ## Verification Plan
 
-- Frontend type check: `npm --prefix dashboard/frontend run type-check`
-- Frontend build: `npm --prefix dashboard/frontend run build`
-- Frontend unit tests: `npm --prefix dashboard/frontend run test:run`
+- Targeted Vitest suite per micro-task: `npm --prefix dashboard/frontend run test:run`
 - Quality gate validation: `./scripts/check.sh all`
 
