@@ -6,5 +6,6 @@ useDefault = true
 paths = [
   '''(^|/)tests/''',
   '''_test\.go$''',
-  '''test_.*\.py$'''
+  '''test_.*\.py$''',
+  '''\.test\.ts$'''
 ]

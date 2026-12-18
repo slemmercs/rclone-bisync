@@ -208,7 +208,7 @@
   </Dialog>
 </template>
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import Dialog from 'primevue/dialog'
 import { useRemotesStore } from '../stores/remotes'
 import type { CryptWrapRequest } from '../types'
@@ -227,6 +227,15 @@ const showSalt = ref<boolean>(false)
 const wrapping = ref<boolean>(false)
 const errorMsg = ref<string | null>(null)
 const successMsg = ref<string | null>(null)
+
+function clearSecrets() {
+  password.value = ''
+  password2.value = ''
+}
+
+onUnmounted(() => {
+  clearSecrets()
+})
 
 const availableBaseRemotes = computed(() => {
   return (remotesStore.remotes || []).filter(r => {
@@ -256,12 +265,14 @@ const isDuplicateName = computed(() => {
 watch(
   () => remotesStore.cryptModal.show,
   (show) => {
-    if (!show) return
+    if (!show) {
+      clearSecrets()
+      return
+    }
     const target = remotesStore.cryptModal.remote || ''
     baseRemote.value = target || (availableBaseRemotes.value[0]?.name || '')
     cryptName.value = baseRemote.value ? `${baseRemote.value}_crypt` : ''
-    password.value = ''
-    password2.value = ''
+    clearSecrets()
     filenameEncryption.value = 'standard'
     directoryNameEncryption.value = true
     showPassword.value = false
@@ -294,6 +305,7 @@ async function handleWrap() {
 
   try {
     await remotesStore.wrapCrypt(req)
+    clearSecrets()
     successMsg.value = `Successfully created encrypted Crypt remote "${req.name}" wrapping "${req.remote}"!`
     setTimeout(() => {
       remotesStore.closeCryptWrap()
@@ -304,5 +316,14 @@ async function handleWrap() {
     wrapping.value = false
   }
 }
+
+defineExpose({
+  baseRemote,
+  cryptName,
+  password,
+  password2,
+  clearSecrets,
+  handleWrap,
+})
 </script>
 

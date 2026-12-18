@@ -123,7 +123,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import Dialog from 'primevue/dialog'
 import { useRemotesStore } from '../stores/remotes'
 import { useProfilesStore } from '../stores/profiles'
@@ -168,6 +168,23 @@ function defaultForm(): WizardConfigForm {
 
 const form = ref<WizardConfigForm>(defaultForm())
 
+function clearSensitiveFields() {
+  form.value.cryptPassword = ''
+  form.value.cryptPassword2 = ''
+  form.value.customClientSecret = ''
+  form.value.customClientId = ''
+  if (form.value.providerParams) {
+    for (const key of Object.keys(form.value.providerParams)) {
+      form.value.providerParams[key] = ''
+    }
+    form.value.providerParams = {}
+  }
+}
+
+onUnmounted(() => {
+  clearSensitiveFields()
+})
+
 watch(
   () => remotesStore.wizardOpen,
   (isOpen) => {
@@ -176,6 +193,7 @@ watch(
         selectProvider(remotesStore.selectedProvider)
       }
     } else {
+      clearSensitiveFields()
       step.value = 1
       selectedProvider.value = null
       errorMsg.value = null
@@ -272,6 +290,7 @@ async function handleDeploy() {
 
   try {
     await remotesStore.createRemote(payload)
+    clearSensitiveFields()
     await remotesStore.fetchRemotes(true)
     if (form.value.createProfile) {
       await profilesStore.fetchProfiles()
@@ -288,4 +307,12 @@ async function handleDeploy() {
     submitting.value = false
   }
 }
+
+defineExpose({
+  form,
+  step,
+  selectedProvider,
+  clearSensitiveFields,
+  handleDeploy,
+})
 </script>
