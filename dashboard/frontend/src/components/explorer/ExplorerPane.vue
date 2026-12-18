@@ -288,13 +288,9 @@ function onDrop(e: DragEvent) {
   }
 
   // 2. Cross-pane internal drag-and-drop
-  let payload = explorerStore.draggedPayload
-  if (!payload && e.dataTransfer) {
-    try {
-      const raw = e.dataTransfer.getData('application/json')
-      if (raw) payload = JSON.parse(raw)
-    } catch (_) {}
-  }
+  // Strictly enforce in-memory reactive state from current explorer session.
+  // Reject external/unverified dataTransfer payloads to prevent cross-origin drag injection (FINDING-FE-17).
+  const payload = explorerStore.draggedPayload
 
   if (payload && payload.sourcePane !== props.pane) {
     emit('crossPaneDrop', payload)

@@ -93,10 +93,22 @@ export const useQueueStore = defineStore('queue', () => {
     isModalOpen.value = false
   }
 
+  let isPollingInFlight = false
+
+  async function poll() {
+    if (isPollingInFlight) return
+    isPollingInFlight = true
+    try {
+      await fetchQueue()
+    } finally {
+      isPollingInFlight = false
+    }
+  }
+
   function startPolling(intervalMs: number = 3000) {
     stopPolling()
-    fetchQueue()
-    pollTimer = setInterval(fetchQueue, intervalMs)
+    poll()
+    pollTimer = setInterval(poll, intervalMs)
   }
 
   function stopPolling() {
@@ -104,6 +116,7 @@ export const useQueueStore = defineStore('queue', () => {
       clearInterval(pollTimer)
       pollTimer = null
     }
+    isPollingInFlight = false
   }
 
   return {

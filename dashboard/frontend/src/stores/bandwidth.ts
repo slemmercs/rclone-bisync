@@ -100,14 +100,22 @@ export const useBandwidthStore = defineStore('bandwidth', () => {
     popoverOpen.value = false
   }
 
+  let isPollingInFlight = false
+
+  async function poll() {
+    if (isPollingInFlight) return
+    isPollingInFlight = true
+    try {
+      await Promise.all([fetchBandwidthLimit(), fetchCoreStats()])
+    } finally {
+      isPollingInFlight = false
+    }
+  }
+
   function startPolling(intervalMs: number = 3000) {
     if (pollTimer) return
-    fetchBandwidthLimit()
-    fetchCoreStats()
-    pollTimer = setInterval(() => {
-      fetchBandwidthLimit()
-      fetchCoreStats()
-    }, intervalMs)
+    poll()
+    pollTimer = setInterval(poll, intervalMs)
   }
 
   function stopPolling() {
@@ -115,6 +123,7 @@ export const useBandwidthStore = defineStore('bandwidth', () => {
       clearInterval(pollTimer)
       pollTimer = null
     }
+    isPollingInFlight = false
   }
 
   if (typeof window !== 'undefined') {

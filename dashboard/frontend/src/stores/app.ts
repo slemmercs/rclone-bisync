@@ -4,6 +4,9 @@ import { useTelemetryStore } from './telemetry'
 import { useQueueStore } from './queue'
 import { useBandwidthStore } from './bandwidth'
 
+let isVisibilityListenerAttached = false
+let currentVisibilityHandler: (() => void) | null = null
+
 export const useAppStore = defineStore('app', () => {
   const activeTab = ref<string>('fleet')
   const isPollingPaused = ref<boolean>(false)
@@ -46,21 +49,33 @@ export const useAppStore = defineStore('app', () => {
     }
 
     // Power management & battery saver: suspend polling on background tab
-    document.addEventListener('visibilitychange', () => {
-      const telemetryStore = useTelemetryStore()
-      const queueStore = useQueueStore()
-      const bandwidthStore = useBandwidthStore()
+    if (!isVisibilityListenerAttached && typeof document !== 'undefined') {
+      currentVisibilityHandler = () => {
+        const telemetryStore = useTelemetryStore()
+        const queueStore = useQueueStore()
+        const bandwidthStore = useBandwidthStore()
 
-      if (document.hidden) {
-        telemetryStore.stopPolling()
-        queueStore.stopPolling()
-        bandwidthStore.stopPolling()
-      } else if (!isPollingPaused.value) {
-        telemetryStore.startPolling(3000)
-        queueStore.startPolling(3000)
-        bandwidthStore.startPolling(5000)
+        if (document.hidden) {
+          telemetryStore.stopPolling()
+          queueStore.stopPolling()
+          bandwidthStore.stopPolling()
+        } else if (!isPollingPaused.value) {
+          telemetryStore.startPolling(3000)
+          queueStore.startPolling(3000)
+          bandwidthStore.startPolling(5000)
+        }
       }
-    })
+      document.addEventListener('visibilitychange', currentVisibilityHandler)
+      isVisibilityListenerAttached = true
+    }
+  }
+
+  function teardownPolling() {
+    if (isVisibilityListenerAttached && currentVisibilityHandler && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', currentVisibilityHandler)
+      currentVisibilityHandler = null
+      isVisibilityListenerAttached = false
+    }
   }
 
   function togglePolling(): boolean {
@@ -90,6 +105,7 @@ export const useAppStore = defineStore('app', () => {
   if (typeof window !== 'undefined') {
     const win = window as any
     win.initPolling = initPolling
+    win.teardownPolling = teardownPolling
     win.togglePolling = togglePolling
     Object.defineProperty(win, 'quickCreateOpen', {
       get: () => quickCreateOpen.value,
@@ -114,6 +130,7 @@ export const useAppStore = defineStore('app', () => {
     openShortcutsModal,
     closeShortcutsModal,
     initPolling,
+    teardownPolling,
     togglePolling,
   }
 })

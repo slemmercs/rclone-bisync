@@ -111,16 +111,25 @@ export const useTelemetryStore = defineStore('telemetry', () => {
     return res
   }
 
+  let isPollingInFlight = false
+
+  async function poll() {
+    if (isPollingInFlight) return
+    isPollingInFlight = true
+    try {
+      await fetchTelemetry()
+      if (showDeletionsModal.value) {
+        await fetchPendingDeletions()
+      }
+    } finally {
+      isPollingInFlight = false
+    }
+  }
+
   function startPolling(intervalMs: number = 3000) {
     stopPolling()
-    fetchTelemetry()
-    fetchPendingDeletions()
-    pollTimer = setInterval(() => {
-      fetchTelemetry()
-      if (showDeletionsModal.value) {
-        fetchPendingDeletions()
-      }
-    }, intervalMs)
+    poll()
+    pollTimer = setInterval(poll, intervalMs)
   }
 
   function stopPolling() {
@@ -128,6 +137,7 @@ export const useTelemetryStore = defineStore('telemetry', () => {
       clearInterval(pollTimer)
       pollTimer = null
     }
+    isPollingInFlight = false
   }
 
   // Backwards compatibility bridge for tests and legacy callers
