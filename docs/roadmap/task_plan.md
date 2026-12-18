@@ -47,7 +47,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `dashboard/frontend/src/components/ConflictReviewModal.vue`, `dashboard/frontend/src/components/ConflictReviewModal.test.ts`.
   - **Verification**: `npm --prefix dashboard/frontend run test:run`
 
-- [ ] Task 11: Guard Global Hotkeys Against Input Interception in Custom Dropdowns (FINDING-FE-15)
+- [x] Task 11: Guard Global Hotkeys Against Input Interception in Custom Dropdowns (FINDING-FE-15)
   - **Scope**: `dashboard/frontend/src/composables/useKeyboardShortcuts.ts`, `dashboard/frontend/src/composables/useKeyboardShortcuts.test.ts`.
   - **Verification**: `npm --prefix dashboard/frontend run test:run`
 
@@ -84,6 +84,8 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 - 2026-12-18: Completed Task 8 (Integrate Frontend Unit Testing into cmd/check & scripts/check.sh via Option B). Configured npm test scripts in `dashboard/frontend/package.json`. Implemented `checkFrontendTests` in `cmd/check/frontend.go` with zero-node opportunistic skipping when running `all` and strict enforcement when invoking `frontend`/`vitest`. Registered `frontend`/`vitest` stage in `cmd/check/main.go` and integrated as Stage 9 in `runAllStages`. Added unit tests in `cmd/check/main_test.go`. Verified all 9 stages pass cleanly via `./scripts/check.sh all` and `./scripts/check.sh frontend -v`.
 - 2026-12-18: Completed Task 9 (Wave 1.1: Prevent Review Session Destruction on Transient Network Glitch — FINDING-FE-08). Implemented regression test suite in `dashboard/frontend/src/stores/review.test.ts` verifying session retention under network failure. Modified `review.ts:fetchActiveReview` to preserve in-memory session on catch, clearing session exclusively when server explicitly returns `active: false`. Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
 - 2026-12-18: Completed Task 10 (Wave 1.2: Prevent Synthesized Candidate ID Action Black Hole — FINDING-FE-21). Created unit test suite in `dashboard/frontend/src/components/ConflictReviewModal.test.ts` asserting fallback entries render in a read-only preview state. Modified `ConflictReviewModal.vue` to mark telemetry resync entries as `isSynthetic: true`, display an informative preview badge, hide batch triage buttons when only synthetic items exist, and guard `stageCandidateDecision` and `batchDecideResync` from dispatching synthetic IDs without an active server review session. Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
+- 2026-12-18: Completed Task 11 (Wave 1.3: Guard Global Hotkeys Against Input Interception in Custom Dropdowns — FINDING-FE-15). Created unit test suite in `dashboard/frontend/src/composables/useKeyboardShortcuts.test.ts` verifying that `isEditableContext` properly detects native form inputs, contenteditable elements, ARIA widget roles (`combobox`, `textbox`, `searchbox`, `spinbutton`), and PrimeVue component classes (`.p-inputtext`, `.p-dropdown`). Hardened `useKeyboardShortcuts.ts` to inspect full hierarchy context via `isEditableContext`, preventing navigation and action shortcuts from hijacking keyboard input. Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
+
 
 
 
