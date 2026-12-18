@@ -146,5 +146,28 @@ describe('logClustering utilities', () => {
       expect(parsed?.level).toContain('ERROR')
       expect(parsed?.msg).toBe('Failed to connect to remote')
     })
+
+    it('handles http_access logs with valid and invalid duration_ms (FINDING-FE-06)', () => {
+      const validAccess = JSON.stringify({
+        msg: 'http_access',
+        method: 'GET',
+        path: '/api/telemetry',
+        status: 200,
+        duration_ms: 12.34,
+      })
+      const parsedValid = parseJsonLogLine(validAccess)
+      expect(parsedValid?.msg).toBe('GET /api/telemetry → 200 (12.3ms)')
+
+      const invalidAccess = JSON.stringify({
+        msg: 'http_access',
+        method: 'POST',
+        path: '/api/sync',
+        status: 500,
+        duration_ms: 'invalid_duration',
+      })
+      const parsedInvalid = parseJsonLogLine(invalidAccess)
+      expect(parsedInvalid?.msg).toBe('POST /api/sync → 500')
+      expect(parsedInvalid?.msg).not.toContain('NaN')
+    })
   })
 })

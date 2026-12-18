@@ -170,8 +170,9 @@ export function parseJsonLogLine(rawLine: any): LogEntry | null {
     if ((method === 'GET' || method === 'HEAD') && status < 400) {
       isReadOnlyAccess = true
     }
-    const dur = parsed.duration_ms !== undefined && parsed.duration_ms !== null
-      ? ` (${Number(parsed.duration_ms).toFixed(1)}ms)`
+    const durMs = Number(parsed.duration_ms)
+    const dur = Number.isFinite(durMs) && durMs >= 0
+      ? ` (${durMs.toFixed(1)}ms)`
       : ''
     cleanMsg = `${parsed.method} ${parsed.path} → ${status}${dur}`
   }
@@ -345,12 +346,16 @@ export function consolidateRunEntries(entries: LogEntry[], profiles: { id: strin
       msg = isError ? `Deduplication failed${errorType ? ': ' + errorType : ''}` : 'Deduplication complete'
     } else if (isError) {
       msg = `Sync failed${errorType ? ' (' + errorType : ''}${errorEntry?.msg && !errorEntry.msg.startsWith('Sync failed') ? ': ' + errorEntry.msg : ''}${errorType ? ')' : ''}`
-    } else if (filesSynced !== undefined && durationSec !== undefined) {
-      msg = `Sync completed (${filesSynced} ${filesSynced === 1 ? 'file' : 'files'} in ${durationSec.toFixed(1)}s)`
-    } else if (durationSec !== undefined) {
-      msg = `Sync completed in ${durationSec.toFixed(1)}s`
     } else {
-      msg = terminalEntry?.msg || auditEntry?.msg || newest.msg || 'Sync run executed'
+      const durSecNum = Number(durationSec)
+      const hasValidDur = Number.isFinite(durSecNum) && durSecNum >= 0
+      if (filesSynced !== undefined && hasValidDur) {
+        msg = `Sync completed (${filesSynced} ${filesSynced === 1 ? 'file' : 'files'} in ${durSecNum.toFixed(1)}s)`
+      } else if (hasValidDur) {
+        msg = `Sync completed in ${durSecNum.toFixed(1)}s`
+      } else {
+        msg = terminalEntry?.msg || auditEntry?.msg || newest.msg || 'Sync run executed'
+      }
     }
 
     result[i] = {
