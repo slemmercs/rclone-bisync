@@ -63,7 +63,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `dashboard/frontend/src/components/remotes/ModalRemoteWizard.vue`, `ModalCryptWrap.vue`.
   - **Verification**: `npm --prefix dashboard/frontend run test:run && npm --prefix dashboard/frontend run type-check`
 
-- [ ] Task 15: Align Candidate Review Type Models Across Backend and Frontend (FINDING-FE-01, FINDING-FE-07)
+- [x] Task 15: Align Candidate Review Type Models Across Backend and Frontend (FINDING-FE-01, FINDING-FE-07)
   - **Scope**: `internal/models/review.go`, `dashboard/frontend/src/types/models.ts`.
   - **Verification**: `./scripts/check.sh contracts && ./scripts/check.sh frontend -v`
 
@@ -88,6 +88,8 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 - 2026-12-18: Completed Task 12 (Wave 1.4: Enforce Client-Side Path Confinement on Directory Creation — FINDING-FE-16). Implemented `validateDirectoryName` in `useExplorerModals.ts` rejecting path separators (`/`, `\`), directory traversal segments (`..`), control characters, and blank names. Added input-level validation with user-visible feedback in `ModalExplorerMkdir.vue` and defense-in-depth checks in `handleCreateDirectory`. Authored unit tests in `useExplorerModals.test.ts` and `ModalExplorerMkdir.test.ts`. Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
 - 2026-12-18: Completed Task 13 (Wave 1.5: Decouple Log Selection From Involuntary View Redirection — FINDING-FE-27). Removed involuntary calls to `handleJump` from row single-click and keyboard `N`/`P` stepping in `LogDock.vue`. Preserved explicit file exploration navigation via dedicated path chip button click and added row double-click handler. Authored regression test suite in `dashboard/frontend/src/components/LogDock.test.ts`. Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
 - 2026-12-18: Completed Task 14 (Wave 1.6: Clear Plaintext Credentials on Component Dismount — FINDING-FE-22). Implemented explicit credential memory erasure (`clearSecrets()` and `clearSensitiveFields()`) in `ModalCryptWrap.vue` and `ModalRemoteWizard.vue` hooked into `onUnmounted`, modal hide/cancel watchers, and post-dispatch completion handlers. Authored test suite in `dashboard/frontend/src/components/ModalCryptWrap.test.ts` verifying memory erasure on dismount and submission. Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
+- 2026-12-18: Completed Task 15 (Wave 1.7: Align Candidate Review Type Models Across Backend and Frontend — FINDING-FE-01). Realigned `RuleResult`, `ConflictRecommendation`, `ResolutionAction`, and `ReviewSession` type contracts in `dashboard/frontend/src/types/models.ts` with canonical Go backend models in `internal/models/review.go`. Added backend test coverage for JSON serialization in `internal/models/review_test.go`. Verified with `./scripts/check.sh contracts` and `npm --prefix dashboard/frontend run type-check`.
+
 
 
 
