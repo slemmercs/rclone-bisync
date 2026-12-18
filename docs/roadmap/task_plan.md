@@ -43,7 +43,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `dashboard/frontend/src/stores/review.ts`, `dashboard/frontend/src/stores/review.test.ts`.
   - **Verification**: `npm --prefix dashboard/frontend run test:run && ./scripts/check.sh frontend -v`
 
-- [ ] Task 10: Prevent Synthesized Candidate ID Action Black Hole (FINDING-FE-21)
+- [x] Task 10: Prevent Synthesized Candidate ID Action Black Hole (FINDING-FE-21)
   - **Scope**: `dashboard/frontend/src/components/ConflictReviewModal.vue`, `dashboard/frontend/src/components/ConflictReviewModal.test.ts`.
   - **Verification**: `npm --prefix dashboard/frontend run test:run`
 
@@ -83,6 +83,8 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 - 2026-12-18: Completed Task 7 (Audit Pass 5: App Shell, Fleet, Telemetry, Audit & Final Synthesis). Audited `App.vue`, `src/components/fleet/*`, `LogDock.vue`, `TelemetryChart.vue`, `ViewFleet.vue`, `ViewTelemetry.vue`, `ViewTelemetryLedger.vue`, and `ViewAudit.vue`. Added 4 new findings (1 High, 2 Medium, 1 Low: FINDING-FE-27 through FINDING-FE-30) covering involuntary explorer tab navigation on log dock selection, conflicting dual modal visibility sources of truth, direct unauthenticated download links bypassing `client.ts`, and uninitialized duration/latency formatting. Synthesized full 30-finding master architectural audit report and prioritized 4-wave remediation roadmap in `docs/architecture/frontend-code-review.md`. Verified test suite and all 8 quality check stages clean via `./scripts/check.sh all`.
 - 2026-12-18: Completed Task 8 (Integrate Frontend Unit Testing into cmd/check & scripts/check.sh via Option B). Configured npm test scripts in `dashboard/frontend/package.json`. Implemented `checkFrontendTests` in `cmd/check/frontend.go` with zero-node opportunistic skipping when running `all` and strict enforcement when invoking `frontend`/`vitest`. Registered `frontend`/`vitest` stage in `cmd/check/main.go` and integrated as Stage 9 in `runAllStages`. Added unit tests in `cmd/check/main_test.go`. Verified all 9 stages pass cleanly via `./scripts/check.sh all` and `./scripts/check.sh frontend -v`.
 - 2026-12-18: Completed Task 9 (Wave 1.1: Prevent Review Session Destruction on Transient Network Glitch — FINDING-FE-08). Implemented regression test suite in `dashboard/frontend/src/stores/review.test.ts` verifying session retention under network failure. Modified `review.ts:fetchActiveReview` to preserve in-memory session on catch, clearing session exclusively when server explicitly returns `active: false`. Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
+- 2026-12-18: Completed Task 10 (Wave 1.2: Prevent Synthesized Candidate ID Action Black Hole — FINDING-FE-21). Created unit test suite in `dashboard/frontend/src/components/ConflictReviewModal.test.ts` asserting fallback entries render in a read-only preview state. Modified `ConflictReviewModal.vue` to mark telemetry resync entries as `isSynthetic: true`, display an informative preview badge, hide batch triage buttons when only synthetic items exist, and guard `stageCandidateDecision` and `batchDecideResync` from dispatching synthetic IDs without an active server review session. Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
+
 
 
 
