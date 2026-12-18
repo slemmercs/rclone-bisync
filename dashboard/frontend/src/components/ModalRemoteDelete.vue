@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import Dialog from 'primevue/dialog'
 import { useRemotesStore } from '../stores/remotes'
+import { useProfilesStore } from '../stores/profiles'
 
 const props = defineProps<{
   visible: boolean
@@ -15,11 +16,24 @@ const emit = defineEmits<{
 }>()
 
 const remotesStore = useRemotesStore()
+const profilesStore = useProfilesStore()
 const deleting = ref(false)
 const error = ref<string | null>(null)
 
+const normalizeRemote = (name: string) => (name || '').replace(/:+$/, '').trim().toLowerCase()
+
+const boundProfiles = computed(() => {
+  if (!props.remote?.name) return []
+  const target = normalizeRemote(props.remote.name)
+  const descNames = new Set((props.descendants || []).map(d => normalizeRemote(d.name || '')))
+  return (profilesStore.profiles || []).filter(p => {
+    const profRemote = normalizeRemote(p.remote)
+    return profRemote === target || descNames.has(profRemote)
+  })
+})
+
 async function executeDelete() {
-  if (!props.remote?.name) return
+  if (!props.remote?.name || boundProfiles.value.length > 0) return
   deleting.value = true
   error.value = null
   try {
@@ -53,6 +67,11 @@ async function executeDelete() {
         </div>
         <div>
           <h3 class="text-sm font-bold text-white">Delete Storage Remote</h3>
+          <div class="text-[11px] text-slate-400">Irreversible configuration removal</div>
+        </div>
+      </div>
+    </template>
+
     <div v-if="remote" class="bg-carbon-bg border border-carbon-border rounded-xl p-3 space-y-1.5 font-mono text-xs">
       <div class="flex items-center justify-between text-slate-400">
         <span class="text-slate-500">Remote:</span>
@@ -70,14 +89,53 @@ async function executeDelete() {
       </div>
     </div>
 
-    <div class="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl space-y-1 text-xs">
+    <!-- Active Sync Profile Reference Blocking Safeguard (FINDING-FE-24) -->
+    <div
+      v-if="boundProfiles.length > 0"
+      class="p-3.5 bg-rose-950/40 border border-rose-700/60 rounded-xl space-y-2 text-xs font-mono"
+    >
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-1.5 text-rose-300 font-bold uppercase tracking-wider text-[11px]">
+          <i class="pi pi-ban text-rose-400 text-xs"></i>
+          <span>Deletion Blocked: Active Profile Reference</span>
+        </div>
+        <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-900/60 text-rose-300 border border-rose-700/60">
+          {{ boundProfiles.length }} bound profile{{ boundProfiles.length > 1 ? 's' : '' }}
+        </span>
+      </div>
+      <p class="text-[11px] text-rose-100/90 leading-relaxed font-sans">
+        This remote is currently configured as a sync target in {{ boundProfiles.length }} sync profile{{ boundProfiles.length > 1 ? 's' : '' }}.
+        Deleting it will cause recurring sync execution crashes. You must reassign or delete these profiles before removing this remote:
+      </p>
+      <div class="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+        <div
+          v-for="p in boundProfiles"
+          :key="p.id"
+          class="flex items-center justify-between bg-carbon-surface/90 border border-rose-800/40 px-2.5 py-1.5 rounded-lg text-xs"
+        >
+          <div class="flex items-center gap-2 min-w-0">
+            <i class="pi pi-sync text-rose-400 text-[10px]"></i>
+            <span class="text-white font-medium truncate">{{ p.name }}</span>
+            <span class="text-slate-500 font-mono text-[10px] truncate">({{ p.local_path }} &harr; {{ p.remote }})</span>
+          </div>
+          <span
+            class="text-[10px] px-1.5 py-0.5 rounded font-mono uppercase shrink-0"
+            :class="p.enabled ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' : 'bg-slate-700 text-slate-400 border border-slate-600'"
+          >
+            {{ p.enabled ? 'Active' : 'Disabled' }}
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <div v-else class="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl space-y-1 text-xs">
       <p class="font-semibold text-rose-300 flex items-center gap-1.5">
         <i class="pi pi-exclamation-triangle text-rose-400"></i>
         <span>Permanent Removal Safeguard</span>
       </p>
       <p class="leading-relaxed text-[11px] text-slate-300">
         Permanently delete remote <span class="font-bold text-white font-mono">"{{ remote?.name }}"</span>?
-        Active sync profiles referencing this remote will be impacted.
+        This action cannot be undone.
       </p>
     </div>
 
@@ -147,16 +205,13 @@ async function executeDelete() {
       <button
         type="button"
         @click="executeDelete()"
-        :disabled="deleting"
-        class="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+        :disabled="deleting || boundProfiles.length > 0"
+        :title="boundProfiles.length > 0 ? 'Cannot delete remote while bound to active profiles' : undefined"
+        class="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <i v-if="deleting" class="pi pi-spin pi-spinner text-xs"></i>
         <span>{{ deleting ? 'Deleting...' : 'Permanently Delete Remote' }}</span>
       </button>
     </div>
-          <div class="text-[11px] text-slate-400">Irreversible configuration removal</div>
-        </div>
-      </div>
-    </template>
   </Dialog>
 </template>
