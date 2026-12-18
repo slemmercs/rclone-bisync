@@ -1,0 +1,2 @@
+2024/07/20 09:15:30 ERROR : Bisync critical error: checkaccess failed on Path2: RCLONE_TEST missing. Bisync aborted.
+2024/07/20 09:15:30 ERROR : Bisync aborted. Must run --resync to recover.

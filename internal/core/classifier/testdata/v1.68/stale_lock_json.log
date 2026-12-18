@@ -1,0 +1,1 @@
+{"level":"error","msg":"Bisync critical error: Prior lock file found on Path1. Bisync aborted. Must run --resync to recover.","time":"2024-11-12T18:40:01.000000Z"}

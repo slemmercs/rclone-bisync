@@ -47,6 +47,7 @@ betterleaks-report.*
 # Runtime, State, Logs & Advisory Locks
 # ----------------------------------------------------------------------
 *.log
+!**/testdata/**
 *.pid
 *.lock
 *.tmp

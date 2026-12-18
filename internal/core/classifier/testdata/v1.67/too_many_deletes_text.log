@@ -1,0 +1,3 @@
+2024/07/20 09:15:30 INFO  : - Path2             File was deleted                            - images/logo.png
+2024/07/20 09:15:31 ERROR : Bisync critical error: too many deletes (>0%, 2 of 8) on Path2. Run with --force if desired.
+2024/07/20 09:15:31 ERROR : Bisync aborted. Must run --resync to recover.
