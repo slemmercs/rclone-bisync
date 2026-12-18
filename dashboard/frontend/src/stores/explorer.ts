@@ -158,15 +158,8 @@ export const useExplorerStore = defineStore('explorer', () => {
     formData.append('path', path)
     if (profileId) formData.append('profile_id', profileId)
 
-    const res = await fetch('/api/explorer/upload', {
-      method: 'POST',
-      headers: {
-        'X-Dashboard-Request': '1',
-      },
-      body: formData,
-    })
-    const data = await res.json()
-    if (!res.ok || data.status === 'error') {
+    const data = await api.post<any>('/api/explorer/upload', formData)
+    if (data && data.status === 'error') {
       throw new Error(data.error || 'Failed to upload file')
     }
     return data

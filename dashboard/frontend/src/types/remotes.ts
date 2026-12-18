@@ -28,6 +28,7 @@ export interface ProviderCatalogItem {
   prefix?: string
   description?: string
   category: 'popular' | 'cloud' | 'object' | 'protocol' | 'virtual' | 'other'
+  popular?: boolean
   options?: ProviderOption[]
   oauth_supported?: boolean
   supports_oauth?: boolean
@@ -35,8 +36,7 @@ export interface ProviderCatalogItem {
 
 export interface ProviderCatalogResponse {
   providers: ProviderCatalogItem[]
-  categories: Record<string, string[]>
-  popular: string[]
+  categories: string[]
 }
 
 export interface CreateRemotePayload {
