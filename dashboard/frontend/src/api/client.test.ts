@@ -122,4 +122,103 @@ describe('api client', () => {
       }
     })
   })
+
+  describe('request timeout and AbortSignal support (FINDING-FE-04)', () => {
+    it('aborts with ApiError (status 408) when request exceeds custom timeoutMs', async () => {
+      globalThis.fetch = vi.fn().mockImplementation(
+        (_url, init?: RequestInit) =>
+          new Promise((_, reject) => {
+            if (init?.signal) {
+              init.signal.addEventListener('abort', () => {
+                reject(new DOMException('The operation was aborted', 'AbortError'))
+              })
+            }
+          })
+      )
+
+      await expect(
+        api.get('/api/slow-endpoint', { timeoutMs: 50 })
+      ).rejects.toThrow(ApiError)
+
+      try {
+        await api.get('/api/slow-endpoint', { timeoutMs: 50 })
+      } catch (err: any) {
+        expect(err).toBeInstanceOf(ApiError)
+        expect(err.status).toBe(408)
+        expect(err.message).toContain('timed out')
+      }
+    })
+
+    it('honors caller AbortSignal and aborts immediately', async () => {
+      const controller = new AbortController()
+
+      globalThis.fetch = vi.fn().mockImplementation(
+        (_url, init?: RequestInit) =>
+          new Promise((_, reject) => {
+            if (init?.signal) {
+              init.signal.addEventListener('abort', () => {
+                const domErr = new DOMException('User aborted request', 'AbortError')
+                reject(domErr)
+              })
+            }
+          })
+      )
+
+      const requestPromise = api.get('/api/cancellable', { signal: controller.signal })
+      controller.abort()
+
+      await expect(requestPromise).rejects.toThrowError(/aborted/)
+    })
+
+    it('cleans up timeout timer on prompt successful response', async () => {
+      const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout')
+
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+
+      const res = await api.get('/api/fast', { timeoutMs: 5000 })
+      expect(res).toEqual({ ok: true })
+      expect(clearTimeoutSpy).toHaveBeenCalled()
+    })
+
+    it('does not set timeout when timeoutMs is 0', async () => {
+      const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
+
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ infinite: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+
+      const res = await api.get('/api/stream', { timeoutMs: 0 })
+      expect(res).toEqual({ infinite: true })
+      // No timeout timer scheduled for timeoutMs = 0
+      expect(setTimeoutSpy).not.toHaveBeenCalled()
+    })
+
+    it('passes custom headers when mixed with timeout options', async () => {
+      let capturedHeaders: Headers | null = null
+      globalThis.fetch = vi.fn().mockImplementation(async (_url, init) => {
+        capturedHeaders = init?.headers as Headers
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      })
+
+      await api.get('/api/custom-headers', {
+        headers: { 'X-Custom-Token': 'secret-123' },
+        timeoutMs: 3000,
+      })
+
+      expect(capturedHeaders).not.toBeNull()
+      expect(capturedHeaders!.get('X-Custom-Token')).toBe('secret-123')
+      expect(capturedHeaders!.get('X-Dashboard-Request')).toBe('1')
+    })
+  })
 })
