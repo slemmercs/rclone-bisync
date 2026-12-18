@@ -10,6 +10,7 @@ import { useTelemetryStore } from '../stores/telemetry'
 import { useReviewStore } from '../stores/review'
 import { useAppStore } from '../stores/app'
 import { useToastNotification } from '../composables/useToastNotification'
+import { formatLatencyMs } from '../composables/useFormatters'
 import type { Profile } from '../types/models'
 import type { SyncFSMState } from '../types/fsm'
 import type { StatusFilterType, FleetStatusPill, FleetProfileSyncEvent } from '../types/fleet'
@@ -175,7 +176,7 @@ async function handleSync(event: FleetProfileSyncEvent) {
         </div>
         <div class="flex items-center gap-3 font-mono text-[11px] text-carbon-400">
           <span>Speed: <strong class="text-electric-300">{{ telemetryStore.transferStats?.speed_str || '0 B/s' }}</strong></span>
-          <span>Latency: <strong class="text-purple-300">{{ telemetryStore.telemetry?.daemon_health?.response_time_ms ? telemetryStore.telemetry.daemon_health.response_time_ms.toFixed(1) + 'ms' : '0ms' }}</strong></span>
+          <span>Latency: <strong class="text-purple-300">{{ formatLatencyMs(telemetryStore.telemetry?.daemon_health?.response_time_ms, 1, '0ms') }}</strong></span>
           <span>Status: <strong class="text-carbon-200">{{ telemetryStore.daemonHealthy ? 'ONLINE' : 'STANDBY' }}</strong></span>
           <button
             type="button"

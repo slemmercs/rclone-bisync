@@ -4,6 +4,7 @@ import Dialog from 'primevue/dialog'
 import { useProfilesStore } from '../stores/profiles'
 import { useRemotesStore } from '../stores/remotes'
 import type { Profile, ProfileVersion } from '../types/models'
+import { splitExcludePatterns } from '../utils/globUtils'
 import ModalProfileDelete from './ModalProfileDelete.vue'
 import ProfileListTab from './profiles/ProfileListTab.vue'
 import ProfileFormTab from './profiles/ProfileFormTab.vue'
@@ -154,10 +155,7 @@ async function handleSaveProfile(p: Partial<Profile>, excludeInput: string) {
   if (p.remote_path) {
     p.remote_path = p.remote_path.replace(/^:+/, '').trim()
   }
-  p.exclude_patterns = excludeInput
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
+  p.exclude_patterns = splitExcludePatterns(excludeInput)
 
   if (p.safety) {
     const pct = Number(p.safety.max_delete_percent ?? 10)

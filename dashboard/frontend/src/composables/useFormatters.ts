@@ -3,7 +3,7 @@
  */
 
 export function formatBytes(bytes?: number | null, decimals: number = 1): string {
-  if (bytes === undefined || bytes === null || isNaN(bytes) || bytes < 0) return '--'
+  if (bytes === undefined || bytes === null || !Number.isFinite(bytes) || bytes < 0) return '--'
   if (bytes === 0) return '0 B'
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
   const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
@@ -13,12 +13,12 @@ export function formatBytes(bytes?: number | null, decimals: number = 1): string
 }
 
 export function formatSpeed(bytesPerSec?: number | null, decimals: number = 1): string {
-  if (bytesPerSec === undefined || bytesPerSec === null || isNaN(bytesPerSec) || bytesPerSec <= 0) return '0 B/s'
+  if (bytesPerSec === undefined || bytesPerSec === null || !Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return '0 B/s'
   return `${formatBytes(bytesPerSec, decimals)}/s`
 }
 
 export function formatDuration(seconds?: number | null): string {
-  if (seconds === undefined || seconds === null || isNaN(seconds) || seconds <= 0) return '0s'
+  if (seconds === undefined || seconds === null || !Number.isFinite(seconds) || seconds <= 0) return '0s'
   const secs = Math.floor(seconds)
   const d = Math.floor(secs / 86400)
   const h = Math.floor((secs % 86400) / 3600)
@@ -30,6 +30,11 @@ export function formatDuration(seconds?: number | null): string {
   if (m > 0) parts.push(`${m}m`)
   if (s > 0 || parts.length === 0) parts.push(`${s}s`)
   return parts.join(' ')
+}
+
+export function formatLatencyMs(ms?: number | null, decimals: number = 1, fallback: string = '--'): string {
+  if (ms === undefined || ms === null || !Number.isFinite(ms) || ms < 0) return fallback
+  return `${Number(ms).toFixed(decimals)}ms`
 }
 
 export function formatDate(iso?: string | Date | number | null, fallback: string = 'Never'): string {
@@ -85,6 +90,7 @@ export function useFormatters() {
     formatBytes,
     formatSpeed,
     formatDuration,
+    formatLatencyMs,
     formatDate,
     formatShortDate,
     formatRelativeTime,

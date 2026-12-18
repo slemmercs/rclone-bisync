@@ -101,6 +101,22 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `dashboard/frontend/src/views/ViewAudit.vue`, `api/client.ts`, test.
   - **Verification**: `npm --prefix dashboard/frontend test && ./scripts/check.sh all`
 
+- [x] Task 24: Robust Number, Duration, Latency & Fractional Byte Formatting (FINDING-FE-19, FINDING-FE-30, FINDING-FE-06)
+  - **Scope**: `dashboard/frontend/src/composables/useFormatters.ts`, `ViewFleet.vue`, `ViewTelemetryLedger.vue`, `utils/logClustering.ts`, `useFormatters.test.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend test`
+
+- [x] Task 25: Explorer Module Interface Deduplication (FINDING-FE-20)
+  - **Scope**: `dashboard/frontend/src/types/explorer.ts`, `dashboard/frontend/src/composables/useExplorerPanes.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend run type-check && npm --prefix dashboard/frontend test`
+
+- [x] Task 26: Brace-Aware Glob Pattern Splitter for Profile Excludes (FINDING-FE-25)
+  - **Scope**: `dashboard/frontend/src/utils/globUtils.ts`, `globUtils.test.ts`, `ProfileFormTab.vue`.
+  - **Verification**: `npm --prefix dashboard/frontend test`
+
+- [x] Task 27: FSM State Synchronization on Conflict Review Modal Dismissal (FINDING-FE-26)
+  - **Scope**: `dashboard/frontend/src/components/ConflictReviewModal.vue`, `stores/fsm.ts`, test.
+  - **Verification**: `npm --prefix dashboard/frontend test && ./scripts/check.sh all`
+
 ## Status Updates
 
 - 2026-12-18: Initialized branch `audit/frontend-adversarial-review` from `main`. Drafted implementation plan and task execution plan for Option 1 (audit-first master report) and Vitest frontend unit testing harness.
@@ -127,6 +143,10 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 - 2026-12-18: Completed Task 21 (Wave 2.5: Unify Modal Visibility Single Source of Truth — FINDING-FE-28). Eliminated split dual refs (`showReviewModal`, `showProfilesModal`) in `dashboard/frontend/src/App.vue`, binding `ConflictReviewModal` and `ProfileManagerModal` visibility strictly and exclusively to `reviewStore` (`modalOpen`, `openModal`, `closeModal`) and `profilesStore` (`profileManagerOpen`, `openProfileManager`, `closeProfileManager`). Authored comprehensive unit tests in `src/App.test.ts` verifying store synchronization and cross-modal wizard transitions (65 passing unit tests across 15 suites). Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
 - 2026-12-18: Completed Task 22 (Wave 2.6: Remote Deletion Safeguards Against Active Sync Profiles — FINDING-FE-24). Added reactive cascade checks in `dashboard/frontend/src/components/ModalRemoteDelete.vue` against `profilesStore.profiles` for target remotes and descendant overlay references, rendering a blocking safeguard banner and disabling deletion until profiles are detached or reassigned. Fixed Dialog slot structuring and authored test suite in `ModalRemoteDelete.test.ts` verifying unblocked deletion, direct and descendant profile blocking, and error handling (69 passing unit tests across 16 suites). Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
 - 2026-12-18: Completed Task 23 (Wave 2.7: Authenticated & Resilient Audit Export Downloads — FINDING-FE-29). Exposed authenticated `downloadBlob` in `dashboard/frontend/src/api/client.ts` guaranteeing CSRF tokens and error trapping with ephemeral URL cleanup. Refactored direct export download anchors in `ViewAudit.vue` to use authenticated blob streams and toast notifications. Authored unit tests in `src/api/client.test.ts` and `src/views/ViewAudit.test.ts` (74 passing unit tests across 17 suites). Re-built dist assets and verified all 8 quality check stages clean via `./scripts/check.sh all`.
+- 2026-12-18: Completed Task 24 (Wave 3.1: Robust Number, Duration, Latency & Fractional Byte Formatting — FINDING-FE-19, FINDING-FE-30, FINDING-FE-06). Fixed fractional byte formatting in `useFormatters.ts:formatBytes` preventing negative index underflow when `0 < bytes < 1`. Added `formatLatencyMs` with `Number.isFinite` validation, eliminating `"NaNms"` during uninitialized engine metrics. Standardized duration formatting in `ViewFleet.vue` and `logClustering.ts`. Authored unit tests in `useFormatters.test.ts` and `logClustering.test.ts` (87 passing unit tests across 18 suites). Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
+- 2026-12-18: Completed Task 25 (Wave 3.2: Explorer Module Interface Deduplication — FINDING-FE-20). Deduplicated handcrafted explorer contract interfaces (`FilePreviewResponse`, `CompareItemRequest`, `CompareItemResult`, `FileCompareResponse`, `CopyRequest`, `CopyResponse`, `MoveRequest`, `MoveResponse`, `MkdirRequest`, `MkdirResponse`, `DeleteRequest`, `DeleteResponse`) in `types/explorer.ts` by directly re-exporting canonical models from `models.gen.ts`. Consolidated `CompareSelectItem` into `types/explorer.ts` and re-exported via `stores/explorer.ts`. Verified with `npm --prefix dashboard/frontend run type-check`, `npm --prefix dashboard/frontend test`, and `./scripts/check.sh contracts -v`.
+- 2026-12-18: Completed Task 26 (Wave 3.3: Brace-Aware Glob Pattern Splitter for Profile Excludes — FINDING-FE-25). Implemented `splitExcludePatterns` in `src/utils/globUtils.ts` with escape-sequence and curly brace depth tracking, preventing rclone brace expansions (e.g., `*.{jpg,png}`) from being fragmented into broken globs. Replaced naive `.split(',')` in `ProfileFormTab.vue`, `ProfileManagerModal.vue`, and `FilterSimulatorPanel.vue`. Added unit test suite in `src/utils/globUtils.test.ts` (10 test cases, 97 passing unit tests across 19 suites). Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
+- 2026-12-18: Completed Task 27 (Wave 3.4: FSM State Synchronization on Conflict Review Modal Dismissal — FINDING-FE-26). Implemented `dismissSession` in `src/stores/review.ts` calling `/api/review/dismiss` and cleanly transitioning `fsmStore` to `IDLE`. Wired `handleDismiss` and defensive FSM state resets into `ConflictReviewModal.vue` and `App.vue` (`@dismiss`). Added unit test suites in `ConflictReviewModal.test.ts` and `stores/review.test.ts` (101 passing unit tests across 19 suites). Verified via `npm --prefix dashboard/frontend test` and all 8 quality check stages clean via `./scripts/check.sh all`.
 
 
 

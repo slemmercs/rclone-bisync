@@ -4,6 +4,7 @@ import Dialog from 'primevue/dialog'
 import { useReviewStore } from '../stores/review'
 import { useTelemetryStore } from '../stores/telemetry'
 import { useProfilesStore } from '../stores/profiles'
+import { useFSMStore } from '../stores/fsm'
 import { useToastNotification } from '../composables/useToastNotification'
 import type { ActionDecision, ConflictCandidate, DeletionCandidate } from '../types/models'
 
@@ -14,11 +15,13 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:visible', value: boolean): void
+  (e: 'dismiss'): void
 }>()
 
 const reviewStore = useReviewStore()
 const telemetryStore = useTelemetryStore()
 const profilesStore = useProfilesStore()
+const fsmStore = useFSMStore()
 const toast = useToastNotification()
 
 const activeTab = ref<'conflicts' | 'deletions' | 'resync'>(props.initialTab || 'conflicts')
@@ -245,6 +248,10 @@ async function handleAuthorizeForceSync() {
   try {
     const profileId = profilesStore.selectedProfileId
     await telemetryStore.authorizeForceSync(profileId || undefined)
+    const targetProfileId = profileId || fsmStore.activeProfileId
+    if (fsmStore.currentState === 'REVIEW_REQUIRED') {
+      fsmStore.transitionState(targetProfileId, 'IDLE', 'force sync authorized')
+    }
     toast.success('Sync authorized with --force flag', 'Deletion Override')
     close()
   } catch (err: any) {
@@ -265,8 +272,32 @@ async function executeResolutions() {
   }
 }
 
+async function handleDismiss() {
+  try {
+    if (session.value?.id) {
+      await reviewStore.dismissSession(session.value.id)
+      toast.info('Review session dismissed.', 'Review Dismissed')
+    } else {
+      if (fsmStore.currentState === 'REVIEW_REQUIRED') {
+        fsmStore.transitionState(fsmStore.activeProfileId, 'IDLE', 'review dismissed by operator')
+      }
+    }
+    emit('dismiss')
+    close()
+  } catch (err: any) {
+    toast.error(err?.message || 'Failed to dismiss review session', 'Dismiss Error')
+  }
+}
+
 function close() {
   confirmingExecution.value = false
+  if (
+    !session.value &&
+    !telemetryStore.hasPendingDeletions &&
+    fsmStore.currentState === 'REVIEW_REQUIRED'
+  ) {
+    fsmStore.transitionState(fsmStore.activeProfileId, 'IDLE', 'no active review session')
+  }
   emit('update:visible', false)
 }
 
@@ -815,7 +846,7 @@ function getRiskTierClass(risk?: string) {
       <div class="border-t border-carbon-800 pt-3 flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
-          @click="close"
+          @click="handleDismiss"
           class="px-3 py-1.5 rounded-lg bg-carbon-850 hover:bg-carbon-800 text-carbon-300 text-xs font-semibold cursor-pointer transition-colors"
         >
           Dismiss

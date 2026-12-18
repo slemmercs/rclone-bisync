@@ -153,6 +153,29 @@ export const useReviewStore = defineStore('review', () => {
     }
   }
 
+  async function dismissSession(sessionId?: string): Promise<void> {
+    const targetSessionId = sessionId || session.value?.id
+    loading.value = true
+    error.value = null
+    const fsmStore = useFSMStore()
+    const targetProfileId = session.value?.profile_id || fsmStore.activeProfileId
+    try {
+      if (targetSessionId) {
+        await api.post('/api/review/dismiss', {
+          session_id: targetSessionId,
+        })
+      }
+    } catch (e: any) {
+      console.warn('Error dismissing review session on server:', e)
+    } finally {
+      session.value = null
+      if (targetProfileId && fsmStore.currentState === 'REVIEW_REQUIRED') {
+        fsmStore.transitionState(targetProfileId, 'IDLE', 'review session dismissed')
+      }
+      loading.value = false
+    }
+  }
+
   function openModal(profileId?: string, tab: 'conflicts' | 'deletions' | 'resync' = 'conflicts') {
     activeTab.value = tab
     modalOpen.value = true
@@ -161,6 +184,10 @@ export const useReviewStore = defineStore('review', () => {
 
   function closeModal() {
     modalOpen.value = false
+    const fsmStore = useFSMStore()
+    if (!session.value && fsmStore.currentState === 'REVIEW_REQUIRED') {
+      fsmStore.transitionState(fsmStore.activeProfileId, 'IDLE', 'modal closed without active session')
+    }
   }
 
   if (typeof window !== 'undefined') {
@@ -181,6 +208,7 @@ export const useReviewStore = defineStore('review', () => {
     allResolved,
     openModal,
     closeModal,
+    dismissSession,
     fetchActiveReview,
     stageDecision,
     applyDecisions,

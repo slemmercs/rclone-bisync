@@ -116,6 +116,7 @@ onUnmounted(() => {
       :visible="reviewStore.modalOpen"
       :initial-tab="reviewStore.activeTab"
       @update:visible="(val) => { if (!val) reviewStore.closeModal(); else reviewStore.modalOpen = true }"
+      @dismiss="reviewStore.closeModal()"
     />
     <ProfileManagerModal
       :visible="profilesStore.profileManagerOpen"

@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useRemotesStore } from '../../stores/remotes'
 import type { Profile } from '../../types/models'
 import { PROVIDER_OPTIONS_SCHEMA, type ProviderOptionSchema } from '../../data/provider-options-schema'
+import { splitExcludePatterns } from '../../utils/globUtils'
 import FlagsBuilder from '../FlagsBuilder.vue'
 import FilterSimulatorPanel from './FilterSimulatorPanel.vue'
 
@@ -403,7 +404,7 @@ function handleSave() {
     <FilterSimulatorPanel
       v-if="showFilterSimulator"
       :profile-id="editingProfile.id || 'default'"
-      :initial-excludes="excludeInput.split(',').map((s) => s.trim()).filter(Boolean)"
+      :initial-excludes="splitExcludePatterns(excludeInput)"
     />
 
     <!-- Dynamic Target Provider Options (Tier 1 Providers) -->
