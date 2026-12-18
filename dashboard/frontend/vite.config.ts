@@ -1,3 +1,4 @@
+/// <reference types="vitest" />
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { fileURLToPath, URL } from 'node:url'
@@ -9,6 +10,10 @@ const devPort = Number(process.env.VITE_PORT) || 5173
 export default defineConfig({
   base: './',
   plugins: [vue()],
+  test: {
+    environment: 'happy-dom',
+    globals: true,
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url))

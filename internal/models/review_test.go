@@ -112,6 +112,52 @@ func TestWALEntry_JSON(t *testing.T) {
 	}
 }
 
+func TestConflictRecommendation_JSON(t *testing.T) {
+	rec := ConflictRecommendation{
+		SuggestedAction: "keep-remote",
+		Confidence:      0.85,
+		Risk:            "LOW",
+		PrimaryReason:   "Remote file was continuously updated",
+		EvaluatedRules: []RuleResult{
+			{
+				RuleName: "TimestampRecencyAnalyzer",
+				Action:   "keep-remote",
+				Score:    0.8,
+				Weight:   1.0,
+				Risk:     "LOW",
+				Reason:   "Remote is newer",
+				Matched:  true,
+			},
+		},
+	}
+
+	data, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatalf("failed to marshal ConflictRecommendation: %v", err)
+	}
+
+	var decoded ConflictRecommendation
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("failed to unmarshal ConflictRecommendation: %v", err)
+	}
+
+	if decoded.SuggestedAction != "keep-remote" {
+		t.Errorf("expected suggested_action keep-remote, got %s", decoded.SuggestedAction)
+	}
+	if decoded.Confidence != 0.85 {
+		t.Errorf("expected confidence 0.85, got %f", decoded.Confidence)
+	}
+	if decoded.Risk != "LOW" {
+		t.Errorf("expected risk LOW, got %s", decoded.Risk)
+	}
+	if len(decoded.EvaluatedRules) != 1 || decoded.EvaluatedRules[0].RuleName != "TimestampRecencyAnalyzer" {
+		t.Errorf("unexpected evaluated_rules: %+v", decoded.EvaluatedRules)
+	}
+	if decoded.EvaluatedRules[0].Action != "keep-remote" || decoded.EvaluatedRules[0].Score != 0.8 {
+		t.Errorf("unexpected rule fields: %+v", decoded.EvaluatedRules[0])
+	}
+}
+
 func TestDTOs_JSON(t *testing.T) {
 	req := StageDecisionRequest{
 		CandidateID: "cand-1",

@@ -21,7 +21,7 @@ const telemetryStore = useTelemetryStore()
 const profilesStore = useProfilesStore()
 const toast = useToastNotification()
 
-const activeTab = ref<'conflicts' | 'deletions' | 'resync'>('conflicts')
+const activeTab = ref<'conflicts' | 'deletions' | 'resync'>(props.initialTab || 'conflicts')
 const searchQuery = ref<string>('')
 const confirmingExecution = ref<boolean>(false)
 const authorizingForce = ref<boolean>(false)
@@ -35,7 +35,8 @@ watch(
   () => props.initialTab,
   (tab) => {
     if (tab) activeTab.value = tab
-  }
+  },
+  { immediate: true }
 )
 
 watch(
@@ -83,16 +84,16 @@ const normalDeletions = computed<DeletionCandidate[]>(() => {
 })
 
 // Resync items
-const resyncItems = computed<Array<{ id: string; name: string; path: string; type: 'conflict' | 'deletion'; decision?: ActionDecision; size?: number; recommendation?: any }>>(() => {
-  const list: Array<{ id: string; name: string; path: string; type: 'conflict' | 'deletion'; decision?: ActionDecision; size?: number; recommendation?: any }> = []
+const resyncItems = computed<Array<{ id: string; name: string; path: string; type: 'conflict' | 'deletion'; decision?: ActionDecision; size?: number; recommendation?: any; isSynthetic?: boolean }>>(() => {
+  const list: Array<{ id: string; name: string; path: string; type: 'conflict' | 'deletion'; decision?: ActionDecision; size?: number; recommendation?: any; isSynthetic?: boolean }> = []
   for (const c of session.value?.conflicts || []) {
     if (isResyncBaseline.value || c.condition === 'RESYNC_BASELINE') {
-      list.push({ id: c.id, name: c.name || c.path, path: c.path, type: 'conflict', decision: c.decision, size: c.local_size || c.remote_size, recommendation: c.recommendation })
+      list.push({ id: c.id, name: c.name || c.path, path: c.path, type: 'conflict', decision: c.decision, size: c.local_size || c.remote_size, recommendation: c.recommendation, isSynthetic: false })
     }
   }
   for (const d of session.value?.deletions || []) {
     if (isResyncBaseline.value || d.condition === 'RESYNC_BASELINE') {
-      list.push({ id: d.id, name: d.name || d.path, path: d.path, type: 'deletion', decision: d.decision, size: d.size, recommendation: d.recommendation })
+      list.push({ id: d.id, name: d.name || d.path, path: d.path, type: 'deletion', decision: d.decision, size: d.size, recommendation: d.recommendation, isSynthetic: false })
     }
   }
 
@@ -104,10 +105,15 @@ const resyncItems = computed<Array<{ id: string; name: string; path: string; typ
         name: f.split('/').pop() || f,
         path: f,
         type: 'conflict',
+        isSynthetic: true,
       })
     }
   }
   return list
+})
+
+const hasSyntheticResync = computed<boolean>(() => {
+  return resyncItems.value.some((r) => r.isSynthetic)
 })
 
 // Search filtered lists
@@ -181,6 +187,10 @@ function toggleSelectAllResync() {
 }
 
 async function stageCandidateDecision(type: 'deletion' | 'conflict', id: string, decision: ActionDecision) {
+  if (id.startsWith('resync-file-') || !session.value) {
+    toast.warn('Cannot stage decisions on preview items without an active server review session.', 'Session Required')
+    return
+  }
   await reviewStore.stageDecision(type, id, decision)
 }
 
@@ -207,9 +217,13 @@ async function batchDecideDeletions(decision: ActionDecision) {
 }
 
 async function batchDecideResync(decision: ActionDecision) {
-  const targets = selectedResyncIds.value.size > 0
+  if (!session.value || hasSyntheticResync.value) {
+    toast.warn('Cannot stage decisions on preview items without an active server review session.', 'Session Required')
+    return
+  }
+  const targets = (selectedResyncIds.value.size > 0
     ? resyncItems.value.filter((r) => selectedResyncIds.value.has(r.id))
-    : resyncItems.value
+    : resyncItems.value).filter((r) => !r.isSynthetic)
 
   for (const r of targets) {
     await reviewStore.stageDecision(r.type, r.id, decision)
@@ -693,8 +707,14 @@ function getRiskTierClass(risk?: string) {
           </div>
         </div>
 
+        <!-- Warning banner if synthetic preview items -->
+        <div v-if="hasSyntheticResync" class="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg text-xs text-amber-300 flex items-center gap-2">
+          <i class="pi pi-info-circle text-amber-400 shrink-0"></i>
+          <span>Previewing pending deletions from telemetry. Items are read-only until an active review session is initialized.</span>
+        </div>
+
         <!-- Multi-select Bar for Resync -->
-        <div v-if="resyncItems.length > 0" class="flex flex-wrap items-center justify-between gap-2 p-2 bg-carbon-950 rounded-lg border border-carbon-800 text-[11px]">
+        <div v-if="resyncItems.length > 0 && !hasSyntheticResync" class="flex flex-wrap items-center justify-between gap-2 p-2 bg-carbon-950 rounded-lg border border-carbon-800 text-[11px]">
           <div class="flex items-center gap-2">
             <input
               type="checkbox"
@@ -735,6 +755,7 @@ function getRiskTierClass(risk?: string) {
             <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div class="flex items-start gap-2.5 min-w-0 flex-1">
                 <input
+                  v-if="!r.isSynthetic"
                   type="checkbox"
                   :checked="selectedResyncIds.has(r.id)"
                   @change="toggleSelect(selectedResyncIds, r.id)"
@@ -757,7 +778,12 @@ function getRiskTierClass(risk?: string) {
                 </div>
               </div>
 
-              <div class="flex items-center gap-1.5 shrink-0 font-mono text-[11px]">
+              <div v-if="r.isSynthetic" class="flex items-center shrink-0">
+                <span class="preview-only-badge px-2 py-1 rounded bg-carbon-900 border border-amber-500/30 text-[10px] text-amber-400 font-mono flex items-center gap-1">
+                  <i class="pi pi-eye text-[9px]"></i> Preview Only
+                </span>
+              </div>
+              <div v-else class="flex items-center gap-1.5 shrink-0 font-mono text-[11px]">
                 <button
                   type="button"
                   @click="stageCandidateDecision(r.type, r.id, 'keep-local')"

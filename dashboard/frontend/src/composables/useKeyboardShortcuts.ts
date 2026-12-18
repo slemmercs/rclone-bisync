@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted } from 'vue'
+import { getCurrentInstance, onMounted, onUnmounted } from 'vue'
 import { useAppStore } from '../stores/app'
 import { useLogsStore } from '../stores/logs'
 import { useHelpStore } from '../stores/help'
@@ -11,6 +11,49 @@ export interface KeyboardShortcutHandlers {
   onOpenReview?: () => void
 }
 
+/**
+ * Checks whether the event target or its surrounding context is an interactive
+ * text or form control (native inputs, ARIA widgets, contenteditable, or PrimeVue wrappers).
+ */
+export function isEditableContext(target: EventTarget | null): boolean {
+  if (!target || !(target instanceof Element)) {
+    return false
+  }
+
+  const htmlEl = target as HTMLElement
+  if (htmlEl.isContentEditable) {
+    return true
+  }
+
+  const tag = htmlEl.tagName?.toLowerCase() || ''
+  if (['input', 'textarea', 'select'].includes(tag)) {
+    return true
+  }
+
+  const editSelector = [
+    'input',
+    'textarea',
+    'select',
+    '[contenteditable="true"]',
+    '[role="combobox"]',
+    '[role="textbox"]',
+    '[role="searchbox"]',
+    '[role="spinbutton"]',
+    '.p-inputtext',
+    '.p-dropdown',
+    '.p-multiselect',
+    '.p-autocomplete',
+    '.p-inputnumber',
+    '.p-inputwrapper',
+  ].join(', ')
+
+  if (typeof htmlEl.closest === 'function' && htmlEl.closest(editSelector)) {
+    return true
+  }
+
+  return false
+}
+
 export function useKeyboardShortcuts(handlers?: KeyboardShortcutHandlers) {
   const appStore = useAppStore()
   const logsStore = useLogsStore()
@@ -20,8 +63,7 @@ export function useKeyboardShortcuts(handlers?: KeyboardShortcutHandlers) {
 
   function handleKeyDown(e: KeyboardEvent) {
     const target = e.target as HTMLElement | null
-    const tag = target?.tagName?.toLowerCase() || ''
-    const isEditing = tag === 'input' || tag === 'textarea' || tag === 'select' || !!target?.isContentEditable
+    const isEditing = isEditableContext(target)
 
     // Alt + P: Toggle telemetry polling (global, even inside inputs)
     if (e.altKey && (e.key === 'p' || e.key === 'P')) {
@@ -135,13 +177,15 @@ export function useKeyboardShortcuts(handlers?: KeyboardShortcutHandlers) {
     }
   }
 
-  onMounted(() => {
-    window.addEventListener('keydown', handleKeyDown)
-  })
+  if (getCurrentInstance()) {
+    onMounted(() => {
+      window.addEventListener('keydown', handleKeyDown)
+    })
 
-  onUnmounted(() => {
-    window.removeEventListener('keydown', handleKeyDown)
-  })
+    onUnmounted(() => {
+      window.removeEventListener('keydown', handleKeyDown)
+    })
+  }
 
   return {
     handleKeyDown,

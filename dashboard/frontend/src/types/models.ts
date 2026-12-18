@@ -287,20 +287,43 @@ export type ActionDecision =
   | 'skip'
 
 export interface RuleResult {
-  rule_id: string
-  confidence: number
-  risk_tier: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
-  suggested_action: ActionDecision
+  rule_name: string
+  action: ActionDecision | string
+  score?: number
+  weight?: number
+  risk: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | string
   reason: string
+  matched?: boolean
+  // Backward-compatibility and convenience aliases:
+  rule_id?: string
+  confidence?: number
+  risk_tier?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | string
+  suggested_action?: ActionDecision | string
 }
 
 export interface ConflictRecommendation {
-  suggested_action: ActionDecision
+  suggested_action: ActionDecision | string
   confidence: number
-  risk?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
-  risk_tier?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
+  risk: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | string
   primary_reason: string
+  evaluated_rules: RuleResult[]
+  // Backward-compatibility and convenience aliases:
+  risk_tier?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | string
   rule_evaluations?: RuleResult[]
+}
+
+export interface ResolutionAction {
+  id: string
+  session_id: string
+  type: ActionDecision | string
+  item_path: string
+  is_dir: boolean
+  status: 'pending' | 'completed' | 'failed' | 'rolled_back' | string
+  backup_path?: string
+  backup_side?: 'local' | 'remote' | string
+  target_side?: 'local' | 'remote' | string
+  executed_at?: string
+  error?: string
 }
 
 export interface DeletionCandidate {
@@ -351,11 +374,15 @@ export interface ReviewSession {
   id: string
   profile_id?: string
   status: ReviewSessionStatus
-  condition: string
+  condition?: string
   message: string
   deletions: DeletionCandidate[]
   conflicts: ConflictCandidate[]
+  actions?: ResolutionAction[]
+  confirmation_token?: string
   resync_confirmation_token?: string
+  zero_delta?: boolean
+  origin_error?: string
   created_at: string
   updated_at: string
 }

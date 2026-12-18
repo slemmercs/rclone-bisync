@@ -15,6 +15,35 @@ export interface UseExplorerModalsOptions {
   setSelectedItem: (pane: 'left' | 'right', item: BrowseItem) => void
 }
 
+/**
+ * Validates a single directory name to enforce client-side path confinement.
+ * Forbids path separators, traversal sequences ('..'), control characters, and empty names.
+ */
+export function validateDirectoryName(name: string): { valid: boolean; error?: string } {
+  const trimmed = name?.trim() || ''
+  if (!trimmed) {
+    return { valid: false, error: 'Directory name cannot be empty.' }
+  }
+
+  if (trimmed === '.' || trimmed === '..') {
+    return { valid: false, error: 'Directory name cannot be "." or "..".' }
+  }
+
+  if (trimmed.includes('/') || trimmed.includes('\\')) {
+    return { valid: false, error: 'Directory name cannot contain path separators ("/" or "\\").' }
+  }
+
+  if (trimmed.includes('..')) {
+    return { valid: false, error: 'Directory name cannot contain path traversal segments ("..").' }
+  }
+
+  if (/[\x00-\x1f\x7f]/.test(trimmed)) {
+    return { valid: false, error: 'Directory name contains invalid control characters.' }
+  }
+
+  return { valid: true }
+}
+
 export function useExplorerModals(options: UseExplorerModalsOptions) {
   const explorerStore = useExplorerStore()
   const toast = useToastNotification()
@@ -152,8 +181,15 @@ export function useExplorerModals(options: UseExplorerModalsOptions) {
   }
 
   async function handleCreateDirectory(dirName: string) {
+    const validation = validateDirectoryName(dirName)
+    if (!validation.valid) {
+      mkdirError.value = validation.error || 'Invalid directory name'
+      return
+    }
+
+    const cleanName = dirName.trim()
     const base = mkdirTargetRemotePath.value
-    const fullPath = base ? `${base.replace(/\/+$/, '')}/${dirName}` : dirName
+    const fullPath = base ? `${base.replace(/\/+$/, '')}/${cleanName}` : cleanName
     mkdirLoading.value = true
     mkdirError.value = null
 

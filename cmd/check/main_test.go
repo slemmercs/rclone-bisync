@@ -345,5 +345,58 @@ func TestParseConfigWithEnv(t *testing.T) {
 			t.Fatalf("expected checkContracts to pass on repo contracts, got: %v", err)
 		}
 	})
+	t.Run("stage frontend and vitest positional", func(t *testing.T) {
+		for _, stage := range []string{"frontend", "vitest"} {
+			cfg, isHelp, err := parseConfigWithEnv([]string{stage, "-v"}, noEnv)
+			if err != nil || isHelp {
+				t.Fatalf("unexpected err: %v or isHelp: %v for stage %s", err, isHelp, stage)
+			}
+			if cfg.Stage != stage || !cfg.Verbose {
+				t.Errorf("expected Stage=%s, Verbose=true, got %+v", stage, cfg)
+			}
+		}
+	})
+}
 
+func TestCheckFrontendTests_OpportunisticSkip(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	// 1. Missing frontend directory with required=false should gracefully skip (return nil)
+	if err := checkFrontendTests(tmpDir, false, false); err != nil {
+		t.Fatalf("expected nil error for missing frontend directory when required=false, got: %v", err)
+	}
+
+	// 2. Missing node_modules in existing dashboard/frontend with required=false should skip
+	frontendDir := filepath.Join(tmpDir, "dashboard", "frontend")
+	if err := os.MkdirAll(frontendDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkFrontendTests(tmpDir, false, false); err != nil {
+		t.Fatalf("expected nil error for missing node_modules when required=false, got: %v", err)
+	}
+
+	// 3. When required=true, missing node_modules should return a clear error
+	if err := checkFrontendTests(tmpDir, false, true); err == nil {
+		t.Fatalf("expected error when required=true on missing node_modules, got nil")
+	} else if !strings.Contains(err.Error(), "node_modules not found") {
+		t.Errorf("expected error to mention 'node_modules not found', got: %v", err)
+	}
+
+	// 4. Missing frontend directory when required=true should return an error
+	emptyDir := filepath.Join(tmpDir, "nonexistent")
+	if err := checkFrontendTests(emptyDir, false, true); err == nil {
+		t.Fatalf("expected error when required=true on non-existent directory, got nil")
+	}
+}
+
+func TestCheckFrontendTests_RepoIntegration(t *testing.T) {
+	repoRoot, err := findRepoRoot()
+	if err != nil {
+		t.Fatalf("failed to find repo root: %v", err)
+	}
+
+	// In this repo, dashboard/frontend has node_modules and vitest, so it should execute and pass
+	if err := checkFrontendTests(repoRoot, false, false); err != nil {
+		t.Fatalf("checkFrontendTests opportunistic run failed: %v", err)
+	}
 }
