@@ -4,6 +4,7 @@ import {
   getEntryPath,
   getOriginBadge,
   parseJsonLogLine,
+  clusterLogEntries,
 } from './logClustering'
 
 describe('logClustering utilities', () => {
@@ -34,10 +35,47 @@ describe('logClustering utilities', () => {
         .toBe('projects/code.go')
     })
 
+    it('extracts paths containing whitespace without truncation (FINDING-FE-02)', () => {
+      // Double quoted paths with spaces
+      expect(extractPathFromLogMsg('2026-12-18 10:00:00 INFO : file="Financial Report Q4 2026.pdf": Copied'))
+        .toBe('Financial Report Q4 2026.pdf')
+
+      expect(extractPathFromLogMsg('path="/mnt/data/My Documents/annual budget.xlsx"'))
+        .toBe('/mnt/data/My Documents/annual budget.xlsx')
+
+      // Single quoted paths with spaces
+      expect(extractPathFromLogMsg("dest='My Shared Folder/Client Presentation 2026.key'"))
+        .toBe('My Shared Folder/Client Presentation 2026.key')
+
+      // Symbols and parentheses in paths with spaces
+      expect(extractPathFromLogMsg('item="Shared Drive/Report (v2) - Final 2026.xlsx"'))
+        .toBe('Shared Drive/Report (v2) - Final 2026.xlsx')
+
+      // Unquoted paths without spaces
+      expect(extractPathFromLogMsg('src=archive_2026.tar.gz'))
+        .toBe('archive_2026.tar.gz')
+    })
+
     it('strips remote prefixes and normalizes backslashes', () => {
       const msg = 'Transferring: Path1 "gdrive{tCwNP}:/finance\\2026\\budget.xlsx"'
       const res = extractPathFromLogMsg(msg)
       expect(res).toBe('finance/2026/budget.xlsx')
+    })
+  })
+
+  describe('clusterLogEntries', () => {
+    it('clusters consecutive identical short messages without suppression (FINDING-FE-07)', () => {
+      const entries = [
+        { id: '1', msg: 'Done', level: 'INFO', type: 'sync', time: '10:00:01' },
+        { id: '2', msg: 'Done', level: 'INFO', type: 'sync', time: '10:00:02' },
+        { id: '3', msg: 'Done', level: 'INFO', type: 'sync', time: '10:00:03' },
+      ] as any[]
+
+      const clusters = clusterLogEntries(entries, true)
+      expect(clusters).toHaveLength(1)
+      expect(clusters[0].count).toBe(3)
+      expect(clusters[0].isCluster).toBe(true)
+      expect(clusters[0].entries).toHaveLength(3)
     })
   })
 

@@ -25,14 +25,17 @@ export function extractPathFromLogMsg(msg: string): string | null {
     /Conflict(?:\s*:\s*|\s+identified\s*(?:for\s*)?)(.+)/i,
     /Copied(?:\s*\([^)]+\))?(?:\s+to)?:\s*(.+)/i,
     /Updated:\s*(.+)/i,
-    /(?:path|file|item|object|dest|src)[:=]\s*["']?([^"',\s]+)["']?/i,
+    /(?:path|file|item|object|dest|src)[:=]\s*(?:"([^"]+)"|'([^']+)'|([^\s"',;]+))/i,
   ]
 
   for (const re of matchers) {
     const m = s.match(re)
-    if (m && m[1]) {
-      found = m[1].trim()
-      break
+    if (m) {
+      const matchVal = m.slice(1).find(g => g !== undefined)
+      if (matchVal) {
+        found = matchVal.trim()
+        break
+      }
     }
   }
 
@@ -445,7 +448,7 @@ export function clusterLogEntries(entries: LogEntry[], foldEnabled: boolean, exp
     const act = item.action || ''
     const key = `${item.level || ''}::${item.type || ''}::${prof}::${obj}::${act}::${norm}`
 
-    if (currentCluster && currentCluster.key === key && norm.length > 5) {
+    if (currentCluster && currentCluster.key === key && (norm.length > 0 || obj.length > 0 || act.length > 0)) {
       currentCluster.count++
       currentCluster.entries.push(item)
     } else {
