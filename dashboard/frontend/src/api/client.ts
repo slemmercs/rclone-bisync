@@ -151,6 +151,80 @@ async function request<T = any>(endpoint: string, options: RequestOptions = {}):
   }
 }
 
+export async function downloadBlob(
+  url: string,
+  filename: string,
+  options?: ApiOptions | Record<string, string>
+): Promise<void> {
+  const opts = normalizeApiOptions(options)
+  const headers = new Headers(opts.headers || {})
+  headers.set('X-Dashboard-Request', '1')
+
+  const timeoutMs = opts.timeoutMs !== undefined ? opts.timeoutMs : DEFAULT_TIMEOUT_MS
+  const { signal, isTimedOut, cleanup } = createMergedSignal(opts.signal, timeoutMs)
+
+  let res: Response
+  try {
+    res = await fetch(url, {
+      method: 'GET',
+      headers,
+      signal,
+    })
+  } catch (err: any) {
+    cleanup()
+    if (isTimedOut()) {
+      throw new ApiError(`Request timed out after ${timeoutMs}ms`, 408)
+    }
+    throw err
+  }
+
+  try {
+    if (!res.ok) {
+      let data: any = null
+      const contentType = res.headers.get('content-type') || ''
+      if (contentType.includes('application/json')) {
+        try {
+          data = await res.json()
+        } catch (_) {
+          data = null
+        }
+      } else {
+        try {
+          data = await res.text()
+        } catch (_) {
+          data = null
+        }
+      }
+      const message =
+        (data && typeof data === 'object' && (data.error || data.msg || data.message)) ||
+        (typeof data === 'string' && data.trim()) ||
+        `HTTP ${res.status}: ${res.statusText}`
+      throw new ApiError(message, res.status, data)
+    }
+
+    const blob = await res.blob()
+    const createUrl = typeof window !== 'undefined' && window.URL && typeof window.URL.createObjectURL === 'function'
+      ? window.URL.createObjectURL.bind(window.URL)
+      : null
+    const revokeUrl = typeof window !== 'undefined' && window.URL && typeof window.URL.revokeObjectURL === 'function'
+      ? window.URL.revokeObjectURL.bind(window.URL)
+      : () => {}
+
+    if (createUrl && typeof document !== 'undefined') {
+      const objectUrl = createUrl(blob)
+      const link = document.createElement('a')
+      link.href = objectUrl
+      link.download = filename
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      revokeUrl(objectUrl)
+    }
+  } finally {
+    cleanup()
+  }
+}
+
 export const api = {
   get<T = any>(url: string, options?: ApiOptions | Record<string, string>): Promise<T> {
     const opts = normalizeApiOptions(options)
@@ -178,6 +252,10 @@ export const api = {
   delete<T = any>(url: string, options?: ApiOptions | Record<string, string>): Promise<T> {
     const opts = normalizeApiOptions(options)
     return request<T>(url, { method: 'DELETE', ...opts })
+  },
+
+  downloadBlob(url: string, filename: string, options?: ApiOptions | Record<string, string>): Promise<void> {
+    return downloadBlob(url, filename, options)
   },
 }
 

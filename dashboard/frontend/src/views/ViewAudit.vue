@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import { api } from '../api/client'
+import { useToastNotification } from '../composables/useToastNotification'
 import { useAuditStore } from '../stores/audit'
 import { useProfilesStore } from '../stores/profiles'
 import { getActionBadgeClass } from '../utils/auditBadge'
@@ -9,6 +11,22 @@ import type { AuditRecord } from '../types/models'
 
 const auditStore = useAuditStore()
 const profilesStore = useProfilesStore()
+const toast = useToastNotification()
+const downloadingFormat = ref<'jsonl' | 'csv' | null>(null)
+
+async function downloadExport(format: 'jsonl' | 'csv') {
+  if (downloadingFormat.value) return
+  downloadingFormat.value = format
+  try {
+    const filename = `audit-export-${new Date().toISOString().slice(0, 10)}.${format}`
+    await api.downloadBlob(`/api/audit/export?format=${format}`, filename)
+    toast.success(`Exported audit records as ${format.toUpperCase()}`, 'Export Complete')
+  } catch (err: any) {
+    toast.error(err.message || `Failed to export ${format.toUpperCase()} audit records`, 'Export Failed')
+  } finally {
+    downloadingFormat.value = null
+  }
+}
 
 onMounted(async () => {
   await Promise.all([
@@ -127,8 +145,26 @@ function formatTimestamp(ts?: string): string {
             <span>Reset Ledger</span>
           </button>
 
-          <a href="/api/audit/export?format=jsonl" download class="px-3 py-1.5 bg-carbon-elevated hover:bg-slate-800 text-slate-200 rounded-xl text-xs font-medium border border-carbon-border transition-colors">JSONL</a>
-          <a href="/api/audit/export?format=csv" download class="px-3 py-1.5 bg-carbon-elevated hover:bg-slate-800 text-slate-200 rounded-xl text-xs font-medium border border-carbon-border transition-colors">CSV</a>
+          <button
+            type="button"
+            @click="downloadExport('jsonl')"
+            :disabled="downloadingFormat !== null"
+            class="px-3 py-1.5 bg-carbon-elevated hover:bg-slate-800 text-slate-200 rounded-xl text-xs font-medium border border-carbon-border transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            title="Export as JSONL"
+          >
+            <i v-if="downloadingFormat === 'jsonl'" class="pi pi-spin pi-spinner text-xs"></i>
+            <span>JSONL</span>
+          </button>
+          <button
+            type="button"
+            @click="downloadExport('csv')"
+            :disabled="downloadingFormat !== null"
+            class="px-3 py-1.5 bg-carbon-elevated hover:bg-slate-800 text-slate-200 rounded-xl text-xs font-medium border border-carbon-border transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            title="Export as CSV"
+          >
+            <i v-if="downloadingFormat === 'csv'" class="pi pi-spin pi-spinner text-xs"></i>
+            <span>CSV</span>
+          </button>
         </div>
       </div>
     </div>

@@ -97,7 +97,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `dashboard/frontend/src/components/ModalRemoteDelete.vue`, test.
   - **Verification**: `npm --prefix dashboard/frontend test`
 
-- [ ] Task 23: Authenticated & Resilient Audit Export Downloads (FINDING-FE-29)
+- [x] Task 23: Authenticated & Resilient Audit Export Downloads (FINDING-FE-29)
   - **Scope**: `dashboard/frontend/src/views/ViewAudit.vue`, `api/client.ts`, test.
   - **Verification**: `npm --prefix dashboard/frontend test && ./scripts/check.sh all`
 
@@ -126,6 +126,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 - 2026-12-18: Completed Task 20 (Wave 2.4: Cross-Pane Drag-and-Drop Origin Validation — FINDING-FE-17). Enforced strict in-memory reactive validation for cross-pane drops via `explorerStore.draggedPayload` in `dashboard/frontend/src/components/explorer/ExplorerPane.vue` and removed untrusted external `application/json` dataTransfer serialization/parsing from `ExplorerTable.vue` and `ExplorerPane.vue`. Authored test suite in `ExplorerPane.test.ts` verifying external payload rejection, legitimate cross-pane transfer, same-pane drop isolation, and file upload drop handling (63 passing unit tests across 14 suites). Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
 - 2026-12-18: Completed Task 21 (Wave 2.5: Unify Modal Visibility Single Source of Truth — FINDING-FE-28). Eliminated split dual refs (`showReviewModal`, `showProfilesModal`) in `dashboard/frontend/src/App.vue`, binding `ConflictReviewModal` and `ProfileManagerModal` visibility strictly and exclusively to `reviewStore` (`modalOpen`, `openModal`, `closeModal`) and `profilesStore` (`profileManagerOpen`, `openProfileManager`, `closeProfileManager`). Authored comprehensive unit tests in `src/App.test.ts` verifying store synchronization and cross-modal wizard transitions (65 passing unit tests across 15 suites). Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
 - 2026-12-18: Completed Task 22 (Wave 2.6: Remote Deletion Safeguards Against Active Sync Profiles — FINDING-FE-24). Added reactive cascade checks in `dashboard/frontend/src/components/ModalRemoteDelete.vue` against `profilesStore.profiles` for target remotes and descendant overlay references, rendering a blocking safeguard banner and disabling deletion until profiles are detached or reassigned. Fixed Dialog slot structuring and authored test suite in `ModalRemoteDelete.test.ts` verifying unblocked deletion, direct and descendant profile blocking, and error handling (69 passing unit tests across 16 suites). Re-built dist assets and verified via `./scripts/check.sh frontend -v`.
+- 2026-12-18: Completed Task 23 (Wave 2.7: Authenticated & Resilient Audit Export Downloads — FINDING-FE-29). Exposed authenticated `downloadBlob` in `dashboard/frontend/src/api/client.ts` guaranteeing CSRF tokens and error trapping with ephemeral URL cleanup. Refactored direct export download anchors in `ViewAudit.vue` to use authenticated blob streams and toast notifications. Authored unit tests in `src/api/client.test.ts` and `src/views/ViewAudit.test.ts` (74 passing unit tests across 17 suites). Re-built dist assets and verified all 8 quality check stages clean via `./scripts/check.sh all`.
 
 
 

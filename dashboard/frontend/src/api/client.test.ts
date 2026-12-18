@@ -221,4 +221,66 @@ describe('api client', () => {
       expect(capturedHeaders!.get('X-Dashboard-Request')).toBe('1')
     })
   })
+
+  describe('downloadBlob (FINDING-FE-29)', () => {
+    it('fetches blob with X-Dashboard-Request header, triggers download, and cleans up object URL', async () => {
+      const mockCreateObjectURL = vi.fn().mockReturnValue('blob:http://localhost/test-uuid')
+      const mockRevokeObjectURL = vi.fn()
+      window.URL.createObjectURL = mockCreateObjectURL
+      window.URL.revokeObjectURL = mockRevokeObjectURL
+
+      const clickSpy = vi.fn()
+      const appendChildSpy = vi.spyOn(document.body, 'appendChild')
+      const removeChildSpy = vi.spyOn(document.body, 'removeChild')
+      const origCreateElement = document.createElement.bind(document)
+      const createElementSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+        const el = origCreateElement(tagName)
+        if (tagName === 'a') {
+          el.click = clickSpy
+        }
+        return el
+      })
+
+      let capturedHeaders: Headers | null = null
+      globalThis.fetch = vi.fn().mockImplementation(async (_url, init) => {
+        capturedHeaders = init?.headers as Headers
+        return new Response(new Blob(['audit-data-line-1\naudit-data-line-2']), {
+          status: 200,
+          headers: { 'Content-Type': 'application/x-ndjson' },
+        })
+      })
+
+      await api.downloadBlob('/api/audit/export?format=jsonl', 'audit.jsonl')
+
+      expect(capturedHeaders).not.toBeNull()
+      expect(capturedHeaders!.get('X-Dashboard-Request')).toBe('1')
+      expect(mockCreateObjectURL).toHaveBeenCalled()
+      expect(clickSpy).toHaveBeenCalled()
+      expect(mockRevokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/test-uuid')
+      expect(appendChildSpy).toHaveBeenCalled()
+      expect(removeChildSpy).toHaveBeenCalled()
+
+      createElementSpy.mockRestore()
+    })
+
+    it('throws ApiError on HTTP failure during blob download', async () => {
+      globalThis.fetch = vi.fn().mockImplementation(async () => {
+        return new Response(JSON.stringify({ error: 'Audit export disabled' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      })
+
+      await expect(
+        api.downloadBlob('/api/audit/export?format=jsonl', 'audit.jsonl')
+      ).rejects.toThrow(ApiError)
+
+      try {
+        await api.downloadBlob('/api/audit/export?format=jsonl', 'audit.jsonl')
+      } catch (err: any) {
+        expect(err.status).toBe(403)
+        expect(err.message).toBe('Audit export disabled')
+      }
+    })
+  })
 })
