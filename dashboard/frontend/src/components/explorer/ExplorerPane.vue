@@ -164,6 +164,7 @@ import { ref, computed } from 'vue'
 import ExplorerBreadcrumbs from './ExplorerBreadcrumbs.vue'
 import ExplorerTable from './ExplorerTable.vue'
 import { useExplorerStore } from '../../stores/explorer'
+import { useClipboard } from '../../composables/useClipboard'
 import type { BrowseItem, RemoteEntry, Profile } from '../../types/models'
 import type { BreadcrumbItem, ExplorerDragPayload } from '../../types/explorer'
 
@@ -202,7 +203,7 @@ const emit = defineEmits<{
 const explorerStore = useExplorerStore()
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const isDragOver = ref(false)
-const copied = ref(false)
+const { copyToClipboard, copied } = useClipboard()
 
 const displayPath = computed(() => {
   if (props.isLocal) {
@@ -304,11 +305,6 @@ function onRemoteSelectChange(e: Event) {
 }
 
 function handleCopyPath() {
-  navigator.clipboard.writeText(displayPath.value).then(() => {
-    copied.value = true
-    setTimeout(() => {
-      copied.value = false
-    }, 1500)
-  }).catch(() => {})
+  copyToClipboard(displayPath.value, 1500)
 }
 </script>

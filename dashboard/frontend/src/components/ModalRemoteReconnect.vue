@@ -9,10 +9,16 @@ function handleClose() {
 }
 
 async function handleCancel() {
-  if (remotesStore.reconnectModal.remote) {
-    await remotesStore.cancelReconnect(remotesStore.reconnectModal.remote)
-  } else {
-    await remotesStore.stopOAuth()
+  try {
+    if (remotesStore.reconnectModal.remote) {
+      await remotesStore.cancelReconnect(remotesStore.reconnectModal.remote)
+    } else {
+      await remotesStore.stopOAuth()
+    }
+  } catch (err) {
+    console.warn('OAuth cancel reported error:', err)
+  } finally {
+    remotesStore.reconnectModal.show = false
   }
 }
 </script>

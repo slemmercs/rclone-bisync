@@ -24,6 +24,8 @@ function copyHash(hash: string, isCurrent: boolean) {
         copiedPrevHash.value = true
         setTimeout(() => { copiedPrevHash.value = false }, 2000)
       }
+    }).catch((err) => {
+      console.warn('Failed to copy hash to clipboard:', err)
     })
   }
 }

@@ -1,6 +1,7 @@
 import { ref, type Ref, type ComputedRef } from 'vue'
 import { useExplorerStore } from '../stores/explorer'
 import { useToastNotification } from './useToastNotification'
+import { useClipboard } from './useClipboard'
 import type { BrowseItem, Profile } from '../types/models'
 import { isItemPreviewable, type FilePreviewResponse, type FileCompareResponse, type ExplorerDragPayload } from '../types/explorer'
 
@@ -47,6 +48,7 @@ export function validateDirectoryName(name: string): { valid: boolean; error?: s
 export function useExplorerModals(options: UseExplorerModalsOptions) {
   const explorerStore = useExplorerStore()
   const toast = useToastNotification()
+  const { copyToClipboard } = useClipboard()
 
   const {
     activeProfile,
@@ -250,7 +252,13 @@ export function useExplorerModals(options: UseExplorerModalsOptions) {
         showMoveModal.value = true
         break
       case 'copy_path':
-        navigator.clipboard.writeText(fullPath)
+        copyToClipboard(fullPath).then((ok) => {
+          if (ok) {
+            toast.info(`Copied "${fullPath}" to clipboard`, 'Copied', 2000)
+          } else {
+            toast.warn('Could not copy path to clipboard', 'Clipboard')
+          }
+        })
         break
       case 'delete':
         confirmTitle.value = item.IsDir ? 'Confirm Directory Purge' : 'Confirm File Deletion'

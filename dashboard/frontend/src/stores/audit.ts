@@ -96,6 +96,9 @@ export const useAuditStore = defineStore('audit', () => {
         setTimeout(() => {
           copiedHash.value = false
         }, 2000)
+      }).catch((err) => {
+        console.warn('Failed to copy audit head hash to clipboard:', err)
+        copiedHash.value = false
       })
     }
   }
