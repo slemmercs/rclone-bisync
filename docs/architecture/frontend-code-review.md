@@ -9,22 +9,25 @@
 
 ## 1. Executive Summary & Verdict
 
-### **Verdict**: `CHANGES REQUESTED (PASS 1–4: CONFLICT RESYNC BUGS, SECRET EXPOSURE, RACE CONDITIONS)`
-*(Adversarial audit of Pass 1 (Network Boundary & Contracts), Pass 2 (Pinia State & Polling), Pass 3 (Dual-Pane Explorer & Composables), and Pass 4 (Conflict FSM, Remotes, Crypt & Profiles) identified 8 High Severity defects, 10 Medium Severity architectural discrepancies, and 8 Low Severity polish items across the frontend architecture.)*
+### **Verdict**: `CHANGES REQUESTED (FINAL PASS 1–5: 30 ADVERSARIAL FINDINGS DOCUMENTED)`
+*(Comprehensive adversarial audit of the entire Vue 3 + TypeScript cockpit frontend across 5 modular passes identified 9 High Severity defects, 12 Medium Severity architectural discrepancies, and 9 Low Severity polish items across network, state, explorer, high-blast-radius conflict workflows, app shell, and telemetry.)*
 
-The Bisync Hub frontend demonstrates strong architectural boundaries:
+The Bisync Hub frontend demonstrates strong architectural foundations:
 - **Centralized Network Dispatch**: `api/client.ts` strictly injects the `X-Dashboard-Request: 1` CSRF guard header on all mutating and read queries.
 - **Pure-Function Parsers**: `utils/logClustering.ts` provides robust multi-format log parsing (structured JSON, legacy syslog, and wrapped Rclone RC messages) with zero DOM pollution.
 - **Zero Runtime Dependencies**: The distribution artifact (`dashboard/frontend/dist/`) remains embedded in the static Go binary, preserving developer independence for Go contributors.
+- **Modern Test Harness**: Vitest unit testing harness operational with `happy-dom`, passing all baseline tests with 0 type-check or build errors.
 
-However, adversarial line-by-line inspection across the high-blast-radius conflict, remote configuration, and cryptographic layers uncovered critical safety and state flaws:
-1. **Interactive Review Session Wipeout**: `stores/review.ts:fetchActiveReview` destroys the local review session (`session.value = null`) upon any caught error, wiping unsaved operator decisions during transient network glitches.
-2. **Resync Fallback Candidate Black Hole**: `ConflictReviewModal.vue` synthesizes mock client IDs (`resync-file-X`) when no server session is loaded. Triaging these either silently no-ops (when `session` is null) or throws `candidate not found` on the backend.
-3. **Plaintext Secrets in Component State**: Encryption passwords and custom OAuth secrets remain resident in reactive component memory across dismounts without explicit erasure.
-4. **Global Hotkey Input Hijacking**: `useKeyboardShortcuts.ts` shallowly checks `tagName !== 'input'` and intercepts numbers `1–5` and single letters `c, n, r, l`, hijacking input when focus is inside custom dropdowns, comboboxes, or number inputs.
-5. **Missing Client-Side Path Confinement**: `useExplorerModals.ts` and `ModalExplorerMkdir.vue` do not validate folder names, permitting relative traversal (`..`) or unvetted slashes to be dispatched to cloud remotes.
-6. **Unbounded Polling Overlaps**: `telemetry.ts`, `queue.ts`, and `bandwidth.ts` invoke concurrent HTTP fetches via `setInterval` without `inFlight` guards, causing request pileups during server latency spikes.
-7. **Heuristic Conflict Contract Drift**: Go review engine (`internal/models/review.go`) serializes `evaluated_rules: []RuleResult` with `rule_name` and `risk`, whereas `types/models.ts` defines `rule_evaluations?: RuleResult[]` with `rule_id` and `risk_tier`.
+However, full adversarial line-by-line inspection identified critical resilience, safety, and interaction flaws:
+1. **Interactive Review Session Wipeout (`FINDING-FE-08`)**: `stores/review.ts:fetchActiveReview` destroys the local review session (`session.value = null`) upon any caught error, wiping unsaved operator decisions during transient network glitches.
+2. **Resync Fallback Candidate Black Hole (`FINDING-FE-21`)**: `ConflictReviewModal.vue` synthesizes mock client IDs (`resync-file-X`) when no server session is loaded. Triaging these either silently no-ops (when `session` is null) or throws `candidate not found` on the backend.
+3. **Involuntary View Navigation on Log Clicks (`FINDING-FE-27`)**: `LogDock.vue` row selection and keyboard navigation involuntarily force the entire app view to `ViewExplorer`.
+4. **Plaintext Secrets in Component State (`FINDING-FE-22`)**: Encryption passwords and custom OAuth secrets remain resident in reactive component memory across dismounts without explicit erasure.
+5. **Global Hotkey Input Hijacking (`FINDING-FE-15`)**: `useKeyboardShortcuts.ts` shallowly checks `tagName !== 'input'` and intercepts numbers `1–5` and single letters `c, n, r, l`, hijacking input when focus is inside custom dropdowns, comboboxes, or number inputs.
+6. **Missing Client-Side Path Confinement (`FINDING-FE-16`)**: `useExplorerModals.ts` and `ModalExplorerMkdir.vue` do not validate folder names, permitting relative traversal (`..`) or unvetted slashes to be dispatched to cloud remotes.
+7. **Unbounded Polling Overlaps (`FINDING-FE-09`)**: `telemetry.ts`, `queue.ts`, and `bandwidth.ts` invoke concurrent HTTP fetches via `setInterval` without `inFlight` guards, causing request pileups during server latency spikes.
+8. **Heuristic Conflict Contract Drift (`FINDING-FE-01`)**: Go review engine (`internal/models/review.go`) serializes `evaluated_rules: []RuleResult` with `rule_name` and `risk`, whereas `types/models.ts` defines `rule_evaluations?: RuleResult[]` with `rule_id` and `risk_tier`.
+9. **Log Path Tokenizer Space Truncation (`FINDING-FE-02`)**: `extractPathFromLogMsg` uses regex `[^"',\s]+`, truncating paths containing whitespace.
 
 ---
 
@@ -441,7 +444,110 @@ However, adversarial line-by-line inspection across the high-blast-radius confli
 - **Remediation**: Trigger an explicit FSM transition or review dismissal event on dialog close.
 
 ---
-*(Pass 5 findings will be appended sequentially in subsequent review iterations.)*
+
+## 7. Detailed Architectural Findings by Severity (Pass 5: App Shell, Fleet, Telemetry, Audit & Final Synthesis)
+
+### 🔴 High Severity Findings
+
+#### FINDING-FE-27: Involuntary Global View Navigation on Any Log Click or Hotkey Step
+- **Affected File**: `dashboard/frontend/src/components/LogDock.vue` (lines 356–370, 394–398)
+- **Code**:
+  ```ts
+  function handleJump(path: string | null) {
+    if (!path) return
+    appStore.switchTab('explorer')
+    explorerStore.jumpToPath(path)
+  }
+
+  function handleRowClick(log: LogEntry, idx: number) {
+    selectedIdx.value = idx
+    const path = getEntryPath(log)
+    if (path) {
+      handleJump(path)
+    }
+  }
+  ```
+- **Root Cause**: `handleRowClick` unconditionally invokes `handleJump()`, and stepping with `N`/`P` keys executes the same jump handler whenever an entry contains an associated file path.
+- **Impact**: Operators monitoring sync progress in `ViewFleet` or inspecting `ViewTelemetry` who click a log row to copy text or step through entries are immediately and involuntarily navigated away from their active view to `ViewExplorer`.
+- **Remediation**: Decouple row selection from navigation. Restrict navigation to an explicit action (e.g. an inline "Inspect in Explorer" icon button or double click).
+
+---
+
+### 🟡 Medium Severity Findings
+
+#### FINDING-FE-28: Conflicting Dual Sources of Truth for Modal Visibility in App Root
+- **Affected File**: `dashboard/frontend/src/App.vue` (lines 45–46, 118–128)
+- **Code**:
+  ```ts
+  const showReviewModal = ref<boolean>(false)
+  const showProfilesModal = ref<boolean>(false)
+  ```
+  ```html
+  <ConflictReviewModal
+    :visible="showReviewModal || reviewStore.modalOpen"
+    @update:visible="(val) => { showReviewModal = val; reviewStore.modalOpen = val }"
+  />
+  ```
+- **Root Cause**: Modal visibility state is split between local component refs in `App.vue` and Pinia store properties (`reviewStore.modalOpen`, `profilesStore.profileManagerOpen`). Different callers toggle different sources (e.g., `AppHeader` sets `showReviewModal = true`, while keyboard shortcuts call `reviewStore.openModal()`).
+- **Impact**: Race conditions where closing the modal via store actions leaves the local ref `true` (or vice-versa), causing modals to fail to close or re-open unexpectedly.
+- **Remediation**: Eliminate the local `showReviewModal` and `showProfilesModal` refs entirely; bind modal visibility exclusively to the Pinia stores as the single source of truth.
+
+---
+
+#### FINDING-FE-29: Direct Download Anchor Bypasses Centralized Network Security Layer
+- **Affected File**: `dashboard/frontend/src/views/ViewAudit.vue` (lines 129–130)
+- **Code**:
+  ```html
+  <a href="/api/audit/export?format=jsonl" download class="...">JSONL</a>
+  <a href="/api/audit/export?format=csv" download class="...">CSV</a>
+  ```
+- **Root Cause**: Audit log export links invoke raw browser navigation bypassing `api/client.ts`.
+- **Impact**: Requests cannot attach client headers or API tokens if authentication is enabled, and server errors result in silent downloads of empty or corrupt error payloads.
+- **Remediation**: Route export downloads through `api/client.ts` to fetch as a `Blob` and create an authenticated object URL with error handling.
+
+---
+
+### 🟢 Low Severity Findings
+
+#### FINDING-FE-30: Unguarded Duration Formatting on Uninitialized Metrics
+- **Affected Files**: `dashboard/frontend/src/views/ViewFleet.vue`, `dashboard/frontend/src/views/ViewTelemetryLedger.vue`
+- **Issue**: Invoking `.toFixed(1)` directly on optional `response_time_ms` fields without `Number.isFinite(...)` checks can render `"NaNms"` during engine startup.
+- **Remediation**: Standardize duration and latency formatting through `useFormatters.ts`.
+
+---
+## 8. Consolidated Prioritized Remediation Roadmap
+
+The 30 adversarial findings identified across Passes 1–5 are synthesized into 4 prioritized remediation waves:
+
+### Wave 1: Critical Safety, State Loss & Security (High Priority)
+1. **Prevent Review Session Wipeout (`FINDING-FE-08`)**: Make `review.ts:fetchActiveReview` non-destructive; retain in-memory review session on network error.
+2. **Resync Fallback Black Hole (`FINDING-FE-21`)**: Prevent synthesized candidate IDs (`resync-file-X`) from triggering broken backend action requests; enforce server-issued IDs.
+3. **Global Hotkey Input Hijacking (`FINDING-FE-15`)**: Check `isContentEditable` and form control roles in `useKeyboardShortcuts.ts` to prevent hijacking input in custom dropdowns.
+4. **Filesystem Path Confinement (`FINDING-FE-16`)**: Validate and sanitize directory names client-side in `useExplorerModals.ts` and `ModalExplorerMkdir.vue`.
+5. **Involuntary View Navigation (`FINDING-FE-27`)**: Decouple log row click/step from involuntary tab redirection in `LogDock.vue`.
+6. **Secret Persistence in Memory (`FINDING-FE-22`)**: Clear plaintext passwords in `ModalRemoteWizard.vue` and `ModalCryptWrap.vue` on dismount.
+7. **Type Contract Alignment (`FINDING-FE-01`, `FINDING-FE-07`)**: Synchronize Go `internal/models/` structs with TypeScript interfaces.
+8. **Whitespace Truncation in Log Path Extraction (`FINDING-FE-02`)**: Fix regex pattern in `extractPathFromLogMsg`.
+
+### Wave 2: Polling Storms, Connection Resilience & Event Safety (Medium Priority)
+1. **In-Flight Guards on Polling Loops (`FINDING-FE-09`)**: Add `inFlight` flags to `telemetry.ts`, `queue.ts`, `bandwidth.ts`.
+2. **Duplicate Visibility Listeners (`FINDING-FE-10`)**: Prevent listener accumulation in `app.ts`.
+3. **Request Timeouts (`FINDING-FE-03`)**: Implement `AbortSignal.timeout(...)` in `api/client.ts`.
+4. **Drag-and-Drop Safety (`FINDING-FE-17`)**: Validate transfer origin before parsing external JSON payloads in `ExplorerPane.vue`.
+5. **Single Source of Truth for Modals (`FINDING-FE-28`)**: Eliminate split modal visibility refs in `App.vue`.
+6. **Cascade Remote Deletion Warnings (`FINDING-FE-24`)**: Cross-reference active profiles before remote deletion in `ModalRemoteDelete.vue`.
+7. **Safe Audit Export Downloads (`FINDING-FE-29`)**: Wrap audit downloads in `api/client.ts` with error handling.
+
+### Wave 3: Deduplication & Architectural Polish (Low Priority)
+1. **Interface Single Source of Truth (`FINDING-FE-06`, `FINDING-FE-20`)**: Deprecate handcrafted duplicate types in favor of `models.gen.ts`.
+2. **Brace Expansion in Excludes (`FINDING-FE-25`)**: Fix glob splitting in `ProfileFormTab.vue`.
+3. **Number & Duration Formatting (`FINDING-FE-19`, `FINDING-FE-30`)**: Standardize formatting with `useFormatters.ts`.
+4. **FSM State Cleanliness (`FINDING-FE-26`)**: Emit explicit transition on review modal dismissal.
+
+### Wave 4: Test Harness Expansion
+1. Expand Vitest suite to cover `useKeyboardShortcuts.ts`, `useExplorerModals.ts`, and `stores/review.ts`.
+2. Integrate frontend test stage (`npm --prefix dashboard/frontend test`) into `./scripts/check.sh` pre-commit pipeline.
+
 
 
 

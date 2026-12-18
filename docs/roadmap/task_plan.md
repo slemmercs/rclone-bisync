@@ -29,7 +29,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `ConflictReviewModal.vue`, `src/components/profiles/*`, `src/components/remotes/*`, `DynamicProviderForm.vue`, crypt/hasher modals.
   - **Verification**: Document findings in `docs/architecture/frontend-code-review.md`.
 
-- [ ] Task 7: Audit Pass 5 (Batch E) — App Shell, Fleet, Telemetry, Audit & Report Synthesis
+- [x] Task 7: Audit Pass 5 (Batch E) — App Shell, Fleet, Telemetry, Audit & Report Synthesis
   - **Scope**: `App.vue`, `src/components/fleet/*`, `src/views/*`, `TelemetryChart.vue`, `LogDock.vue`, finalize `docs/architecture/frontend-code-review.md`.
   - **Verification**: `npm --prefix dashboard/frontend run build && ./scripts/check.sh all`
 
@@ -41,6 +41,8 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 - 2026-12-18: Completed Task 4 (Audit Pass 2: Pinia State Stores, Polling Loops & Tab Visibility). Audited all 14 stores in `src/stores/*`. Added 7 new findings (2 High, 3 Medium, 2 Low: FINDING-FE-08 through FINDING-FE-14) covering destructive review session state loss on network errors, unbounded concurrent polling overlap storms, memory leaks in visibility listeners, and raw fetch bypasses. Updated checklist and master ledger.
 - 2026-12-18: Completed Task 5 (Audit Pass 3: Dual-Pane Explorer, Dedupe & Composables). Audited `ViewExplorer.vue`, `ModalDedupe.vue`, all 7 composables in `src/composables/*`, and explorer/dedupe subcomponents. Added 6 new findings (2 High, 2 Medium, 2 Low: FINDING-FE-15 through FINDING-FE-20) covering global hotkey hijacking of custom dropdown inputs, missing client-side path confinement / traversal checks in directory creation, cross-pane drag-and-drop external JSON trusting, and direct unhandled clipboard operations. Updated checklist and master ledger.
 - 2026-12-18: Completed Task 6 (Audit Pass 4: High-Blast-Radius Workflows — Conflict FSM, Profiles, Remotes & Crypto). Audited `ConflictReviewModal.vue`, `DynamicProviderForm.vue`, `ModalRemoteWizard.vue`, `ModalCryptWrap.vue`, `ModalHasherManager.vue`, `ModalRemoteReconnect.vue`, `ModalRemoteDelete.vue`, `ModalProfileDelete.vue`, and `ProfileFormTab.vue`. Added 6 new findings (2 High, 2 Medium, 2 Low: FINDING-FE-21 through FINDING-FE-26) covering silent no-op / backend 404s on synthesized resync candidate triage, plaintext secret persistence in component memory, hanging OAuth reconnection modals on cancellation, and remote deletion cascade hazards for active sync profiles. Updated checklist and master ledger.
+
+- 2026-12-18: Completed Task 7 (Audit Pass 5: App Shell, Fleet, Telemetry, Audit & Final Synthesis). Audited `App.vue`, `src/components/fleet/*`, `LogDock.vue`, `TelemetryChart.vue`, `ViewFleet.vue`, `ViewTelemetry.vue`, `ViewTelemetryLedger.vue`, and `ViewAudit.vue`. Added 4 new findings (1 High, 2 Medium, 1 Low: FINDING-FE-27 through FINDING-FE-30) covering involuntary explorer tab navigation on log dock selection, conflicting dual modal visibility sources of truth, direct unauthenticated download links bypassing `client.ts`, and uninitialized duration/latency formatting. Synthesized full 30-finding master architectural audit report and prioritized 4-wave remediation roadmap in `docs/architecture/frontend-code-review.md`. Verified test suite and all 8 quality check stages clean via `./scripts/check.sh all`.
 
 
 
