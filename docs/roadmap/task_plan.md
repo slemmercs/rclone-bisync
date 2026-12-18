@@ -117,6 +117,24 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `dashboard/frontend/src/components/ConflictReviewModal.vue`, `stores/fsm.ts`, test.
   - **Verification**: `npm --prefix dashboard/frontend test && ./scripts/check.sh all`
 
+### Wave 4: Reconnect Dismissal, Clipboard Safety, API FormData & Audit Closeout
+
+- [ ] Task 28: Safe OAuth Reconnect Dismissal & Resilient Clipboard Handling (FINDING-FE-23, FINDING-FE-18, FINDING-FE-13)
+  - **Scope**: `ModalRemoteReconnect.vue`, `useExplorerModals.ts`, `ExplorerPane.vue`, `stores/audit.ts`, `ModalAuditDetails.vue`, `ModalRemoteReconnect.test.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend test`
+
+- [ ] Task 29: Provider Catalog Contract Alignment & FormData API Client Support (FINDING-FE-03, FINDING-FE-11)
+  - **Scope**: `types/remotes.ts`, `api/client.ts`, `api/client.test.ts`, `stores/explorer.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend run type-check && npm --prefix dashboard/frontend test`
+
+- [ ] Task 30: Cache Eviction & Store Feedback Timer Cleanup (FINDING-FE-12, FINDING-FE-14)
+  - **Scope**: `stores/logs.ts`, `stores/remotes.ts`, `stores/explorer.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend test`
+
+- [ ] Task 31: Documentation Closeout, Master Ledger Update & Check Script Validation
+  - **Scope**: `docs/architecture/frontend-code-review.md`.
+  - **Verification**: `./scripts/check.sh all`
+
 ## Status Updates
 
 - 2026-12-18: Initialized branch `audit/frontend-adversarial-review` from `main`. Drafted implementation plan and task execution plan for Option 1 (audit-first master report) and Vitest frontend unit testing harness.
