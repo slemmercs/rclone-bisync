@@ -112,7 +112,15 @@ export const useDedupeStore = defineStore('dedupe', () => {
     if (typeof window === 'undefined' || !window.sessionStorage) return
     const key = getDedupeCacheKey(rem, p)
     try {
-      window.sessionStorage.setItem(key, JSON.stringify(data))
+      const MAX_CACHED_OUTPUT_CHARS = 200000
+      let cachedData = data
+      if (data.rawOutput && data.rawOutput.length > MAX_CACHED_OUTPUT_CHARS) {
+        cachedData = {
+          ...data,
+          rawOutput: data.rawOutput.substring(0, MAX_CACHED_OUTPUT_CHARS) + '\n... [truncated cache]',
+        }
+      }
+      window.sessionStorage.setItem(key, JSON.stringify(cachedData))
     } catch (_) {}
   }
 
@@ -466,5 +474,8 @@ export const useDedupeStore = defineStore('dedupe', () => {
     navigateExplorerParent,
     selectExplorerItem,
     clearCache,
+    getDedupeCache,
+    setDedupeCache,
+    removeDedupeCache,
   }
 })

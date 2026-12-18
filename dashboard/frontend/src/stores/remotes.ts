@@ -71,6 +71,19 @@ export const useRemotesStore = defineStore('remotes', () => {
     mode: 'manager' as 'manager' | 'wrap',
     remote: '',
   })
+  // Timers for feedback cleanup (FINDING-FE-14)
+  const validationTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  let migrationTimer: ReturnType<typeof setTimeout> | null = null
+
+  function clearValidationTimers() {
+    validationTimers.forEach((timer) => clearTimeout(timer))
+    validationTimers.clear()
+    if (migrationTimer) {
+      clearTimeout(migrationTimer)
+      migrationTimer = null
+    }
+  }
+
 
   // Crypt Encryption Wrap Modal State
   const cryptModal = ref({
@@ -176,9 +189,14 @@ export const useRemotesStore = defineStore('remotes', () => {
 
       if (res && res.valid) {
         validated.value = { ...validated.value, [name]: true }
-        setTimeout(() => {
+        const prevTimer = validationTimers.get(name)
+        if (prevTimer) clearTimeout(prevTimer)
+
+        const timer = setTimeout(() => {
           validated.value = { ...validated.value, [name]: false }
+          validationTimers.delete(name)
         }, 4000)
+        validationTimers.set(name, timer)
       }
 
       await fetchRemotes(false)
@@ -269,6 +287,10 @@ export const useRemotesStore = defineStore('remotes', () => {
   }
 
   function closeMigrationWizard() {
+    if (migrationTimer) {
+      clearTimeout(migrationTimer)
+      migrationTimer = null
+    }
     migrationModal.value.show = false
     migrationModal.value.error = null
     migrationModal.value.success = null
@@ -296,8 +318,10 @@ export const useRemotesStore = defineStore('remotes', () => {
       if (data && data.status === 'success') {
         migrationModal.value.success = 'OAuth credentials successfully saved!'
         await fetchRemotes(false)
-        setTimeout(() => {
+        if (migrationTimer) clearTimeout(migrationTimer)
+        migrationTimer = setTimeout(() => {
           closeMigrationWizard()
+          migrationTimer = null
         }, 1200)
         return true
       } else {
@@ -433,6 +457,7 @@ export const useRemotesStore = defineStore('remotes', () => {
     fetchRemotes,
     checkAuth,
     validateRemote,
+    clearValidationTimers,
     reconnectRemote,
     cancelReconnect,
     stopOAuth,

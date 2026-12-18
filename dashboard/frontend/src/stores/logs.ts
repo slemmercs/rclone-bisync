@@ -8,6 +8,8 @@ import { parseJsonLogLine, consolidateRunEntries, clusterLogEntries, unwrapAndPa
 
 export type DockHeightPreset = 'collapsed' | 'docked' | 'expanded'
 
+export const MAX_EXPANDED_CLUSTERS = 200
+
 export const useLogsStore = defineStore('logs', () => {
   const logs = ref<string[]>([])
   const dockEntries = ref<LogEntry[]>([])
@@ -160,7 +162,26 @@ export const useLogsStore = defineStore('logs', () => {
   })
 
   function toggleCluster(clusterId: string) {
-    expandedClusters.value[clusterId] = !expandedClusters.value[clusterId]
+    if (expandedClusters.value[clusterId]) {
+      const copy = { ...expandedClusters.value }
+      delete copy[clusterId]
+      expandedClusters.value = copy
+    } else {
+      const keys = Object.keys(expandedClusters.value)
+      const copy = { ...expandedClusters.value }
+      if (keys.length >= MAX_EXPANDED_CLUSTERS) {
+        const oldestKey = keys[0]
+        if (oldestKey) {
+          delete copy[oldestKey]
+        }
+      }
+      copy[clusterId] = true
+      expandedClusters.value = copy
+    }
+  }
+
+  function resetExpandedClusters() {
+    expandedClusters.value = {}
   }
 
   const areAllClustersExpanded = computed(() => {
@@ -171,10 +192,18 @@ export const useLogsStore = defineStore('logs', () => {
 
   function toggleAllClusters(expand?: boolean) {
     const target = expand !== undefined ? expand : !areAllClustersExpanded.value
+    if (!target) {
+      expandedClusters.value = {}
+      return
+    }
     const next: Record<string, boolean> = {}
+    let count = 0
     for (const c of clusteredLedgerLogs.value) {
       if (c.isCluster || c.isConsolidatedRun) {
-        next[c.id] = target
+        if (count < MAX_EXPANDED_CLUSTERS) {
+          next[c.id] = true
+          count++
+        }
       }
     }
     expandedClusters.value = next
@@ -257,6 +286,7 @@ export const useLogsStore = defineStore('logs', () => {
     fetchBisyncLogs,
     toggleCluster,
     toggleAllClusters,
+    resetExpandedClusters,
     // Correlated daemon logs
     daemonLogs,
     daemonLoading,
