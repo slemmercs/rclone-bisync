@@ -14,7 +14,7 @@
 /go.mod @slemmercs
 /go.sum @slemmercs
 
-# Dashboard frontend, Alpine.js modules, and templates
+# Dashboard frontend, Vue 3 components, and Pinia stores
 /dashboard/ @slemmercs
 
 # Quality gates, release scripts, and deployment automation
