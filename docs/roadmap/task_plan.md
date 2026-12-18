@@ -25,7 +25,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `src/composables/*`, `src/components/explorer/*`, `src/components/dedupe/*`, `src/views/ViewExplorer.vue`.
   - **Verification**: Document findings in `docs/architecture/frontend-code-review.md`.
 
-- [ ] Task 6: Audit Pass 4 (Batch D) — High-Blast-Radius Workflows (Conflict FSM, Profiles, Remotes & Crypto)
+- [x] Task 6: Audit Pass 4 (Batch D) — High-Blast-Radius Workflows (Conflict FSM, Profiles, Remotes & Crypto)
   - **Scope**: `ConflictReviewModal.vue`, `src/components/profiles/*`, `src/components/remotes/*`, `DynamicProviderForm.vue`, crypt/hasher modals.
   - **Verification**: Document findings in `docs/architecture/frontend-code-review.md`.
 
@@ -40,6 +40,8 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 - 2026-12-18: Completed Task 3 (Audit Pass 1: Network Boundary, Pure Parsers & Type Contracts). Drafted initial Executive Summary, Checklist Audit, and 7 findings (2 High, 3 Medium, 2 Low) in `docs/architecture/frontend-code-review.md`. Discovered critical contract drift in heuristic conflict review models, silent whitespace truncation in log path parsing, and provider catalog type divergence.
 - 2026-12-18: Completed Task 4 (Audit Pass 2: Pinia State Stores, Polling Loops & Tab Visibility). Audited all 14 stores in `src/stores/*`. Added 7 new findings (2 High, 3 Medium, 2 Low: FINDING-FE-08 through FINDING-FE-14) covering destructive review session state loss on network errors, unbounded concurrent polling overlap storms, memory leaks in visibility listeners, and raw fetch bypasses. Updated checklist and master ledger.
 - 2026-12-18: Completed Task 5 (Audit Pass 3: Dual-Pane Explorer, Dedupe & Composables). Audited `ViewExplorer.vue`, `ModalDedupe.vue`, all 7 composables in `src/composables/*`, and explorer/dedupe subcomponents. Added 6 new findings (2 High, 2 Medium, 2 Low: FINDING-FE-15 through FINDING-FE-20) covering global hotkey hijacking of custom dropdown inputs, missing client-side path confinement / traversal checks in directory creation, cross-pane drag-and-drop external JSON trusting, and direct unhandled clipboard operations. Updated checklist and master ledger.
+- 2026-12-18: Completed Task 6 (Audit Pass 4: High-Blast-Radius Workflows — Conflict FSM, Profiles, Remotes & Crypto). Audited `ConflictReviewModal.vue`, `DynamicProviderForm.vue`, `ModalRemoteWizard.vue`, `ModalCryptWrap.vue`, `ModalHasherManager.vue`, `ModalRemoteReconnect.vue`, `ModalRemoteDelete.vue`, `ModalProfileDelete.vue`, and `ProfileFormTab.vue`. Added 6 new findings (2 High, 2 Medium, 2 Low: FINDING-FE-21 through FINDING-FE-26) covering silent no-op / backend 404s on synthesized resync candidate triage, plaintext secret persistence in component memory, hanging OAuth reconnection modals on cancellation, and remote deletion cascade hazards for active sync profiles. Updated checklist and master ledger.
+
 
 
 

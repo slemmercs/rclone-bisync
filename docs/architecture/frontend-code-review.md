@@ -9,21 +9,22 @@
 
 ## 1. Executive Summary & Verdict
 
-### **Verdict**: `CHANGES REQUESTED (PASS 1–3: HOTKEY HIJACKING, PATH CONFINEMENT, RACE CONDITIONS)`
-*(Adversarial audit of Pass 1 (Batch A: Network Boundary, Pure Parsers & Type Contracts), Pass 2 (Batch B: Pinia State Stores, Polling Loops & Tab Visibility), and Pass 3 (Batch C: Dual-Pane Explorer, Dedupe & Composables) identified 6 High Severity defects, 8 Medium Severity architectural discrepancies, and 6 Low Severity polish items across the core runtime and UI interaction layers.)*
+### **Verdict**: `CHANGES REQUESTED (PASS 1–4: CONFLICT RESYNC BUGS, SECRET EXPOSURE, RACE CONDITIONS)`
+*(Adversarial audit of Pass 1 (Network Boundary & Contracts), Pass 2 (Pinia State & Polling), Pass 3 (Dual-Pane Explorer & Composables), and Pass 4 (Conflict FSM, Remotes, Crypt & Profiles) identified 8 High Severity defects, 10 Medium Severity architectural discrepancies, and 8 Low Severity polish items across the frontend architecture.)*
 
 The Bisync Hub frontend demonstrates strong architectural boundaries:
 - **Centralized Network Dispatch**: `api/client.ts` strictly injects the `X-Dashboard-Request: 1` CSRF guard header on all mutating and read queries.
 - **Pure-Function Parsers**: `utils/logClustering.ts` provides robust multi-format log parsing (structured JSON, legacy syslog, and wrapped Rclone RC messages) with zero DOM pollution.
 - **Zero Runtime Dependencies**: The distribution artifact (`dashboard/frontend/dist/`) remains embedded in the static Go binary, preserving developer independence for Go contributors.
 
-However, adversarial line-by-line inspection across state stores, polling loops, explorer controls, and composables uncovered critical resilience and interaction flaws:
+However, adversarial line-by-line inspection across the high-blast-radius conflict, remote configuration, and cryptographic layers uncovered critical safety and state flaws:
 1. **Interactive Review Session Wipeout**: `stores/review.ts:fetchActiveReview` destroys the local review session (`session.value = null`) upon any caught error, wiping unsaved operator decisions during transient network glitches.
-2. **Global Hotkey Input Hijacking**: `useKeyboardShortcuts.ts` shallowly checks `tagName !== 'input'` and intercepts numbers `1–5` and single letters `c, n, r, l`, hijacking input when focus is inside custom dropdowns, comboboxes, or number inputs.
-3. **Missing Client-Side Path Confinement**: `useExplorerModals.ts` and `ModalExplorerMkdir.vue` do not validate folder names, permitting relative traversal (`..`) or unvetted slashes to be dispatched to cloud remotes.
-4. **Unbounded Polling Overlaps**: `telemetry.ts`, `queue.ts`, and `bandwidth.ts` invoke concurrent HTTP fetches via `setInterval` without `inFlight` guards, causing request pileups during server latency spikes.
-5. **Heuristic Conflict Contract Drift**: Go review engine (`internal/models/review.go`) serializes `evaluated_rules: []RuleResult` with `rule_name` and `risk`, whereas `types/models.ts` defines `rule_evaluations?: RuleResult[]` with `rule_id` and `risk_tier`.
-6. **Silent Whitespace Truncation in Log Path Extraction**: `extractPathFromLogMsg` uses regex `[^"',\s]+` when parsing key-value entries (`file="..."`, `path="..."`). Paths with spaces (e.g. `file="Budget 2026.xlsx"`) are truncated to `"Budget"`.
+2. **Resync Fallback Candidate Black Hole**: `ConflictReviewModal.vue` synthesizes mock client IDs (`resync-file-X`) when no server session is loaded. Triaging these either silently no-ops (when `session` is null) or throws `candidate not found` on the backend.
+3. **Plaintext Secrets in Component State**: Encryption passwords and custom OAuth secrets remain resident in reactive component memory across dismounts without explicit erasure.
+4. **Global Hotkey Input Hijacking**: `useKeyboardShortcuts.ts` shallowly checks `tagName !== 'input'` and intercepts numbers `1–5` and single letters `c, n, r, l`, hijacking input when focus is inside custom dropdowns, comboboxes, or number inputs.
+5. **Missing Client-Side Path Confinement**: `useExplorerModals.ts` and `ModalExplorerMkdir.vue` do not validate folder names, permitting relative traversal (`..`) or unvetted slashes to be dispatched to cloud remotes.
+6. **Unbounded Polling Overlaps**: `telemetry.ts`, `queue.ts`, and `bandwidth.ts` invoke concurrent HTTP fetches via `setInterval` without `inFlight` guards, causing request pileups during server latency spikes.
+7. **Heuristic Conflict Contract Drift**: Go review engine (`internal/models/review.go`) serializes `evaluated_rules: []RuleResult` with `rule_name` and `risk`, whereas `types/models.ts` defines `rule_evaluations?: RuleResult[]` with `rule_id` and `risk_tier`.
 
 ---
 
@@ -37,9 +38,12 @@ However, adversarial line-by-line inspection across state stores, polling loops,
 | **State & Polling** | Polling loops race-free and guarded against overlap | 🔴 Fail | `setInterval` in `telemetry.ts`, `queue.ts`, `bandwidth.ts` fires without in-flight request guards. |
 | | Tab visibility power management clean | 🟡 Warning | `app.ts` adds duplicate `visibilitychange` listeners on repeated `initPolling()` calls. |
 | | Error resilience & non-destructive state handling | 🔴 Fail | `review.ts:fetchActiveReview` destroys active review sessions on transient network errors. |
+| **Conflict & FSM** | Conflict candidate ID validity guaranteed | 🔴 Fail | `ConflictReviewModal` synthesizes mock client IDs (`resync-file-X`) that fail backend dispatch. |
+| | FSM state transitions consistent on dismissal | ⚠️ Advisory | Closing review modal without decision does not update `fsmStore`, leaving dangling state. |
 | **Explorer & Storage** | Path traversal confinement enforced client-side | 🔴 Fail | `ModalExplorerMkdir` and `useExplorerModals` send unsanitized directory paths to remotes. |
 | | Cross-pane drag-and-drop origin validation | 🟡 Warning | `ExplorerPane` parses untrusted JSON from external `e.dataTransfer` if internal payload is missing. |
 | | Drag event isolation on interactive elements | ✅ Pass | `draggable="false"` and `@mousedown.stop` correctly isolated on compare checkboxes and buttons. |
+| | Remote deletion cascade safeguards | 🟡 Warning | `ModalRemoteDelete` verifies child overlays but omits checks for active sync profiles. |
 | **UI & UX Controls** | Keyboard shortcuts scoped and non-interfering | 🔴 Fail | Keys `1-5` and single letters `c, n, r, l` switch views while focused in custom dropdowns. |
 | | Clipboard error trapping and feedback | 🟡 Warning | Multiple components invoke `navigator.clipboard.writeText` directly without `.catch(...)`. |
 | **Type Governance** | Strict alignment with Go backend `internal/models/` | 🔴 Fail | High contract drift in `RuleResult`, `ConflictRecommendation`, and `ProviderCatalogResponse`. |
@@ -352,7 +356,92 @@ However, adversarial line-by-line inspection across state stores, polling loops,
 - **Remediation**: Centralize interface declarations into `types/explorer.ts`.
 
 ---
-*(Passes 4–5 findings will be appended sequentially in subsequent review iterations.)*
+
+## 6. Detailed Architectural Findings by Severity (Pass 4: High-Blast-Radius Workflows: Conflict FSM, Profiles, Remotes & Crypto)
+
+### 🔴 High Severity Findings
+
+#### FINDING-FE-21: Silent No-Op & Backend Rejection on Resync Fallback Items
+- **Affected File**: `dashboard/frontend/src/components/ConflictReviewModal.vue` (lines 99–109)
+- **Code**:
+  ```ts
+  if (list.length === 0 && telemetryStore.pendingDeletions?.files) {
+    for (let i = 0; i < telemetryStore.pendingDeletions.files.length; i++) {
+      const f = telemetryStore.pendingDeletions.files[i]
+      list.push({
+        id: `resync-file-${i}`,
+        name: f.split('/').pop() || f,
+        path: f,
+        type: 'conflict',
+      })
+    }
+  }
+  ```
+- **Root Cause**: When no active server review session exists, `resyncItems` synthesizes candidate entries using mock client-side IDs (`resync-file-0`, `resync-file-1`). When an operator attempts to triage these by clicking "Keep Local" or "Keep Remote", `stageCandidateDecision` invokes `reviewStore.stageDecision('conflict', id, decision)`.
+- **Impact**: 
+  1. If `reviewStore.session` is null, `stageDecision` exits early (`if (!session.value) return;`), failing completely silently with zero error notification or UI feedback.
+  2. If a session is subsequently initialized, dispatching mock IDs (`resync-file-X`) causes the backend `/api/review/action` handler to fail with `candidate not found`.
+- **Remediation**: Resync candidates must only be interactive when bound to legitimate server-issued candidate IDs from `/api/review/session`. Fallback synthesized items should render in a read-only informational state prompting the operator to initialize a formal review session.
+
+---
+
+#### FINDING-FE-22: Plaintext Secrets & Crypt Passwords Persisted in Component Memory
+- **Affected Files**: `dashboard/frontend/src/components/ModalRemoteWizard.vue` (lines 40–55, 245–256), `dashboard/frontend/src/components/ModalCryptWrap.vue` (lines 200–215)
+- **Code**:
+  ```ts
+  crypt_password: form.value.encryptRemote ? form.value.cryptPassword.trim() : undefined,
+  crypt_password2: form.value.encryptRemote && form.value.cryptPassword2.trim() ? form.value.cryptPassword2.trim() : undefined,
+  ```
+- **Root Cause**: Encryption passwords (`cryptPassword`, `cryptPassword2`) and custom OAuth client secrets are held as plain strings in reactive `ref()` state and are not explicitly wiped upon modal dismount or unhandled errors.
+- **Impact**: Raw credentials remain resident in browser client memory and can be extracted via DevTools extensions, heap dumps, or reactive state inspection tools.
+- **Remediation**: Explicitly zero out password refs in `onUnmounted()` lifecycle hooks and immediately following successful API submission.
+
+---
+
+### 🟡 Medium Severity Findings
+
+#### FINDING-FE-23: Missing Modal Dismissal & Hang on Cancelled OAuth Re-Authentication
+- **Affected File**: `dashboard/frontend/src/components/ModalRemoteReconnect.vue` (lines 10–16)
+- **Code**:
+  ```ts
+  async function handleCancel() {
+    if (remotesStore.reconnectModal.remote) {
+      await remotesStore.cancelReconnect(remotesStore.reconnectModal.remote)
+    } else {
+      await remotesStore.stopOAuth()
+    }
+  }
+  ```
+- **Root Cause**: When an operator clicks "Cancel Authorization", the abort call is dispatched to the backend, but `remotesStore.reconnectModal.show` is never set to `false`, leaving the modal open indefinitely in a ambiguous loading state.
+- **Impact**: The user is unable to dismiss the dialog unless they manually click the generic modal close cross.
+- **Remediation**: Close the modal or transition to a cleanly cancelled state in the finally block of `handleCancel()`.
+
+---
+
+#### FINDING-FE-24: Remote Deletion Omits Active Sync Profile Reference Safeguards
+- **Affected File**: `dashboard/frontend/src/components/ModalRemoteDelete.vue` (lines 22–32)
+- **Root Cause**: `ModalRemoteDelete.vue` checks downstream overlay remotes (Crypt/Hasher), but does not query `profilesStore.profiles` for active sync profiles configured with `remote === remote.name`.
+- **Impact**: Deleting an underlying storage remote succeeds while active sync profiles referencing it continue to run on schedule, causing repeated recurring sync crashes and alert floods.
+- **Remediation**: Enforce a pre-deletion check against `profilesStore.profiles`; list all bound profiles in `ModalRemoteDelete.vue` and require confirmation or profile retargeting prior to deletion.
+
+---
+
+### 🟢 Low Severity Findings
+
+#### FINDING-FE-25: Glob Pattern Fragmentation on Comma-Delimited Excludes Input
+- **Affected File**: `dashboard/frontend/src/components/profiles/ProfileFormTab.vue` (line 405)
+- **Issue**: `excludeInput.split(',').map((s) => s.trim()).filter(Boolean)` splits on all commas. Complex rclone glob patterns containing brace expansion with commas (e.g., `*.{jpg,png}`) are split into invalid broken patterns (`*.{jpg` and `png}`).
+- **Remediation**: Transition to tag-based chip input or newline-separated textarea for exclude patterns.
+
+---
+
+#### FINDING-FE-26: Conflict Review Dismissal Leaves FSM in Dangling REVIEW_REQUIRED State
+- **Affected File**: `dashboard/frontend/src/components/ConflictReviewModal.vue` (lines 254–257)
+- **Issue**: Dismissing `ConflictReviewModal.vue` closes the dialog without notifying `fsmStore`, leaving `fsmStore.currentState` in `REVIEW_REQUIRED` until the next full polling cycle.
+- **Remediation**: Trigger an explicit FSM transition or review dismissal event on dialog close.
+
+---
+*(Pass 5 findings will be appended sequentially in subsequent review iterations.)*
 
 
 
