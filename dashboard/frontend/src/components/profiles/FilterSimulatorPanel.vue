@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useProfilesStore } from '../../stores/profiles'
 import type { FilterSimulationResponse } from '../../types/models'
 import { formatBytes } from '../../composables/useFormatters'
+import { splitExcludePatterns } from '../../utils/globUtils'
 
 const props = defineProps<{
   profileId: string
@@ -22,7 +23,7 @@ async function runSimulation() {
   loading.value = true
   error.value = null
   const filterRules = filterRulesInput.value.split('\n').map((s) => s.trim()).filter(Boolean)
-  const excludePatterns = excludeInput.value.split('\n').flatMap((s) => s.split(',')).map((s) => s.trim()).filter(Boolean)
+  const excludePatterns = splitExcludePatterns(excludeInput.value)
   try {
     result.value = await profilesStore.simulateFilters({
       profile_id: props.profileId,
