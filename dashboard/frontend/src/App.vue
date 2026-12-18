@@ -42,8 +42,6 @@ const activeTab = computed({
   get: () => appStore.activeTab,
   set: (val: string) => appStore.switchTab(val)
 })
-const showReviewModal = ref<boolean>(false)
-const showProfilesModal = ref<boolean>(false)
 const profilesStore = useProfilesStore()
 const telemetryStore = useTelemetryStore()
 const queueStore = useQueueStore()
@@ -89,7 +87,7 @@ onUnmounted(() => {
     <AppHeader
       :activeTab="activeTab"
       @update:activeTab="(tab) => (activeTab = tab)"
-      @openReview="showReviewModal = true"
+      @openReview="reviewStore.openModal()"
       @openProfiles="profilesStore.openProfileManager('list')"
       @openRemoteWizard="remotesStore.openWizard()"
     />
@@ -115,16 +113,16 @@ onUnmounted(() => {
 
     <!-- Interactive Modals -->
     <ConflictReviewModal
-      :visible="showReviewModal || reviewStore.modalOpen"
+      :visible="reviewStore.modalOpen"
       :initial-tab="reviewStore.activeTab"
-      @update:visible="(val) => { showReviewModal = val; reviewStore.modalOpen = val }"
+      @update:visible="(val) => { if (!val) reviewStore.closeModal(); else reviewStore.modalOpen = true }"
     />
     <ProfileManagerModal
-      :visible="showProfilesModal || profilesStore.profileManagerOpen"
+      :visible="profilesStore.profileManagerOpen"
       :initial-tab="profilesStore.profileManagerTab"
       :initial-profile="profilesStore.editingProfile"
-      @update:visible="(val) => { showProfilesModal = val; if (!val) profilesStore.closeProfileManager() }"
-      @open-remote-wizard="showProfilesModal = false; profilesStore.closeProfileManager(); remotesStore.openWizard()"
+      @update:visible="(val) => { if (!val) profilesStore.closeProfileManager() }"
+      @open-remote-wizard="profilesStore.closeProfileManager(); remotesStore.openWizard()"
     />
     <ModalDaemonLogs />
     <HelpDrawer />
