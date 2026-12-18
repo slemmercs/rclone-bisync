@@ -9,7 +9,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: Create branch `audit/frontend-adversarial-review` from `main`, draft `docs/roadmap/implementation_plan.md` and `docs/roadmap/task_plan.md`.
   - **Verification**: `git status -s && git branch --show-current`
 
-- [ ] Task 2: Vitest Testing Harness Setup & Baseline Test Suite
+- [x] Task 2: Vitest Testing Harness Setup & Baseline Test Suite
   - **Scope**: Configure `package.json`, `vite.config.ts`, install devDependencies, and author baseline tests for `api/client.ts` and `utils/logClustering.ts`.
   - **Verification**: `npm --prefix dashboard/frontend run test:run && npm --prefix dashboard/frontend run type-check`
 
@@ -36,6 +36,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 ## Status Updates
 
 - 2026-12-18: Initialized branch `audit/frontend-adversarial-review` from `main`. Drafted implementation plan and task execution plan for Option 1 (audit-first master report) and Vitest frontend unit testing harness.
+- 2026-12-18: Completed Task 2. Installed `vitest`, `@vue/test-utils`, `happy-dom`. Configured Vitest runner in `vite.config.ts` and `package.json`. Created baseline unit test suites in `api/client.test.ts` and `utils/logClustering.test.ts`. Verified with 18 passing tests, clean type-check, and clean production build.
 
 
 
