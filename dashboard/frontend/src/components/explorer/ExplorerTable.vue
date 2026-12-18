@@ -61,7 +61,7 @@
     </div>
 
     <!-- Items List -->
-    <div class="flex-1 overflow-y-auto max-h-[460px] divide-y divide-carbon-800/40 text-xs font-mono">
+    <div ref="listContainerRef" class="flex-1 overflow-y-auto max-h-[460px] divide-y divide-carbon-800/40 text-xs font-mono">
       <div v-if="loading" class="py-16 text-center text-carbon-400">
         <i class="pi pi-spin pi-spinner text-xl text-electric-400 mb-2"></i>
         <div class="text-[11px]">Reading directory entries...</div>
@@ -163,6 +163,8 @@ defineEmits<{
 }>()
 
 const explorerStore = useExplorerStore()
+
+const listContainerRef = ref<HTMLElement | null>(null)
 
 const searchQuery = ref('')
 const sortBy = ref<ExplorerSortField>('name')
@@ -270,17 +272,19 @@ watch(
     const target = explorerStore.highlightName
     if (!target) return
     await nextTick()
+    const container = listContainerRef.value
+    if (!container) return
     try {
-      const targetEl = document.querySelector(`[data-filename="${CSS.escape(target)}"]`)
+      const targetEl = container.querySelector(`[data-filename="${CSS.escape(target)}"]`) as HTMLElement | null
       if (targetEl) {
-        targetEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+        targetEl.scrollIntoView({ block: 'center', behavior: 'smooth' })
       }
     } catch (_) {
       // Fallback if selector escape fails on unusual characters
-      const allEls = document.querySelectorAll('[data-filename]')
+      const allEls = container.querySelectorAll<HTMLElement>('[data-filename]')
       for (let i = 0; i < allEls.length; i++) {
         if (allEls[i].getAttribute('data-filename') === target) {
-          allEls[i].scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+          allEls[i].scrollIntoView({ block: 'center', behavior: 'smooth' })
           break
         }
       }

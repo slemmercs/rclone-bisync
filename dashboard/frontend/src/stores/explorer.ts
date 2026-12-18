@@ -92,9 +92,7 @@ export const useExplorerStore = defineStore('explorer', () => {
         profile_id: profileId,
       })
       items.value = Array.isArray(data.items) ? (data.items as BrowseItem[]) : []
-      if (!path) {
-        hasCanary.value = !!data.has_canary
-      }
+      hasCanary.value = !!data.has_canary
       return data
     } catch (e: any) {
       error.value = e.message || 'Error browsing filesystem'

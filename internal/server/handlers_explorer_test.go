@@ -971,4 +971,3 @@ func TestHandleBrowse_RemoteRootCanaryInheritance(t *testing.T) {
 		t.Fatal("expected nested subfolder to inherit backup RemotePath canary status")
 	}
 }
-

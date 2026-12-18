@@ -762,4 +762,3 @@ func TestExplorerService_RemoteCanaryInheritance(t *testing.T) {
 		t.Fatal("expected HasCanary to be false when root has no canary")
 	}
 }
-
