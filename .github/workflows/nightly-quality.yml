@@ -152,6 +152,10 @@ jobs:
           check-latest: true
           cache: true
 
+      - name: Install Rclone
+        run: |
+          curl -sSL https://rclone.org/install.sh | sudo bash || (sudo apt-get update && sudo apt-get install -y rclone)
+
       - name: Execute Deep Unit Tests
         run: |
           chmod +x scripts/check.sh
@@ -188,3 +192,42 @@ jobs:
         run: |
           chmod +x scripts/check.sh
           ./scripts/check.sh build
+
+
+  rclone-matrix:
+    name: Upstream Rclone Matrix (${{ matrix.rclone_version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        rclone_version: ["v1.68.2", "v1.74.4", "v1.75.2", "v1.76.1"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+          check-latest: true
+          cache: true
+
+      - name: Install Rclone ${{ matrix.rclone_version }}
+        run: |
+          mkdir -p /tmp/rclone-bin
+          curl -sSL "https://downloads.rclone.org/${{ matrix.rclone_version }}/rclone-${{ matrix.rclone_version }}-linux-amd64.zip" -o /tmp/rclone.zip
+          unzip -q -j /tmp/rclone.zip "*/rclone" -d /tmp/rclone-bin
+          chmod +x /tmp/rclone-bin/rclone
+          echo "/tmp/rclone-bin" >> $GITHUB_PATH
+
+      - name: Verify Rclone Version
+        run: |
+          rclone version
+
+      - name: Run Tier 4 Integration Sandbox Suite
+        run: |
+          go test -count=1 -v ./tests/integration/...

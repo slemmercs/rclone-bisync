@@ -1,0 +1,2 @@
+{"level":"info","msg":"- Path1             File was deleted                            - docs/spec.pdf","time":"2024-03-15T14:02:10.123456Z"}
+{"level":"error","msg":"Bisync critical error: too many deletes (>0%, 1 of 5) on Path1. Run with --force if desired.","time":"2024-03-15T14:02:11.123456Z"}

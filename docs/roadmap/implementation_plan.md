@@ -1,55 +1,52 @@
-# Implementation Plan: Wave 4 Remediation — Reconnect Dismissal, Clipboard Safety, API FormData & Audit Closeout
+# Implementation Plan: Upstream Rclone N-2 Matrix & Real-RCD Classifier Resilience Suite (Tier 4 Sandbox)
 
 ## Proposed Changes
 
-Remediate the remaining findings from `docs/architecture/frontend-code-review.md` across Wave 4 (Safe OAuth Reconnect Dismissal, Resilient Clipboard Operations, Provider Catalog Contract Alignment, Client FormData Support, Cache Bounds & Timer Cleanup) and close out the frontend code review documentation. Following the Test-First Regression Protocol, ensure automated unit tests verify fixes before committing.
+Implement an upstream Rclone N-2 version matrix (`v1.68` / latest, `v1.67`, `v1.66`), an offline golden log fixture suite, classifier rule precedence and tail preservation hardening, and live real-RCD candidate discovery integration tests.
 
 ### Affected Components & Packages
 
-1. **OAuth Reconnect Dismissal & Resilient Clipboard Handling (`FINDING-FE-23`, `FINDING-FE-18`, `FINDING-FE-13`)**:
-   - `dashboard/frontend/src/components/ModalRemoteReconnect.vue`
-   - `dashboard/frontend/src/components/ModalRemoteReconnect.test.ts` (new)
-   - `dashboard/frontend/src/composables/useExplorerModals.ts`
-   - `dashboard/frontend/src/components/explorer/ExplorerPane.vue`
-   - `dashboard/frontend/src/stores/audit.ts`
-   - `dashboard/frontend/src/components/ModalAuditDetails.vue`
-2. **Provider Catalog Schema Alignment & FormData API Client Support (`FINDING-FE-03`, `FINDING-FE-11`)**:
-   - `dashboard/frontend/src/types/remotes.ts`
-   - `dashboard/frontend/src/api/client.ts`
-   - `dashboard/frontend/src/api/client.test.ts`
-   - `dashboard/frontend/src/stores/explorer.ts`
-3. **Cache Eviction & Store Feedback Timer Cleanup (`FINDING-FE-12`, `FINDING-FE-14`)**:
-   - `dashboard/frontend/src/stores/logs.ts`
-   - `dashboard/frontend/src/stores/remotes.ts`
-   - `dashboard/frontend/src/stores/explorer.ts`
-4. **Documentation Closeout & Master Ledger Verification**:
-   - `docs/architecture/frontend-code-review.md`
+- `internal/core/classifier/classifier.go`:
+  - Reorder `classificationRules` to ensure specific root causes (`CategoryNoListings`, `CategoryStaleLock`) take precedence over generic `CategoryResyncRequired`.
+  - Fix buffer length management in `ClassifyErrorWithReason`: when error traces exceed `maxScanLen`, preserve the tail where fatal abort lines reside (`trimmed[len(trimmed)-maxScanLen:]`).
+  - Expand `CategoryStaleLock` regex to match `prior (bisync )?lock file found`.
+- `internal/core/classifier/testdata/`:
+  - Assemble offline golden log fixtures for N-2 versions (`v1.66`, `v1.67`, `v1.68`) covering both text and JSON `--use-json-log` formats for failure modes (`too_many_deletes`, `checkaccess_canary`, `stale_lock`, `no_listings`, `resync_required`, `conflict`, `rate_limit`, `permission_denied`, `network_timeout`, `disk_full`).
+- `internal/core/classifier/classifier_test.go`:
+  - Table-driven test `TestClassifyError_GoldenLogMatrix` reading all fixture files in `testdata/`.
+  - Precedence test `TestClassifyError_RulePrecedence` verifying that specific error phrases take precedence over `--resync`.
+  - Tail preservation test `TestClassifyError_LargeTraceTailPreservation` ensuring fatal errors placed after 4KB of preamble are accurately classified.
+- `tests/integration/rclone_sandbox_test.go`:
+  - Enhance `startRcloneSandbox` with optional daemon log file capture (`--log-file`, `--log-level INFO`).
+  - Implement `TestRcloneSandbox_CandidateDiscovery_TooManyDeletes`: real live trip of safety delete threshold (>0% deletion), asserting `classifier.ClassifyError` returns `TOO_MANY_DELETES` and `review.DiscoverCandidates` extracts the deleted file paths from the real daemon log.
+  - Implement `TestRcloneSandbox_CheckAccess_CanaryFailure`: test canary failure detection on real Rclone when `RCLONE_TEST` is deleted.
+  - Implement `TestRcloneSandbox_ParameterAcceptance`: verify RPC parameters (`resync`, `dryRun`, `checkAccess`) are accepted without argument errors.
+- `.github/workflows/ci.yml`:
+  - In `test` job, install `rclone` so Tier 4 tests execute on every PR and commit rather than being skipped.
+- `.github/workflows/nightly-quality.yml`:
+  - Add `rclone-matrix` job running nightly with strategy matrix `["v1.66.1", "v1.67.0", "v1.68.2"]` downloading official binaries and running `go test -count=1 -v ./tests/integration/...`.
 
 ### Technical Strategy & Data Flow
 
-- **OAuth Reconnect Dismissal (`FINDING-FE-23`)**:
-  - In `ModalRemoteReconnect.vue`, ensure `handleCancel` executes `remotesStore.reconnectModal.show = false` inside a `finally` block so cancellation requests never leave the modal stuck in a hanging authorization state.
-- **Resilient Clipboard Operations (`FINDING-FE-18`, `FINDING-FE-13`)**:
-  - In `useExplorerModals.ts`, route `case 'copy_path'` through `useClipboard()` rather than calling raw unhandled `navigator.clipboard.writeText`.
-  - In `ExplorerPane.vue`, route `handleCopyPath` through `useClipboard()`.
-  - In `stores/audit.ts` and `ModalAuditDetails.vue`, wrap clipboard writes in try/catch or `.catch(...)` with graceful degradation.
-- **Provider Catalog Contract Alignment (`FINDING-FE-03`)**:
-  - In `types/remotes.ts`, align `ProviderCatalogResponse` with Go `internal/models/provider.go:ProviderCatalogResponse`: `categories: string[]` and remove `popular: string[]`.
-- **API Client FormData Compatibility (`FINDING-FE-11`)**:
-  - In `api/client.ts`, detect `body instanceof FormData`. When `body instanceof FormData`, omit `Content-Type: application/json` so the browser generates the multipart boundary header automatically, and pass the `FormData` directly to `fetch()` without `JSON.stringify()`.
-  - Refactor `uploadFile` in `stores/explorer.ts` to use `api.post()` instead of a raw native `fetch()` bypass.
-- **Cache Eviction & Feedback Timer Cleanup (`FINDING-FE-12`, `FINDING-FE-14`)**:
-  - In `stores/logs.ts`, bound `expandedClusters` size with LRU/max-count eviction.
-  - In `stores/remotes.ts` and `stores/explorer.ts`, store timeout handles and clear any pending timers on subsequent operations or reset.
+1. **Classifier Precedence & Tail Preservation**:
+   - In `rclone bisync`, almost all fatal abort messages append `Must run --resync to recover.`. If `RESYNC_REQUIRED` is evaluated before `NO_LISTINGS` or `STALE_LOCK`, the specific root cause is lost. Reordering rules guarantees root causes are identified.
+   - Real stderr traces can dump dozens of file deletions before logging `ERROR : too many deletes (>0%, 1 of 5)`. Capping from the tail ensures regex matchers always see the fatal error.
+2. **Offline Fixtures**:
+   - Golden log files stored under `internal/core/classifier/testdata/` run as standard unit tests with zero network or external toolchain dependencies.
+3. **Tier 4 Real-RCD Sandbox**:
+   - Ephemeral `rclone rcd --rc-no-auth --config /dev/null --cache-dir <dir>` bound to `127.0.0.1:0`.
+   - Real bisync operations trigger real upstream log outputs, feeding directly into `review.DiscoverCandidates`.
 
 ### Safety & Error Handling
 
-- **Test-First Regression Protocol**: Ensure unit tests cover cancellation dismissals, clipboard fallbacks, and FormData upload serialization.
-- **Zero-Node Go Invariant**: Rebuild `dist/` bundle so pre-commit checks pass cleanly with or without Node.
+- All integration tests use `t.TempDir()` and null config `/dev/null`, preventing any modification to user config or cloud remotes.
+- Ephemeral RCD daemon processes are killed in `t.Cleanup()`.
+- Standard Go test timeouts and context timeouts prevent hung tests.
 
 ## Verification Plan
 
-- Unit Tests: `npm --prefix dashboard/frontend test`
-- Build & Type Check: `npm --prefix dashboard/frontend run build && npm --prefix dashboard/frontend run type-check`
-- Full Quality Gate: `./scripts/check.sh all`
+- `go test -count=1 -v ./internal/core/classifier/...`
+- `go test -count=1 -v ./tests/integration/...`
+- `./scripts/check.sh all`
+
 
