@@ -42,17 +42,12 @@ var classificationRules = []ClassificationRule{
 		Reason:   "safety delete limit exceeded",
 		Pattern:  regexp.MustCompile(`(?i)\btoo many deletes\b`),
 	},
-	{
-		Category: CategoryResyncRequired,
-		Reason:   "bisync fatal error requiring --resync",
-		Pattern:  regexp.MustCompile(`(?i)\b(must run --resync|bisync aborted.*--resync)\b`),
-	},
 
-	// 2. Lock & listings issues
+	// 2. Specific lock & listings issues (must precede generic RESYNC_REQUIRED)
 	{
 		Category: CategoryStaleLock,
 		Reason:   "prior bisync lock file found",
-		Pattern:  regexp.MustCompile(`(?i)\bprior lock file found\b`),
+		Pattern:  regexp.MustCompile(`(?i)\bprior (?:bisync )?lock file found\b`),
 	},
 	{
 		Category: CategoryNoListings,
@@ -60,42 +55,49 @@ var classificationRules = []ClassificationRule{
 		Pattern:  regexp.MustCompile(`(?i)\bcannot find prior\b`),
 	},
 
-	// 3. Daemon failures
+	// 3. General bisync fatal abort requiring --resync
+	{
+		Category: CategoryResyncRequired,
+		Reason:   "bisync fatal error requiring --resync",
+		Pattern:  regexp.MustCompile(`(?i)\b(must run --resync|bisync aborted.*--resync)\b`),
+	},
+
+	// 4. Daemon failures
 	{
 		Category: CategoryDaemonError,
 		Reason:   "rclone daemon or rcd process failure",
 		Pattern:  regexp.MustCompile(`(?i)\b(daemon connection refused|connection refused to daemon|rcd\b)`),
 	},
 
-	// 4. Rate limits and quota exhaustion
+	// 5. Rate limits and quota exhaustion
 	{
 		Category: CategoryRateLimit,
 		Reason:   "rate limiting or quota exceeded",
 		Pattern:  regexp.MustCompile(`(?i)\b(HTTP\s+429\b|429\s+Too Many Requests|rate\s*limit|quota\s*exceeded|storagequotaexceeded|too many requests)\b`),
 	},
 
-	// 5. Authentication, permissions, and access denial
+	// 6. Authentication, permissions, and access denial
 	{
 		Category: CategoryPermission,
 		Reason:   "permission denied or authentication failure",
 		Pattern:  regexp.MustCompile(`(?i)\b(HTTP\s+(401|403)\b|(401|403)\s+(Unauthorized|Forbidden)|permission denied|unauthorized|invalid_grant|token (expired|revoked)|access denied|forbidden)\b`),
 	},
 
-	// 6. Network connectivity, timeouts, DNS, EOF
+	// 7. Network connectivity, timeouts, DNS, EOF
 	{
 		Category: CategoryNetwork,
 		Reason:   "network connectivity or transport timeout",
 		Pattern:  regexp.MustCompile(`(?i)\b(timed?\s*out|timeout|connection (refused|reset)|network (unreachable|down)|tls handshake|no such host|i/o timeout|\bEOF\b|context deadline exceeded)\b`),
 	},
 
-	// 7. Disk full
+	// 8. Disk full
 	{
 		Category: CategoryDiskFull,
 		Reason:   "no disk space available",
 		Pattern:  regexp.MustCompile(`(?i)\b(no space left on device|disk full)\b`),
 	},
 
-	// 8. Conflicts (isolated word, not flags or options)
+	// 9. Conflicts (isolated word, not flags or options)
 	{
 		Category: CategoryConflict,
 		Reason:   "sync conflict detected",
@@ -117,10 +119,11 @@ func ClassifyErrorWithReason(errorMsg string) (Category, string) {
 		return CategoryUnknown, "empty error message"
 	}
 
-	// Cap input length to prevent excessive regex scanning on huge traces
-	const maxScanLen = 4096
+	// Cap input length to prevent excessive regex scanning on huge traces while preserving
+	// the tail of the message where fatal abort and error reasons reside.
+	const maxScanLen = 8192
 	if len(trimmed) > maxScanLen {
-		trimmed = trimmed[:maxScanLen]
+		trimmed = trimmed[len(trimmed)-maxScanLen:]
 	}
 
 	for _, rule := range classificationRules {
