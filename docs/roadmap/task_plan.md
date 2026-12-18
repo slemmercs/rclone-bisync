@@ -33,6 +33,10 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: `App.vue`, `src/components/fleet/*`, `src/views/*`, `TelemetryChart.vue`, `LogDock.vue`, finalize `docs/architecture/frontend-code-review.md`.
   - **Verification**: `npm --prefix dashboard/frontend run build && ./scripts/check.sh all`
 
+- [x] Task 8: Integrate Frontend Unit Testing into cmd/check & scripts/check.sh (Option B)
+  - **Scope**: `dashboard/frontend/package.json`, `cmd/check/checks.go`, `cmd/check/frontend.go`, `cmd/check/main.go`, `cmd/check/main_test.go`.
+  - **Verification**: `go test -count=1 ./cmd/check/... && ./scripts/check.sh frontend -v && ./scripts/check.sh all`
+
 ## Status Updates
 
 - 2026-12-18: Initialized branch `audit/frontend-adversarial-review` from `main`. Drafted implementation plan and task execution plan for Option 1 (audit-first master report) and Vitest frontend unit testing harness.
@@ -43,6 +47,8 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 - 2026-12-18: Completed Task 6 (Audit Pass 4: High-Blast-Radius Workflows — Conflict FSM, Profiles, Remotes & Crypto). Audited `ConflictReviewModal.vue`, `DynamicProviderForm.vue`, `ModalRemoteWizard.vue`, `ModalCryptWrap.vue`, `ModalHasherManager.vue`, `ModalRemoteReconnect.vue`, `ModalRemoteDelete.vue`, `ModalProfileDelete.vue`, and `ProfileFormTab.vue`. Added 6 new findings (2 High, 2 Medium, 2 Low: FINDING-FE-21 through FINDING-FE-26) covering silent no-op / backend 404s on synthesized resync candidate triage, plaintext secret persistence in component memory, hanging OAuth reconnection modals on cancellation, and remote deletion cascade hazards for active sync profiles. Updated checklist and master ledger.
 
 - 2026-12-18: Completed Task 7 (Audit Pass 5: App Shell, Fleet, Telemetry, Audit & Final Synthesis). Audited `App.vue`, `src/components/fleet/*`, `LogDock.vue`, `TelemetryChart.vue`, `ViewFleet.vue`, `ViewTelemetry.vue`, `ViewTelemetryLedger.vue`, and `ViewAudit.vue`. Added 4 new findings (1 High, 2 Medium, 1 Low: FINDING-FE-27 through FINDING-FE-30) covering involuntary explorer tab navigation on log dock selection, conflicting dual modal visibility sources of truth, direct unauthenticated download links bypassing `client.ts`, and uninitialized duration/latency formatting. Synthesized full 30-finding master architectural audit report and prioritized 4-wave remediation roadmap in `docs/architecture/frontend-code-review.md`. Verified test suite and all 8 quality check stages clean via `./scripts/check.sh all`.
+- 2026-12-18: Completed Task 8 (Integrate Frontend Unit Testing into cmd/check & scripts/check.sh via Option B). Configured npm test scripts in `dashboard/frontend/package.json`. Implemented `checkFrontendTests` in `cmd/check/frontend.go` with zero-node opportunistic skipping when running `all` and strict enforcement when invoking `frontend`/`vitest`. Registered `frontend`/`vitest` stage in `cmd/check/main.go` and integrated as Stage 9 in `runAllStages`. Added unit tests in `cmd/check/main_test.go`. Verified all 9 stages pass cleanly via `./scripts/check.sh all` and `./scripts/check.sh frontend -v`.
+
 
 
 

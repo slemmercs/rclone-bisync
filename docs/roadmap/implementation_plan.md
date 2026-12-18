@@ -9,6 +9,9 @@ Execute an adversarial line-by-line code review across the entire Vue 3 + TypeSc
 - `dashboard/frontend/package.json`: Add Vitest test scripts and devDependencies (`vitest`, `@vue/test-utils`, `happy-dom`).
 - `dashboard/frontend/vite.config.ts`: Configure Vitest runner with test environment and path aliases.
 - `dashboard/frontend/src/**/*.test.ts`: Initial unit tests covering `api/client.ts`, pure parsers, and critical stores.
+- `cmd/check/checks.go`: Implement `checkFrontendTests` with opportunistic skip logic to preserve zero-node invariant.
+- `cmd/check/main.go`: Register `frontend` / `vitest` stage and add Vitest to parallel stages in `runAllStages`.
+- `cmd/check/main_test.go`: Add CLI parsing and invocation tests.
 - `docs/architecture/frontend-code-review.md`: Complete master audit findings report across all 5 review passes.
 - `docs/roadmap/implementation_plan.md`: Technical strategy and scope.
 - `docs/roadmap/task_plan.md`: Atomic sequential execution roadmap.

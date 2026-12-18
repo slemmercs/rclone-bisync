@@ -182,6 +182,10 @@ func main() {
 		results = append(results, runStage("TypeScript Contract Fidelity & Drift Guard", cfg.Verbose, func() error {
 			return checkContracts(repoRoot, cfg.Verbose)
 		}))
+	case "frontend", "vitest", "front":
+		results = append(results, runStage("Frontend Unit Tests (Vitest)", cfg.Verbose, func() error {
+			return checkFrontendTests(repoRoot, cfg.Verbose, true)
+		}))
 	case "lint", "vet", "security", "gosec":
 		results = append(results, runStage("Static Analysis & Security", cfg.Verbose, func() error {
 			return runLintAndSecurity(cfg)
@@ -197,7 +201,7 @@ func main() {
 	case "all":
 		results = runAllStages(cfg, repoRoot)
 	default:
-		fmt.Printf("Unknown stage '%s'. Available stages: all, fmt, lint, templates, loc [limit], licenses, contracts, test, build\n", cfg.Stage)
+		fmt.Printf("Unknown stage '%s'. Available stages: all, fmt, lint, templates, loc [limit], licenses, contracts, frontend, test, build\n", cfg.Stage)
 		os.Exit(1)
 	}
 
@@ -242,11 +246,11 @@ func runStage(name string, verbose bool, fn func() error) CheckResult {
 }
 
 func runAllStages(cfg Config, repoRoot string) []CheckResult {
-	results := make([]CheckResult, 8)
+	results := make([]CheckResult, 9)
 	var wg sync.WaitGroup
 
 	// Run fast static scans in parallel
-	wg.Add(5)
+	wg.Add(6)
 	go func() {
 		defer wg.Done()
 		results[0] = runStage("Go Formatting & Shell Check", cfg.Verbose, func() error {
@@ -277,16 +281,22 @@ func runAllStages(cfg Config, repoRoot string) []CheckResult {
 			return checkContracts(repoRoot, cfg.Verbose)
 		})
 	}()
+	go func() {
+		defer wg.Done()
+		results[5] = runStage("Frontend Unit Tests (Vitest)", cfg.Verbose, func() error {
+			return checkFrontendTests(repoRoot, cfg.Verbose, false)
+		})
+	}()
 	wg.Wait()
 
 	// Heavy / build operations run sequentially to prevent resource exhaustion
-	results[5] = runStage("Static Analysis & Security", cfg.Verbose, func() error {
+	results[6] = runStage("Static Analysis & Security", cfg.Verbose, func() error {
 		return runLintAndSecurity(cfg)
 	})
-	results[6] = runStage("Unit Tests & Coverage", cfg.Verbose, func() error {
+	results[7] = runStage("Unit Tests & Coverage", cfg.Verbose, func() error {
 		return runTests(cfg)
 	})
-	results[7] = runStage("Build Verification", cfg.Verbose, func() error {
+	results[8] = runStage("Build Verification", cfg.Verbose, func() error {
 		return runBuilds(cfg)
 	})
 
@@ -307,6 +317,7 @@ Stages:
   loc [limit]        Audit line-of-code thresholds across Go, JS, and HTML files
   licenses           Verify third-party license compliance and copyleft guard
   contracts          Verify TypeScript contract models are in sync with Go AST
+  frontend           Run frontend Vitest unit test suite (or 'vitest')
   test               Run test suite with coverage enforcement
   build              Verify native and cross-compilation builds
 
