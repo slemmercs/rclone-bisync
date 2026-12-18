@@ -462,4 +462,3 @@ func TestRcloneSandbox_ParameterAcceptance(t *testing.T) {
 		t.Errorf("dryRun modified destination disk; %s exists", dstPreview)
 	}
 }
-

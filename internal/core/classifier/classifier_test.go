@@ -238,5 +238,3 @@ func TestClassifyError_GoldenLogMatrix(t *testing.T) {
 		t.Fatal("no golden log fixtures found under testdata/")
 	}
 }
-
-
