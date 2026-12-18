@@ -1,27 +1,42 @@
-# Task Plan: Explorer Subfolder Canary Inheritance & Dual-Pane Jump Scroll
+# Task Plan: Frontend (Vue 3 / TypeScript) Adversarial Review & Vitest Architecture
 
 ## Goal
-Restore root canary presence inheritance across remote Explorer subdirectories and ensure dual-pane jump-to-file centers matched rows synchronously in both panes.
+Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpit (`dashboard/frontend/src/`), establish a Vitest unit testing harness, and document all findings in `docs/architecture/frontend-code-review.md`.
 
 ## Tasks
 
 - [x] Task 1: Branch Setup & Planning Docs
-  - **Scope**: Create branch `fix/explorer-root-canary-and-jump-scroll`, draft `docs/roadmap/implementation_plan.md` and `docs/roadmap/task_plan.md`.
+  - **Scope**: Create branch `audit/frontend-adversarial-review` from `main`, draft `docs/roadmap/implementation_plan.md` and `docs/roadmap/task_plan.md`.
   - **Verification**: `git status -s && git branch --show-current`
 
-- [x] Task 2: Backend Remote Root Canary Inheritance & Unit Tests
-  - **Scope**: `internal/services/explorer_service.go`, `internal/server/handlers_explorer.go`, `internal/mcp/tools_read_explorer.go`, and test suites `internal/services/explorer_service_test.go`, `internal/server/handlers_explorer_test.go`.
-  - **Verification**: `go test -race -count=1 ./internal/services/... ./internal/server/... ./internal/mcp/...`
+- [ ] Task 2: Vitest Testing Harness Setup & Baseline Test Suite
+  - **Scope**: Configure `package.json`, `vite.config.ts`, install devDependencies, and author baseline tests for `api/client.ts` and `utils/logClustering.ts`.
+  - **Verification**: `npm --prefix dashboard/frontend run test:run && npm --prefix dashboard/frontend run type-check`
 
-- [x] Task 3: Frontend Canary State, Race Guard & Scoped Dual-Pane Auto-Scroll
-  - **Scope**: `dashboard/frontend/src/stores/explorer.ts`, `dashboard/frontend/src/composables/useExplorerPanes.ts`, `dashboard/frontend/src/components/explorer/ExplorerTable.vue`, and build bundle.
-  - **Verification**: `npm --prefix dashboard/frontend run type-check && npm --prefix dashboard/frontend run build && ./scripts/check.sh all`
+- [ ] Task 3: Audit Pass 1 (Batch A) — Network Boundary, Pure Parsers & Type Contracts
+  - **Scope**: `src/api/client.ts`, `src/types/*` (`models.ts` vs `models.gen.ts`), `src/utils/*`.
+  - **Verification**: Document findings in `docs/architecture/frontend-code-review.md`.
+
+- [ ] Task 4: Audit Pass 2 (Batch B) — Pinia State Stores, Polling Loops & Tab Visibility
+  - **Scope**: All 14 stores in `src/stores/*`.
+  - **Verification**: Document findings in `docs/architecture/frontend-code-review.md`.
+
+- [ ] Task 5: Audit Pass 3 (Batch C) — Dual-Pane Explorer, Dedupe & Composables
+  - **Scope**: `src/composables/*`, `src/components/explorer/*`, `src/components/dedupe/*`, `src/views/ViewExplorer.vue`.
+  - **Verification**: Document findings in `docs/architecture/frontend-code-review.md`.
+
+- [ ] Task 6: Audit Pass 4 (Batch D) — High-Blast-Radius Workflows (Conflict FSM, Profiles, Remotes & Crypto)
+  - **Scope**: `ConflictReviewModal.vue`, `src/components/profiles/*`, `src/components/remotes/*`, `DynamicProviderForm.vue`, crypt/hasher modals.
+  - **Verification**: Document findings in `docs/architecture/frontend-code-review.md`.
+
+- [ ] Task 7: Audit Pass 5 (Batch E) — App Shell, Fleet, Telemetry, Audit & Report Synthesis
+  - **Scope**: `App.vue`, `src/components/fleet/*`, `src/views/*`, `TelemetryChart.vue`, `LogDock.vue`, finalize `docs/architecture/frontend-code-review.md`.
+  - **Verification**: `npm --prefix dashboard/frontend run build && ./scripts/check.sh all`
 
 ## Status Updates
 
-- 2026-12-18: Initialized branch `fix/explorer-root-canary-and-jump-scroll` from `main`. Drafted implementation plan and task execution plan.
-- 2026-12-18: Completed Task 2. Extended `BrowseOptions` with `RemoteRoot` and implemented remote root canary inheritance in `ExplorerService.BrowsePathWithOptions`. Configured profile `RemotePath` root propagation in `handlers_explorer.go` and `tools_read_explorer.go`. Added comprehensive unit tests in `explorer_service_test.go` and `handlers_explorer_test.go`. Verified with `-race` across `internal/services`, `internal/server`, and `internal/mcp`.
-- 2026-12-18: Completed Task 3. Unconditionally set `hasCanary` in `explorer.ts` and `useExplorerPanes.ts`. Added request sequence generation guards against navigation race conditions. Scoped jump-to-file row search and auto-scroll to `listContainerRef` in `ExplorerTable.vue`. Successfully verified type-check and production build.
+- 2026-12-18: Initialized branch `audit/frontend-adversarial-review` from `main`. Drafted implementation plan and task execution plan for Option 1 (audit-first master report) and Vitest frontend unit testing harness.
+
 
 
 
