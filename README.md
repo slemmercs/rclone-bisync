@@ -202,15 +202,16 @@ http://localhost:8080
 
 # Development Quality Gate
 
-Every contribution must pass the comprehensive 7-stage automated quality gate:
+Every contribution must pass the comprehensive 8-stage automated quality gate:
 
 - Formatting and syntax validation (`gofmt`, `go vet`)
+- Lines of code audit (`cmd/check loc`)
 - Open source & copyleft license compliance (`cmd/check licenses`)
-- Secret scanning (`betterleaks`)
-- Template AST validation (`cmd/check templates`)
+- TypeScript contract fidelity & drift guard (`cmd/check contracts`)
+- Frontend unit tests via Vitest (`cmd/check frontend`)
+- Static analysis & secret scanning (`staticcheck`, `betterleaks`)
 - Full test suite execution with race detection (`go test -race`)
-- LOC ceiling enforcement (<=400 LOC per file) (`./scripts/check-loc.sh 400`)
-- End-to-end and cross-platform build verification
+- End-to-end and cross-platform build verification (`cmd/check build`)
 
 Run the full validation suite:
 

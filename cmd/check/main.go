@@ -167,8 +167,11 @@ func main() {
 			return checkFmtAndScripts(repoRoot, cfg.Verbose)
 		}))
 	case "templates", "template":
-		results = append(results, runStage("HTML & Template Safety", cfg.Verbose, func() error {
-			return checkAlpineTemplates(repoRoot, cfg.Verbose)
+		results = append(results, runStage("HTML & Template Safety (Deprecated)", cfg.Verbose, func() error {
+			if cfg.Verbose {
+				fmt.Println("    Alpine.js templates migrated to Vue 3 Single-File Components; stage retired")
+			}
+			return nil
 		}))
 	case "loc", "lines":
 		results = append(results, runStage("Lines of Code Audit", cfg.Verbose, func() error {
@@ -201,7 +204,7 @@ func main() {
 	case "all":
 		results = runAllStages(cfg, repoRoot)
 	default:
-		fmt.Printf("Unknown stage '%s'. Available stages: all, fmt, lint, templates, loc [limit], licenses, contracts, frontend, test, build\n", cfg.Stage)
+		fmt.Printf("Unknown stage '%s'. Available stages: all, fmt, lint, loc [limit], licenses, contracts, frontend, test, build\n", cfg.Stage)
 		os.Exit(1)
 	}
 
@@ -246,11 +249,11 @@ func runStage(name string, verbose bool, fn func() error) CheckResult {
 }
 
 func runAllStages(cfg Config, repoRoot string) []CheckResult {
-	results := make([]CheckResult, 9)
+	results := make([]CheckResult, 8)
 	var wg sync.WaitGroup
 
 	// Run fast static scans in parallel
-	wg.Add(6)
+	wg.Add(5)
 	go func() {
 		defer wg.Done()
 		results[0] = runStage("Go Formatting & Shell Check", cfg.Verbose, func() error {
@@ -259,44 +262,38 @@ func runAllStages(cfg Config, repoRoot string) []CheckResult {
 	}()
 	go func() {
 		defer wg.Done()
-		results[1] = runStage("HTML & Template Safety", cfg.Verbose, func() error {
-			return checkAlpineTemplates(repoRoot, cfg.Verbose)
-		})
-	}()
-	go func() {
-		defer wg.Done()
-		results[2] = runStage("Lines of Code Audit", cfg.Verbose, func() error {
+		results[1] = runStage("Lines of Code Audit", cfg.Verbose, func() error {
 			return checkLOC(repoRoot, cfg.LocThreshold, cfg.Verbose)
 		})
 	}()
 	go func() {
 		defer wg.Done()
-		results[3] = runStage("License Compliance & Copyleft Guard", cfg.Verbose, func() error {
+		results[2] = runStage("License Compliance & Copyleft Guard", cfg.Verbose, func() error {
 			return checkLicenses(repoRoot, cfg.Verbose)
 		})
 	}()
 	go func() {
 		defer wg.Done()
-		results[4] = runStage("TypeScript Contract Fidelity & Drift Guard", cfg.Verbose, func() error {
+		results[3] = runStage("TypeScript Contract Fidelity & Drift Guard", cfg.Verbose, func() error {
 			return checkContracts(repoRoot, cfg.Verbose)
 		})
 	}()
 	go func() {
 		defer wg.Done()
-		results[5] = runStage("Frontend Unit Tests (Vitest)", cfg.Verbose, func() error {
+		results[4] = runStage("Frontend Unit Tests (Vitest)", cfg.Verbose, func() error {
 			return checkFrontendTests(repoRoot, cfg.Verbose, false)
 		})
 	}()
 	wg.Wait()
 
 	// Heavy / build operations run sequentially to prevent resource exhaustion
-	results[6] = runStage("Static Analysis & Security", cfg.Verbose, func() error {
+	results[5] = runStage("Static Analysis & Security", cfg.Verbose, func() error {
 		return runLintAndSecurity(cfg)
 	})
-	results[7] = runStage("Unit Tests & Coverage", cfg.Verbose, func() error {
+	results[6] = runStage("Unit Tests & Coverage", cfg.Verbose, func() error {
 		return runTests(cfg)
 	})
-	results[8] = runStage("Build Verification", cfg.Verbose, func() error {
+	results[7] = runStage("Build Verification", cfg.Verbose, func() error {
 		return runBuilds(cfg)
 	})
 
@@ -313,7 +310,6 @@ Stages:
   all                Run all quality checks (default)
   fmt                Check Go formatting and shell script syntax
   lint               Run static analysis, linters, and secret scans
-  templates          Audit HTML templates for syntax and unsafe boolean bindings
   loc [limit]        Audit line-of-code thresholds across Go, JS, and HTML files
   licenses           Verify third-party license compliance and copyleft guard
   contracts          Verify TypeScript contract models are in sync with Go AST

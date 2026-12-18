@@ -7,11 +7,14 @@ on:
     paths:
       - "**/*.go"
       - "**/*.js"
+      - "**/*.ts"
+      - "**/*.vue"
       - "**/*.html"
       - "go.mod"
       - "go.sum"
       - "THIRD_PARTY_LICENSES.md"
       - "scripts/*.sh"
+      - "dashboard/frontend/**"
       - ".github/workflows/ci.yml"
 
   push:
@@ -20,11 +23,14 @@ on:
     paths:
       - "**/*.go"
       - "**/*.js"
+      - "**/*.ts"
+      - "**/*.vue"
       - "**/*.html"
       - "go.mod"
       - "go.sum"
       - "THIRD_PARTY_LICENSES.md"
       - "scripts/*.sh"
+      - "dashboard/frontend/**"
       - ".github/workflows/ci.yml"
 
   workflow_dispatch:
@@ -97,10 +103,10 @@ jobs:
           chmod +x scripts/check.sh
           ./scripts/check.sh lint
 
-  templates:
-    name: Alpine Template Safety
+  frontend:
+    name: Frontend Unit Tests & Contracts
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
@@ -108,10 +114,29 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Run Alpine Template Safety Check
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+          check-latest: true
+          cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: "dashboard/frontend/package-lock.json"
+
+      - name: Install Frontend Dependencies
+        working-directory: dashboard/frontend
+        run: npm ci
+
+      - name: Run TypeScript Contracts & Vitest Tests
         run: |
           chmod +x scripts/check.sh
-          ./scripts/check.sh templates
+          ./scripts/check.sh contracts -v
+          ./scripts/check.sh frontend -v
 
   loc:
     name: Lines of Code Audit
