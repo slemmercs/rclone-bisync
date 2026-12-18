@@ -30,8 +30,8 @@
         />
       </div>
 
-      <div v-if="error" class="p-2.5 bg-rose-500/10 border border-rose-500/20 text-rose-300 rounded-xl font-mono text-xs">
-        {{ error }}
+      <div v-if="validationError || error" class="p-2.5 bg-rose-500/10 border border-rose-500/20 text-rose-300 rounded-xl font-mono text-xs">
+        {{ validationError || error }}
       </div>
     </div>
 
@@ -57,6 +57,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import Dialog from 'primevue/dialog'
+import { validateDirectoryName } from '../composables/useExplorerModals'
 
 const props = defineProps<{
   visible: boolean
@@ -72,16 +73,35 @@ const emit = defineEmits<{
 }>()
 
 const dirName = ref('')
+const validationError = ref<string | null>(null)
 
 watch(
   () => props.visible,
   (open) => {
-    if (open) dirName.value = ''
+    if (open) {
+      dirName.value = ''
+      validationError.value = null
+    }
+  }
+)
+
+watch(
+  () => dirName.value,
+  () => {
+    if (validationError.value) {
+      validationError.value = null
+    }
   }
 )
 
 function handleCreate() {
-  if (!dirName.value.trim() || props.loading) return
+  if (props.loading) return
+  const validation = validateDirectoryName(dirName.value)
+  if (!validation.valid) {
+    validationError.value = validation.error || 'Invalid directory name'
+    return
+  }
+  validationError.value = null
   emit('create', dirName.value.trim())
 }
 </script>
