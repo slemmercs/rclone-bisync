@@ -13,7 +13,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
   - **Scope**: Configure `package.json`, `vite.config.ts`, install devDependencies, and author baseline tests for `api/client.ts` and `utils/logClustering.ts`.
   - **Verification**: `npm --prefix dashboard/frontend run test:run && npm --prefix dashboard/frontend run type-check`
 
-- [ ] Task 3: Audit Pass 1 (Batch A) — Network Boundary, Pure Parsers & Type Contracts
+- [x] Task 3: Audit Pass 1 (Batch A) — Network Boundary, Pure Parsers & Type Contracts
   - **Scope**: `src/api/client.ts`, `src/types/*` (`models.ts` vs `models.gen.ts`), `src/utils/*`.
   - **Verification**: Document findings in `docs/architecture/frontend-code-review.md`.
 
@@ -37,6 +37,7 @@ Execute a comprehensive adversarial code review of the Vue 3 + TypeScript cockpi
 
 - 2026-12-18: Initialized branch `audit/frontend-adversarial-review` from `main`. Drafted implementation plan and task execution plan for Option 1 (audit-first master report) and Vitest frontend unit testing harness.
 - 2026-12-18: Completed Task 2. Installed `vitest`, `@vue/test-utils`, `happy-dom`. Configured Vitest runner in `vite.config.ts` and `package.json`. Created baseline unit test suites in `api/client.test.ts` and `utils/logClustering.test.ts`. Verified with 18 passing tests, clean type-check, and clean production build.
+- 2026-12-18: Completed Task 3 (Audit Pass 1: Network Boundary, Pure Parsers & Type Contracts). Drafted initial Executive Summary, Checklist Audit, and 7 findings (2 High, 3 Medium, 2 Low) in `docs/architecture/frontend-code-review.md`. Discovered critical contract drift in heuristic conflict review models, silent whitespace truncation in log path parsing, and provider catalog type divergence.
 
 
 
