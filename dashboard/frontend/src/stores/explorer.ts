@@ -165,8 +165,9 @@ export const useExplorerStore = defineStore('explorer', () => {
   async function deleteItem(remote: string, path: string, isDir: boolean, profileId?: string, confirmationToken?: string): Promise<DeleteResponse> {
     const req: DeleteRequest = { remote, path, is_dir: isDir, profile_id: profileId, confirmation_token: confirmationToken }
     let res = await api.post<DeleteResponse>('/api/browse/delete', req)
-    if (res && res.status === 'confirmation_required' && (res.token || res.ticket_id)) {
-      req.confirmation_token = res.token || res.ticket_id
+    const nextToken = res?.ticket_id || res?.token
+    if (res && res.status === 'confirmation_required' && nextToken) {
+      req.confirmation_token = nextToken
       res = await api.post<DeleteResponse>('/api/browse/delete', req)
     }
     return res

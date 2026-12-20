@@ -393,9 +393,10 @@ export const useRemotesStore = defineStore('remotes', () => {
     try {
       const query = force ? '?force=true' : ''
       const res = await api.delete<{ status?: string; success?: boolean; confirmation_required?: boolean; ticket_id?: string; token?: string }>(`/api/remotes/${name}${query}`)
-      if (res && (res.confirmation_required || res.status === 'confirmation_required') && (res.token || res.ticket_id)) {
+      const confirmationToken = res?.ticket_id || res?.token
+      if (res && (res.confirmation_required || res.status === 'confirmation_required') && confirmationToken) {
         const sep = force ? '&' : '?'
-        await api.delete(`/api/remotes/${name}${query}${sep}confirmation_token=${encodeURIComponent(res.token || res.ticket_id!)}`)
+        await api.delete(`/api/remotes/${name}${query}${sep}confirmation_token=${encodeURIComponent(confirmationToken)}`)
       }
       await fetchRemotes(true)
     } finally {
