@@ -75,7 +75,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 				})
 				return
 			}
-			if err := s.ProfileService.TriggerSyncWithOptions(r.Context(), targetProfileID, opts); err != nil {
+			if err := s.ProfileService.EnqueueSyncWithOptions(r.Context(), targetProfileID, opts); err != nil {
 				var gateErr *profiles.ResyncGateError
 				if errors.As(err, &gateErr) {
 					writeJSON(w, http.StatusOK, gateErr.Response)
