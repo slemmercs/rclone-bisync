@@ -22,6 +22,11 @@ export const useProfilesStore = defineStore('profiles', () => {
   const profileManagerOpen = ref<boolean>(false)
   const profileManagerTab = ref<'list' | 'create' | 'edit' | 'history'>('list')
   const editingProfile = ref<Profile | null>(null)
+  const pendingResyncPrompt = ref<{ profileId: string; msg: string } | null>(null)
+
+  function clearPendingResyncPrompt() {
+    pendingResyncPrompt.value = null
+  }
 
   const activeProfile = computed<Profile | null>(() => {
     if (!selectedProfileId.value && profiles.value.length > 0) {
@@ -75,6 +80,7 @@ export const useProfilesStore = defineStore('profiles', () => {
         profile_id: profileId,
       }
       if (opts.confirmationToken) {
+        payload.ticket_id = opts.confirmationToken
         payload.confirmation_token = opts.confirmationToken
       }
 
@@ -87,6 +93,10 @@ export const useProfilesStore = defineStore('profiles', () => {
 
       if (data.status === 'requires_resync') {
         fsmStore.transitionState(profileId, 'ABORTED', data.msg || 'Initial sync requires resync confirmation')
+        pendingResyncPrompt.value = {
+          profileId,
+          msg: data.msg || `Profile "${profileId}" has never been synchronized. Initial synchronization requires --resync to establish baseline listings.`,
+        }
         return data
       }
 
@@ -230,6 +240,8 @@ export const useProfilesStore = defineStore('profiles', () => {
     profileManagerOpen,
     profileManagerTab,
     editingProfile,
+    pendingResyncPrompt,
+    clearPendingResyncPrompt,
     openProfileManager,
     closeProfileManager,
     activeProfile,

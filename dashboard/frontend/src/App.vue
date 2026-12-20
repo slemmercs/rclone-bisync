@@ -19,6 +19,7 @@ import ModalQueueManager from './components/ModalQueueManager.vue'
 import ModalPendingDeletions from './components/ModalPendingDeletions.vue'
 import ModalKeyboardShortcuts from './components/ModalKeyboardShortcuts.vue'
 import ModalIntegrityVerify from './components/ModalIntegrityVerify.vue'
+import Dialog from 'primevue/dialog'
 import Toast from 'primevue/toast'
 
 
@@ -45,6 +46,26 @@ const activeTab = computed({
 const profilesStore = useProfilesStore()
 const telemetryStore = useTelemetryStore()
 const queueStore = useQueueStore()
+const confirmingInitialResync = ref(false)
+
+async function handleConfirmInitialResync() {
+  const prompt = profilesStore.pendingResyncPrompt
+  if (!prompt || confirmingInitialResync.value) return
+  confirmingInitialResync.value = true
+  const profileId = prompt.profileId
+  profilesStore.clearPendingResyncPrompt()
+  try {
+    const res = await profilesStore.triggerSync({ resync: true, profileId })
+    if (res?.status === 'resync_preview_required') {
+      await telemetryStore.fetchPendingDeletions()
+      reviewStore.openModal(profileId, 'resync')
+    }
+  } catch (err) {
+    console.error('Failed to start resync preview:', err)
+  } finally {
+    confirmingInitialResync.value = false
+  }
+}
 
 watch(
   () => appStore.activeTab,
@@ -135,6 +156,44 @@ onUnmounted(() => {
     <ModalPendingDeletions />
     <ModalKeyboardShortcuts />
     <ModalIntegrityVerify />
+    <Dialog
+      :visible="Boolean(profilesStore.pendingResyncPrompt)"
+      @update:visible="(val) => { if (!val) profilesStore.clearPendingResyncPrompt() }"
+      modal
+      header="Initial Resync Required"
+      :style="{ width: '32rem' }"
+      class="bg-carbon-900 border border-carbon-800 rounded-xl text-slate-200"
+    >
+      <div class="space-y-3 text-xs text-slate-300">
+        <div class="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 flex items-start gap-2.5">
+          <i class="pi pi-exclamation-triangle text-amber-400 mt-0.5 shrink-0"></i>
+          <span>{{ profilesStore.pendingResyncPrompt?.msg }}</span>
+        </div>
+        <p class="text-carbon-400">
+          Proceeding will run a safe dry-run resync preview first. No files will be overwritten until you review and confirm the baseline.
+        </p>
+      </div>
+      <template #footer>
+        <div class="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            @click="profilesStore.clearPendingResyncPrompt()"
+            class="px-3 py-1.5 rounded-lg bg-carbon-850 hover:bg-carbon-800 text-carbon-300 text-xs font-semibold cursor-pointer transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            :disabled="confirmingInitialResync"
+            @click="handleConfirmInitialResync"
+            class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5"
+          >
+            <i class="pi pi-refresh text-xs"></i>
+            <span>Start Resync Preview</span>
+          </button>
+        </div>
+      </template>
+    </Dialog>
     <Toast position="bottom-right" />
 
 

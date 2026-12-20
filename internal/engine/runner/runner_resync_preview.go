@@ -65,6 +65,7 @@ func (r *SyncRunner) handleResyncPreviewOutcome(runID, profID string, fileOps []
 			TotalCount:        len(fileList),
 			ProfileID:         profID,
 			ZeroDelta:         &zeroDelta,
+			TicketID:          tokenID,
 			ConfirmationToken: tokenID,
 			ExpiresAt:         expiresAt,
 		})

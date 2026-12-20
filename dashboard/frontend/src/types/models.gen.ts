@@ -6,6 +6,7 @@
 export interface ActionRequest {
   action: string
   profile_id?: string
+  ticket_id?: string
   confirmation_token?: string
 }
 

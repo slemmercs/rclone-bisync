@@ -100,6 +100,7 @@ type PendingDeletionsData struct {
 	Files             []string `json:"files"`
 	ProfileID         string   `json:"profile_id,omitempty"`
 	ZeroDelta         *bool    `json:"zero_delta,omitempty"`
+	TicketID          string   `json:"ticket_id,omitempty"`
 	ConfirmationToken string   `json:"confirmation_token,omitempty"`
 	ExpiresAt         string   `json:"expires_at,omitempty"`
 }

@@ -628,6 +628,7 @@ export interface PendingDeletionsData {
   timestamp?: number
   profile_id?: string
   zero_delta?: boolean
+  ticket_id?: string
   confirmation_token?: string
   expires_at?: string
 }

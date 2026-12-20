@@ -76,7 +76,7 @@ const isResyncBaseline = computed(() => {
 
 const resyncConfirmationToken = computed<string | undefined>(() => {
   const fromPending = telemetryStore.pendingDeletions?.condition === 'RESYNC_BASELINE'
-    ? telemetryStore.pendingDeletions?.confirmation_token
+    ? (telemetryStore.pendingDeletions?.ticket_id || telemetryStore.pendingDeletions?.confirmation_token)
     : undefined
   return fromPending || session.value?.resync_confirmation_token
 })

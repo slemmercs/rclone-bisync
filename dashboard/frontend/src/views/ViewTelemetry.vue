@@ -112,43 +112,6 @@
       </div>
     </div>
 
-    <Dialog
-      v-model:visible="showResyncConfirmDialog"
-      modal
-      header="Initial Resync Required"
-      :style="{ width: '32rem' }"
-      class="bg-carbon-900 border border-carbon-800 rounded-xl text-slate-200"
-    >
-      <div class="space-y-3 text-xs text-slate-300">
-        <div class="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 flex items-start gap-2.5">
-          <i class="pi pi-exclamation-triangle text-amber-400 mt-0.5 shrink-0"></i>
-          <span>{{ resyncConfirmMessage }}</span>
-        </div>
-        <p class="text-carbon-400">
-          Proceeding will run a safe dry-run resync preview first. No files will be overwritten until you review and confirm the baseline.
-        </p>
-      </div>
-      <template #footer>
-        <div class="flex items-center justify-end gap-2">
-          <button
-            type="button"
-            @click="showResyncConfirmDialog = false"
-            class="px-3 py-1.5 rounded-lg bg-carbon-850 hover:bg-carbon-800 text-carbon-300 text-xs font-semibold cursor-pointer transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            @click="confirmInitialResync"
-            class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5"
-          >
-            <i class="pi pi-refresh text-xs"></i>
-            <span>Start Resync Preview</span>
-          </button>
-        </div>
-      </template>
-    </Dialog>
-
     <TelemetryChart />
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs font-mono">
@@ -173,7 +136,6 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import Dialog from 'primevue/dialog'
 import { useProfilesStore } from '../stores/profiles'
 import { useTelemetryStore } from '../stores/telemetry'
 import { useFSMStore } from '../stores/fsm'
@@ -212,18 +174,11 @@ const isSyncing = computed(() => telemetryStore.isSyncing)
 const actionLoading = ref<string | null>(null)
 const actionNotice = ref<string | null>(null)
 const actionNoticeShowReview = ref<boolean>(false)
-const showResyncConfirmDialog = ref<boolean>(false)
-const resyncConfirmMessage = ref<string>('Initial synchronization requires Resync to establish a baseline.')
 
 async function openResyncReview() {
   const profileId = profilesStore.selectedProfileId || 'default'
   await telemetryStore.fetchPendingDeletions()
   reviewStore.openModal(profileId, 'resync')
-}
-
-async function confirmInitialResync() {
-  showResyncConfirmDialog.value = false
-  await handleAction('resync')
 }
 
 async function handleAction(action: 'start_sync' | 'dry_run' | 'resync' | 'force_sync') {
@@ -237,10 +192,7 @@ async function handleAction(action: 'start_sync' | 'dry_run' | 'resync' | 'force
       force: action === 'force_sync',
     })
     if (res?.status === 'requires_resync' || res?.requires_resync) {
-      const msg = res.msg || 'Initial synchronization requires Resync to establish baseline.'
-      actionNotice.value = msg
-      resyncConfirmMessage.value = msg
-      showResyncConfirmDialog.value = true
+      actionNotice.value = res.msg || 'Initial synchronization requires Resync to establish baseline.'
     } else if (res?.status === 'resync_preview_required') {
       actionNotice.value = res.msg || 'Resync preview enqueued. Review candidate changes before confirming live resync.'
       actionNoticeShowReview.value = true
