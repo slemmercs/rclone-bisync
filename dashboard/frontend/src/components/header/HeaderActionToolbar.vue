@@ -12,6 +12,7 @@ import { useQueueStore } from '../../stores/queue'
 import { useBandwidthStore } from '../../stores/bandwidth'
 import { useReviewStore } from '../../stores/review'
 import { formatSpeed } from '../../composables/useFormatters'
+import { useToastNotification } from '../../composables/useToastNotification'
 
 const props = defineProps<{
   activeTab: string
@@ -33,6 +34,7 @@ const settingsStore = useSettingsStore()
 const queueStore = useQueueStore()
 const bandwidthStore = useBandwidthStore()
 const reviewStore = useReviewStore()
+const toast = useToastNotification()
 
 const bandwidthPopoverRef = ref<InstanceType<typeof BandwidthPopover> | null>(null)
 
@@ -83,8 +85,9 @@ async function handleRunSync() {
   if (!fsmStore.canTrigger) return
   try {
     await profilesStore.triggerSync({ dryRun: false })
-  } catch (err) {
+  } catch (err: any) {
     console.error('Failed to run sync:', err)
+    toast.error(err?.message || 'Failed to start sync', 'Sync Trigger Failed')
   }
 }
 

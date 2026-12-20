@@ -11,7 +11,6 @@ import (
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/config"
-	"github.com/slemmercs/rclone-bisync/internal/core/classifier"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
 	"github.com/slemmercs/rclone-bisync/internal/core/lock"
 	"github.com/slemmercs/rclone-bisync/internal/core/logger"
@@ -271,9 +270,6 @@ func (r *SyncRunner) RunWithError(
 	}
 
 	r.handleSyncFailure(runID, jobID, origin, startTime, duration, monitorRes, resync, force, dryRun, noNotify, notificationState)
-	errType := monitorRes.ErrorType
-	if errType == "" && monitorRes.ErrorMessage != "" {
-		errType = classifier.ClassifyError(monitorRes.ErrorMessage)
-	}
-	return false, fmt.Errorf("sync execution failed [%s]: %s", errType, monitorRes.ErrorMessage)
+	errType, errMsg := r.resolveFailureDiagnostics(monitorRes)
+	return false, fmt.Errorf("sync execution failed [%s]: %s", errType, errMsg)
 }

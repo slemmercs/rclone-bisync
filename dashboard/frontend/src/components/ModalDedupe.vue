@@ -286,10 +286,20 @@ function switchTab(tab: 'items' | 'explorer' | 'raw') {
   }
 }
 
-function handleRun(dryRun: boolean) {
-  dedupeStore.runDedupe(dryRun)
+async function handleRun(dryRun: boolean) {
   activeTab.value = 'items'
   toast.info(`Scanning duplicates (${dryRun ? 'Dry Run' : 'Live'})...`, 'Dedupe Scan')
+  await dedupeStore.runDedupe(dryRun)
+  if (dedupeStore.error) {
+    toast.error(dedupeStore.error, 'Dedupe Scan Failed')
+  } else {
+    const count = dedupeStore.parsed.totalCollisions
+    if (count > 0) {
+      toast.warn(`Found ${count} duplicate collision(s).`, 'Dedupe Scan Complete')
+    } else {
+      toast.success('No duplicate collisions found. All files are unique.', 'Dedupe Scan Complete')
+    }
+  }
 }
 
 function confirmExecute() {

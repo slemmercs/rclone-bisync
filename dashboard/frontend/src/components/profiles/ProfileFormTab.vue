@@ -373,47 +373,88 @@ function handleSave() {
 
     <!-- Safety & Excludes -->
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-carbon-surface/60 border border-carbon-border rounded-xl">
-      <div>
-        <div class="flex items-center justify-between mb-1">
-          <label class="text-[11px] text-slate-400 font-semibold">Max Delete Threshold (%)</label>
-          <span class="text-[10px] text-slate-500 font-mono">{{ editingProfile.safety?.max_delete_percent || 10 }}%</span>
-        </div>
-        <input
-          v-if="editingProfile.safety"
-          v-model.number="editingProfile.safety.max_delete_percent"
-          type="number"
-          min="0"
-          max="100"
-          class="w-full bg-carbon-bg border border-carbon-border rounded-md px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-electric-blue"
-        />
-        <label class="flex items-center gap-1.5 mt-2 cursor-pointer text-[11px] text-slate-300">
+      <div class="space-y-2.5">
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-[11px] text-slate-400 font-semibold">Max Delete Threshold (%)</label>
+            <span class="text-[10px] text-slate-500 font-mono">{{ editingProfile.safety?.max_delete_percent ?? 10 }}%</span>
+          </div>
           <input
             v-if="editingProfile.safety"
-            type="checkbox"
-            v-model="editingProfile.safety.deep_verify_after_sync"
-            class="rounded bg-carbon-bg border-carbon-border text-electric-blue focus:ring-0"
+            v-model.number="editingProfile.safety.max_delete_percent"
+            type="number"
+            min="0"
+            max="100"
+            class="w-full bg-carbon-bg border border-carbon-border rounded-md px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-electric-blue"
           />
-          <span>Deep Verify After Sync</span>
-        </label>
-      </div>
-      <div>
-        <div class="flex items-center justify-between mb-1">
-          <label class="block text-[11px] text-slate-400 font-semibold">Exclude Patterns</label>
-          <button
-            type="button"
-            @click="showFilterSimulator = !showFilterSimulator"
-            class="text-[10px] text-electric-400 hover:underline flex items-center gap-1 cursor-pointer"
-          >
-            <i class="pi pi-filter text-[9px]"></i>
-            <span>{{ showFilterSimulator ? 'Hide Simulator' : 'Simulate Rules' }}</span>
-          </button>
         </div>
-        <input
-          v-model="excludeInput"
-          type="text"
-          placeholder=".git/**, *.tmp, .DS_Store"
-          class="w-full bg-carbon-bg border border-carbon-border rounded-md px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-electric-blue"
-        />
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-[11px] text-slate-400 font-semibold">Failure Threshold (Consecutive)</label>
+            <span class="text-[10px] text-slate-500 font-mono">{{ editingProfile.safety?.failure_threshold ?? 3 }}</span>
+          </div>
+          <input
+            v-if="editingProfile.safety"
+            v-model.number="editingProfile.safety.failure_threshold"
+            type="number"
+            min="1"
+            max="20"
+            class="w-full bg-carbon-bg border border-carbon-border rounded-md px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-electric-blue"
+          />
+        </div>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5">
+          <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-slate-300">
+            <input
+              v-if="editingProfile.safety"
+              type="checkbox"
+              v-model="editingProfile.safety.canary_validation"
+              class="rounded bg-carbon-bg border-carbon-border text-electric-blue focus:ring-0"
+            />
+            <span>Canary Validation</span>
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-slate-300">
+            <input
+              v-if="editingProfile.safety"
+              type="checkbox"
+              v-model="editingProfile.safety.deep_verify_after_sync"
+              class="rounded bg-carbon-bg border-carbon-border text-electric-blue focus:ring-0"
+            />
+            <span>Deep Verify After Sync</span>
+          </label>
+        </div>
+      </div>
+      <div class="space-y-2.5">
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-[11px] text-slate-400 font-semibold">Exclude Patterns</label>
+            <button
+              type="button"
+              @click="showFilterSimulator = !showFilterSimulator"
+              class="text-[10px] text-electric-400 hover:underline flex items-center gap-1 cursor-pointer"
+            >
+              <i class="pi pi-filter text-[9px]"></i>
+              <span>{{ showFilterSimulator ? 'Hide Simulator' : 'Simulate Rules' }}</span>
+            </button>
+          </div>
+          <input
+            v-model="excludeInput"
+            type="text"
+            placeholder=".git/**, *.tmp, .DS_Store"
+            class="w-full bg-carbon-bg border border-carbon-border rounded-md px-2 py-1 text-xs text-white font-mono focus:outline-none focus:border-electric-blue"
+          />
+        </div>
+        <div>
+          <label class="block text-[11px] text-slate-400 font-semibold mb-1">Notifications</label>
+          <select
+            v-model="editingProfile.notification_pref"
+            class="w-full bg-carbon-bg border border-carbon-border rounded-md px-2 py-1 text-xs text-white focus:outline-none focus:border-electric-blue"
+          >
+            <option value="all">All Events</option>
+            <option value="failures-only">Failures Only</option>
+            <option value="review-required">Review Required</option>
+            <option value="disabled">Disabled</option>
+          </select>
+        </div>
       </div>
     </div>
 

@@ -59,7 +59,7 @@ var classificationRules = []ClassificationRule{
 	{
 		Category: CategoryResyncRequired,
 		Reason:   "bisync fatal error requiring --resync",
-		Pattern:  regexp.MustCompile(`(?i)\b(must run --resync|bisync aborted.*--resync)\b`),
+		Pattern:  regexp.MustCompile(`(?i)\b(must run --resync|bisync aborted.*--resync|bisync aborted)\b`),
 	},
 
 	// 4. Daemon failures

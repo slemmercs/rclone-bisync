@@ -200,6 +200,15 @@ export const useDedupeStore = defineStore('dedupe', () => {
     drawerOpen.value = !drawerOpen.value
   }
 
+  function resolveProfileId(): string | undefined {
+    const profilesStore = useProfilesStore()
+    const cleanRemote = remote.value.replace(/:+$/, '').trim().toLowerCase()
+    const matchedProfile = profilesStore.profiles.find(
+      (p) => (p.remote || '').replace(/:+$/, '').trim().toLowerCase() === cleanRemote
+    )
+    return matchedProfile?.id || profilesStore.selectedProfileId || undefined
+  }
+
   async function runDedupe(dryRun: boolean = true) {
     if (!remote.value) return
     loading.value = true
@@ -213,6 +222,7 @@ export const useDedupeStore = defineStore('dedupe', () => {
       mode: effectiveMode,
       by_hash: byHash.value,
       dedupe_both: dedupeBoth.value,
+      profile_id: resolveProfileId(),
     }
 
     try {
@@ -331,7 +341,7 @@ export const useDedupeStore = defineStore('dedupe', () => {
     const payload: DedupeBatchApplyRequest = {
       remote: remote.value,
       path: path.value || '',
-      profile_id: profileId,
+      profile_id: resolveProfileId(),
       actions: actionList,
       trigger_resync: triggerResync.value,
     }

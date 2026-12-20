@@ -4,6 +4,7 @@ import { useLogsStore, MAX_EXPANDED_CLUSTERS } from './logs'
 import { useRemotesStore } from './remotes'
 import { useExplorerStore } from './explorer'
 import { useDedupeStore } from './dedupe'
+import { useProfilesStore } from './profiles'
 import { api } from '../api/client'
 
 describe('Cache Eviction & Store Feedback Timers (FINDING-FE-12, FINDING-FE-14)', () => {
@@ -157,6 +158,69 @@ describe('Cache Eviction & Store Feedback Timers (FINDING-FE-12, FINDING-FE-14)'
       expect(cached).not.toBeNull()
       expect(cached!.rawOutput.length).toBeLessThan(hugeOutput.length)
       expect(cached!.rawOutput).toContain('[truncated cache]')
+    })
+
+    it('passes resolved profile_id in runDedupe payload for paired remote+local scans', async () => {
+      const profilesStore = useProfilesStore()
+      profilesStore.profiles = [
+        { id: 'prof_docs', name: 'Docs', remote: 'gdrive:', remote_path: 'docs', local_path: '/tmp/docs' } as any,
+      ]
+      profilesStore.selectedProfileId = 'prof_fallback'
+
+      const postSpy = vi.spyOn(api, 'post').mockResolvedValue({
+        status: 'ok',
+        remote: 'gdrive',
+        path: 'docs',
+        mode: 'list',
+        output: 'No duplicates found.',
+        collisions: 0,
+      })
+
+      const store = useDedupeStore()
+      store.remote = 'gdrive'
+      store.path = 'docs'
+      store.dedupeBoth = true
+
+      await store.runDedupe(true)
+
+      expect(postSpy).toHaveBeenCalledWith(
+        '/api/remotes/dedupe',
+        expect.objectContaining({
+          remote: 'gdrive',
+          path: 'docs',
+          dedupe_both: true,
+          profile_id: 'prof_docs',
+        })
+      )
+    })
+
+    it('falls back to selectedProfileId when remote does not match a profile', async () => {
+      const profilesStore = useProfilesStore()
+      profilesStore.profiles = []
+      profilesStore.selectedProfileId = 'prof_selected'
+
+      const postSpy = vi.spyOn(api, 'post').mockResolvedValue({
+        status: 'ok',
+        remote: 'unmatched',
+        path: '',
+        mode: 'list',
+        output: 'No duplicates found.',
+        collisions: 0,
+      })
+
+      const store = useDedupeStore()
+      store.remote = 'unmatched'
+      store.path = ''
+
+      await store.runDedupe(true)
+
+      expect(postSpy).toHaveBeenCalledWith(
+        '/api/remotes/dedupe',
+        expect.objectContaining({
+          remote: 'unmatched',
+          profile_id: 'prof_selected',
+        })
+      )
     })
   })
 })

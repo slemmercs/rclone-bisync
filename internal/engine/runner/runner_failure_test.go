@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -438,6 +439,109 @@ func TestSyncRunner_FSM_ConflictReviewRequiredContract(t *testing.T) {
 	last := r.FSM.LastEvent()
 	if last.ErrorType != "TOO_MANY_DELETES" {
 		t.Fatalf("expected error type TOO_MANY_DELETES, got %s", last.ErrorType)
+	}
+}
+
+func TestSyncRunner_HandleSyncFailure_TerseBisyncAbortedEnrichedFromDaemonLog(t *testing.T) {
+	// Arrange
+	tmpDir := t.TempDir()
+	logFile := filepath.Join(tmpDir, "bisync.log")
+	daemonLog := filepath.Join(tmpDir, "rclone-daemon.log")
+	activeReviewFile := filepath.Join(tmpDir, "active_review.json")
+	pendingDeletionsFile := filepath.Join(tmpDir, "deletions.json")
+
+	daemonContent := `2026/12/20 15:46:45 INFO  : - Path1    File was deleted    - deleted_report.pdf
+2026/12/20 15:46:46 ERROR : Bisync aborted. Too many deletes (3) on Path1
+`
+	if err := os.WriteFile(daemonLog, []byte(daemonContent), 0600); err != nil {
+		t.Fatalf("failed to write daemon log: %v", err)
+	}
+
+	cfg := &config.Config{
+		BaseDir:              tmpDir,
+		LocalPath:            tmpDir,
+		LogFile:              logFile,
+		ActiveReviewFile:     activeReviewFile,
+		PendingDeletionsFile: pendingDeletionsFile,
+		ProfileID:            "prof_sandbox",
+		ProfileName:          "Sandbox Primary Sync",
+	}
+
+	r := NewSyncRunner(cfg)
+	l, _ := logger.New(logFile, false)
+	r.Logger = l
+	_, _ = r.FSM.Transition(engine.StateRunning, "run_terse_1", "sync started", "")
+
+	monitorRes := client.MonitorJobResult{
+		Success:      false,
+		ErrorMessage: "bisync aborted",
+		ErrorType:    "",
+	}
+
+	// Act
+	errType, errMsg := r.resolveFailureDiagnostics(monitorRes)
+	failed := r.handleSyncFailure(
+		"run_terse_1",
+		125,
+		"dedupe_batch",
+		time.Now().Add(-2*time.Second),
+		2.0,
+		monitorRes,
+		true,
+		false,
+		true,
+		true,
+		state.NotificationState{},
+	)
+
+	// Assert
+	if failed {
+		t.Fatal("expected handleSyncFailure to return false")
+	}
+	if errType != "TOO_MANY_DELETES" {
+		t.Fatalf("expected elevated error type TOO_MANY_DELETES, got %s", errType)
+	}
+	if !strings.Contains(errMsg, "Too many deletes") {
+		t.Fatalf("expected enriched error message to contain daemon log detail, got %q", errMsg)
+	}
+	if r.FSM.Current() != engine.StateReviewRequired {
+		t.Fatalf("expected FSM state REVIEW_REQUIRED, got %s", r.FSM.Current())
+	}
+	loaded, err := review.LoadActiveSession(activeReviewFile)
+	if err != nil || loaded == nil {
+		t.Fatalf("expected active review session to be saved: %v", err)
+	}
+	if len(loaded.Deletions) == 0 {
+		t.Fatalf("expected discovered deletion candidates in review session, got %+v", loaded)
+	}
+}
+
+func TestSyncRunner_HandleSyncFailure_TerseBisyncAbortedFallbackResyncRequired(t *testing.T) {
+	// Arrange
+	tmpDir := t.TempDir()
+	cfg := &config.Config{
+		BaseDir:   tmpDir,
+		LocalPath: tmpDir,
+		LogFile:   filepath.Join(tmpDir, "bisync.log"),
+		ProfileID: "prof_archive",
+	}
+
+	r := NewSyncRunner(cfg)
+	monitorRes := client.MonitorJobResult{
+		Success:      false,
+		ErrorMessage: "bisync aborted",
+		ErrorType:    "",
+	}
+
+	// Act
+	errType, errMsg := r.resolveFailureDiagnostics(monitorRes)
+
+	// Assert
+	if errType != "RESYNC_REQUIRED" {
+		t.Fatalf("expected fallback error type RESYNC_REQUIRED, got %s", errType)
+	}
+	if errMsg != "bisync aborted" {
+		t.Fatalf("expected original terse error message preserved, got %q", errMsg)
 	}
 }
 
