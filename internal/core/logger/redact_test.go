@@ -117,6 +117,16 @@ func TestRedactString_HeadersAndFlags(t *testing.T) {
 			input:    "https://oauth2.example.com/token?client_secret=topsecretval&client_id=myid",
 			expected: "https://oauth2.example.com/token?client_secret=********&client_id=myid",
 		},
+		{
+			name:     "Confirmation token in log message",
+			input:    "Issued 15m resync token 0123456789abcdef0123456789abcdef for review",
+			expected: "Issued 15m resync token ******** for review",
+		},
+		{
+			name:     "Ticket ID assignment",
+			input:    "ticket_id=0123456789abcdef0123456789abcdef confirmed",
+			expected: "ticket_id=******** confirmed",
+		},
 	}
 
 	for _, tc := range tests {
