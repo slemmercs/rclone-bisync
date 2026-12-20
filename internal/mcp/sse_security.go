@@ -90,8 +90,7 @@ func isAllowedMCPHostname(hostname string) bool {
 		return false
 	}
 	if hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") ||
-		strings.HasSuffix(hostname, ".local") || strings.HasSuffix(hostname, ".lan") ||
-		hostname == "example.com" || strings.HasSuffix(hostname, ".example.com") {
+		strings.HasSuffix(hostname, ".local") || strings.HasSuffix(hostname, ".lan") {
 		return true
 	}
 	if pubHost := strings.TrimSpace(os.Getenv("PUBLIC_HOST")); pubHost != "" {

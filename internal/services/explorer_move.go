@@ -43,8 +43,15 @@ func (e *ExplorerService) MoveItem(ctx context.Context, req models.MoveRequest, 
 		return models.MoveResponse{Status: "error", Error: "Canary test file (RCLONE_TEST) cannot be moved or overwritten"}, nil
 	}
 
-	srcIsLocal := strings.ToLower(strings.TrimSpace(req.SrcRemote)) == "local" || strings.TrimSpace(req.SrcRemote) == ""
-	dstIsLocal := strings.ToLower(strings.TrimSpace(req.DstRemote)) == "local" || strings.TrimSpace(req.DstRemote) == ""
+	srcIsLocal := IsLocalRemote(req.SrcRemote)
+	dstIsLocal := IsLocalRemote(req.DstRemote)
+
+	if !srcIsLocal && (hasPathTraversal(req.SrcRemote) || hasPathTraversal(req.SrcPath) || strings.HasPrefix(strings.TrimSpace(req.SrcRemote), ":")) {
+		return models.MoveResponse{Status: "error", Error: "Path traversal forbidden"}, nil
+	}
+	if !dstIsLocal && (hasPathTraversal(req.DstRemote) || hasPathTraversal(req.DstPath) || strings.HasPrefix(strings.TrimSpace(req.DstRemote), ":")) {
+		return models.MoveResponse{Status: "error", Error: "Path traversal forbidden"}, nil
+	}
 
 	canonSrc := strings.TrimSuffix(strings.TrimSpace(req.SrcRemote), ":")
 	canonDst := strings.TrimSuffix(strings.TrimSpace(req.DstRemote), ":")
@@ -78,7 +85,11 @@ func (e *ExplorerService) MoveItem(ctx context.Context, req models.MoveRequest, 
 	var targetSrc string
 
 	if srcIsLocal {
-		srcRoot, _, normSrc, err := OpenJailedRoot(rawBase, cleanSrcPath)
+		resolvedSrc, err := ResolveLocalJailPath(rawBase, req.SrcRemote, cleanSrcPath)
+		if err != nil {
+			return models.MoveResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
+		}
+		srcRoot, _, normSrc, err := OpenJailedRoot(rawBase, resolvedSrc)
 		if err != nil {
 			return models.MoveResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
 		}
@@ -86,7 +97,7 @@ func (e *ExplorerService) MoveItem(ctx context.Context, req models.MoveRequest, 
 		if _, err := srcRoot.Stat(normSrc); os.IsNotExist(err) {
 			return models.MoveResponse{Status: "error", Error: fmt.Sprintf("Source does not exist: %s", cleanSrcPath)}, nil
 		}
-		baseSrc, tSrc, ok := isLocalPathJailed(rawBase, cleanSrcPath)
+		baseSrc, tSrc, ok := isLocalPathJailed(rawBase, resolvedSrc)
 		if !ok {
 			return models.MoveResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
 		}
@@ -121,13 +132,17 @@ func (e *ExplorerService) MoveItem(ctx context.Context, req models.MoveRequest, 
 func (e *ExplorerService) executeMove(ctx context.Context, req models.MoveRequest, rawBase, cleanSrcPath, cleanDstPath string, srcIsLocal, dstIsLocal bool, srcFs, srcFile, targetSrc string) (models.MoveResponse, error) {
 	var dstFs, dstFile, targetDst, cleanBaseDst string
 	if dstIsLocal {
-		dstRoot, _, normDst, err := OpenJailedRoot(rawBase, cleanDstPath)
+		resolvedDst, err := ResolveLocalJailPath(rawBase, req.DstRemote, cleanDstPath)
+		if err != nil {
+			return models.MoveResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
+		}
+		dstRoot, _, normDst, err := OpenJailedRoot(rawBase, resolvedDst)
 		if err != nil {
 			return models.MoveResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
 		}
 		defer dstRoot.Close()
 
-		baseDst, tDst, ok := isLocalPathJailed(rawBase, cleanDstPath)
+		baseDst, tDst, ok := isLocalPathJailed(rawBase, resolvedDst)
 		if !ok {
 			return models.MoveResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
 		}

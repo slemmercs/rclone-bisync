@@ -68,20 +68,25 @@ type UploadResponse struct {
 
 // DeleteRequest represents payload for deleting an item or directory.
 type DeleteRequest struct {
-	Remote    string `json:"remote"`
-	Path      string `json:"path"`
-	IsDir     bool   `json:"is_dir"`
-	ProfileID string `json:"profile_id,omitempty"`
+	Remote            string `json:"remote"`
+	Path              string `json:"path"`
+	IsDir             bool   `json:"is_dir"`
+	ProfileID         string `json:"profile_id,omitempty"`
+	ConfirmationToken string `json:"confirmation_token,omitempty"`
 }
 
 // DeleteResponse represents the result of a delete operation.
 type DeleteResponse struct {
-	Status string `json:"status"`
-	Msg    string `json:"msg,omitempty"`
-	Remote string `json:"remote,omitempty"`
-	Path   string `json:"path,omitempty"`
-	Fs     string `json:"fs,omitempty"`
-	Error  string `json:"error,omitempty"`
+	Status     string `json:"status"`
+	Msg        string `json:"msg,omitempty"`
+	Remote     string `json:"remote,omitempty"`
+	Path       string `json:"path,omitempty"`
+	Fs         string `json:"fs,omitempty"`
+	Error      string `json:"error,omitempty"`
+	TicketID   string `json:"ticket_id,omitempty"`
+	Token      string `json:"token,omitempty"`
+	ExpiresAt  string `json:"expires_at,omitempty"`
+	TTLSeconds int    `json:"ttl_seconds,omitempty"`
 }
 
 // PendingDeletionsResponse summarizes pending unconfirmed deletions.

@@ -60,13 +60,13 @@ func init() {
 
 		// 5. JSON fields ("password": "xxx", "rc_pass": "xxx", "secret": "xxx", "token": "xxx")
 		{
-			regex:       regexp.MustCompile(`(?i)("(?:\w*_)?(?:pass(?:word)?|secret|token|credential|api_key|webhook_secret)"\s*:\s*")((?:[^"\\]|\\.)*)(")`),
+			regex:       regexp.MustCompile(`(?i)("(?:\w*_)?(?:pass(?:word)?|secret|token|credential|api_key|webhook_secret|confirmation_token|ticket)"\s*:\s*")((?:[^"\\]|\\.)*)(")`),
 			replacement: "${1}" + redacted + "${3}",
 		},
 
 		// 6. Query string params (?access_token=xxx, &token=xxx, ?pass=xxx, client_secret)
 		{
-			regex:       regexp.MustCompile(`(?i)([?&](?:pass(?:word)?|token|secret|api_key|access_token|refresh_token|client_secret)=)[^&#\s]+`),
+			regex:       regexp.MustCompile(`(?i)([?&](?:pass(?:word)?|token|secret|api_key|access_token|refresh_token|client_secret|confirmation_token|ticket)=)[^&#\s]+`),
 			replacement: "${1}" + redacted,
 		},
 
@@ -74,6 +74,16 @@ func init() {
 		{
 			regex:       regexp.MustCompile(`(?i)((?:https?|ftp)://[^:\s/@]+:)([^@\s/]+)(@)`),
 			replacement: "${1}" + redacted + "${3}",
+		},
+
+		// 8. Confirmation tokens & tickets in prose / log messages (e.g., "resync token e4f1b2c3d4e5f6...", "ticket e4f1b2c3d4e5f6...")
+		{
+			regex:       regexp.MustCompile(`(?i)(\b(?:resync|review|confirmation|safety)\s+token\s+)([0-9a-fA-F]{6,}(?:\.{3})?)`),
+			replacement: "${1}" + redacted,
+		},
+		{
+			regex:       regexp.MustCompile(`(?i)(\b(?:confirmation_token|ticket(?:_id)?)\s*[:=]\s*)(["']?)([0-9a-fA-F]{6,}(?:\.{3})?)(["']?)`),
+			replacement: "${1}${2}" + redacted + "${4}",
 		},
 	}
 }

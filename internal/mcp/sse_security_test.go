@@ -113,6 +113,8 @@ func TestSSESecurity_HostnameAndEnv(t *testing.T) {
 		"",
 		".leadingdot.com",
 		"evil.com",
+		"example.com",
+		"sub.example.com",
 		"8.8.8.8",
 		"1.1.1.1",
 	}

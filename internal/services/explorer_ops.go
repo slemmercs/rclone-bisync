@@ -31,7 +31,7 @@ func (e *ExplorerService) DeleteItem(ctx context.Context, remote, path string, i
 	}
 
 	remoteClean := strings.TrimSpace(remote)
-	isLocal := strings.ToLower(remoteClean) == "local" || remoteClean == ""
+	isLocal := IsLocalRemote(remoteClean)
 
 	if isLocal {
 		rawBase := ""
@@ -44,7 +44,12 @@ func (e *ExplorerService) DeleteItem(ctx context.Context, remote, path string, i
 			rawBase = "~/gdrive"
 		}
 
-		root, _, normRel, err := OpenJailedRoot(rawBase, cleanPath)
+		resolvedRel, err := ResolveLocalJailPath(rawBase, remoteClean, cleanPath)
+		if err != nil {
+			return models.DeleteResponse{Status: "error", Error: "Path traversal or root deletion forbidden"}, nil
+		}
+
+		root, _, normRel, err := OpenJailedRoot(rawBase, resolvedRel)
 		if err != nil {
 			return models.DeleteResponse{Status: "error", Error: "Path traversal or root deletion forbidden"}, nil
 		}
@@ -105,6 +110,10 @@ func (e *ExplorerService) DeleteItem(ctx context.Context, remote, path string, i
 		}, nil
 	}
 
+	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) || strings.HasPrefix(remoteClean, ":") {
+		return models.DeleteResponse{Status: "error", Error: "Path traversal forbidden"}, nil
+	}
+
 	if e.Client == nil {
 		return models.DeleteResponse{Status: "error", Error: "client not configured"}, nil
 	}
@@ -152,7 +161,7 @@ func (e *ExplorerService) UploadFile(ctx context.Context, remote, dirPath, fileN
 	}
 
 	remoteClean := strings.TrimSpace(remote)
-	isLocal := strings.ToLower(remoteClean) == "local" || remoteClean == ""
+	isLocal := IsLocalRemote(remoteClean)
 
 	if isLocal {
 		rawBase := ""
@@ -165,9 +174,14 @@ func (e *ExplorerService) UploadFile(ctx context.Context, remote, dirPath, fileN
 			rawBase = "~/gdrive"
 		}
 
+		resolvedDirPath, err := ResolveLocalJailPath(rawBase, remoteClean, cleanDirPath)
+		if err != nil {
+			return models.UploadResponse{Status: "error", Error: "Directory traversal forbidden"}, nil
+		}
+
 		destRel := cleanFileName
-		if cleanDirPath != "" {
-			destRel = filepath.Join(cleanDirPath, cleanFileName)
+		if resolvedDirPath != "" && resolvedDirPath != "." {
+			destRel = filepath.Join(resolvedDirPath, cleanFileName)
 		}
 		cleanBase, targetDest, fileSafe := isLocalPathJailed(rawBase, destRel)
 		if !fileSafe {
@@ -179,7 +193,7 @@ func (e *ExplorerService) UploadFile(ctx context.Context, remote, dirPath, fileN
 		}
 		normDestRel := filepath.ToSlash(relDest)
 
-		root, _, normDirRel, err := OpenJailedRoot(rawBase, cleanDirPath)
+		root, _, normDirRel, err := OpenJailedRoot(rawBase, resolvedDirPath)
 		if err != nil {
 			if errors.Is(err, os.ErrPermission) {
 				return models.UploadResponse{Status: "error", Error: "Directory traversal forbidden"}, nil
@@ -250,7 +264,7 @@ func (e *ExplorerService) UploadFile(ctx context.Context, remote, dirPath, fileN
 	}
 
 	// Remote destination
-	if hasPathTraversal(cleanDirPath) {
+	if hasPathTraversal(cleanDirPath) || hasPathTraversal(remoteClean) || strings.HasPrefix(remoteClean, ":") {
 		return models.UploadResponse{Status: "error", Error: "Invalid directory path or path traversal detected"}, nil
 	}
 	if e.Client == nil {

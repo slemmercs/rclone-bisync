@@ -93,6 +93,7 @@ export interface DedupeRequest {
   by_hash?: boolean
   dedupe_both?: boolean
   profile_id?: string
+  confirmation_token?: string
 }
 
 export interface DedupeResponse {
@@ -109,6 +110,10 @@ export interface DedupeResponse {
   collisions: number
   deleted?: number
   error?: string
+  ticket_id?: string
+  token?: string
+  expires_at?: string
+  ttl_seconds?: number
 }
 
 // Re-export remote wizard and provider catalog types from remotes module

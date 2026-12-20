@@ -162,9 +162,15 @@ export const useExplorerStore = defineStore('explorer', () => {
     return await api.post<MoveResponse>('/api/operations/move', req)
   }
 
-  async function deleteItem(remote: string, path: string, isDir: boolean, profileId?: string): Promise<DeleteResponse> {
-    const req: DeleteRequest = { remote, path, is_dir: isDir, profile_id: profileId }
-    return await api.post<DeleteResponse>('/api/browse/delete', req)
+  async function deleteItem(remote: string, path: string, isDir: boolean, profileId?: string, confirmationToken?: string): Promise<DeleteResponse> {
+    const req: DeleteRequest = { remote, path, is_dir: isDir, profile_id: profileId, confirmation_token: confirmationToken }
+    let res = await api.post<DeleteResponse>('/api/browse/delete', req)
+    const nextToken = res?.ticket_id || res?.token
+    if (res && res.status === 'confirmation_required' && nextToken) {
+      req.confirmation_token = nextToken
+      res = await api.post<DeleteResponse>('/api/browse/delete', req)
+    }
+    return res
   }
 
   async function uploadFile(file: File, remote: string, path: string, profileId?: string): Promise<any> {

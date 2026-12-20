@@ -47,7 +47,6 @@ func (s *Server) handleProfileSync(w http.ResponseWriter, r *http.Request) {
 		Resync            bool   `json:"resync"`
 		DryRun            bool   `json:"dry_run"`
 		ConfirmationToken string `json:"confirmation_token,omitempty"`
-		ConfirmResync     bool   `json:"confirm_resync,omitempty"`
 	}
 	if err := decodeOptionalJSONBody(w, r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Invalid request payload: " + err.Error()})
@@ -102,7 +101,7 @@ func (s *Server) handleProfileSync(w http.ResponseWriter, r *http.Request) {
 		Resync:            req.Resync,
 		DryRun:            req.DryRun,
 		ConfirmationToken: req.ConfirmationToken,
-		ConfirmResync:     req.ConfirmResync,
+		ConfirmResync:     false, // CLI-only override flag; strictly rejected via API
 		Origin:            origin,
 	}
 	err = s.ProfileService.TriggerSyncWithOptions(r.Context(), id, opts)

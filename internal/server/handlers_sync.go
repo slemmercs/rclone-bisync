@@ -60,7 +60,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 				Resync:            req.Action == "resync" || req.Action == "force_resync",
 				DryRun:            req.Action == "dry_run",
 				ConfirmationToken: req.ConfirmationToken,
-				ConfirmResync:     req.ConfirmResync,
+				ConfirmResync:     false, // CLI-only override flag; strictly rejected via API
 				Origin:            origin,
 			}
 			if s.ReviewService != nil && s.ReviewService.HasBlockingReview(targetProfileID) {
@@ -96,6 +96,28 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			Error:  "unresolved interactive review session",
 		})
 		return
+	}
+	if req.Action == "resync" || req.Action == "force_resync" {
+		if req.ConfirmationToken == "" {
+			ticket := s.getTicketManager().CreateTicket("resync", "global", nil)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"status":      "confirmation_required",
+				"msg":         "Resync baseline operation requires confirmation token.",
+				"ticket_id":   ticket.ID,
+				"token":       ticket.ID,
+				"expires_at":  ticket.ExpiresAt.Format(time.RFC3339),
+				"ttl_seconds": int(time.Until(ticket.ExpiresAt).Seconds()),
+			})
+			return
+		}
+		if _, err := s.getTicketManager().ConsumeTicket(req.ConfirmationToken, "resync", "global"); err != nil {
+			writeJSON(w, http.StatusOK, models.ActionResponse{
+				Status: "error",
+				Msg:    "invalid or expired confirmation token: " + err.Error(),
+				Error:  "invalid or expired confirmation token",
+			})
+			return
+		}
 	}
 	res, err := s.SyncService.HandleAction(r.Context(), req.Action)
 	if err != nil {

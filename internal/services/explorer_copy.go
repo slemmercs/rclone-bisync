@@ -151,8 +151,15 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 	} else {
 		excludeRules = mergeCanaryExcludeRules(excludeRules)
 	}
-	srcIsLocal := strings.ToLower(strings.TrimSpace(srcRemote)) == "local" || strings.TrimSpace(srcRemote) == ""
-	dstIsLocal := strings.ToLower(strings.TrimSpace(dstRemote)) == "local" || strings.TrimSpace(dstRemote) == ""
+	srcIsLocal := IsLocalRemote(srcRemote)
+	dstIsLocal := IsLocalRemote(dstRemote)
+
+	if !srcIsLocal && (hasPathTraversal(srcRemote) || hasPathTraversal(srcPath) || strings.HasPrefix(strings.TrimSpace(srcRemote), ":")) {
+		return models.CopyResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
+	}
+	if !dstIsLocal && (hasPathTraversal(dstRemote) || hasPathTraversal(dstPath) || strings.HasPrefix(strings.TrimSpace(dstRemote), ":")) {
+		return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
+	}
 
 	canonSrc := strings.TrimSuffix(strings.TrimSpace(srcRemote), ":")
 	canonDst := strings.TrimSuffix(strings.TrimSpace(dstRemote), ":")
@@ -174,7 +181,11 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 	var cleanBaseSrc, cleanBaseDst string
 
 	if srcIsLocal {
-		srcRoot, cleanBase, normSrc, err := OpenJailedRoot(rawBase, cleanSrcPath)
+		resolvedSrc, err := ResolveLocalJailPath(rawBase, srcRemote, cleanSrcPath)
+		if err != nil {
+			return models.CopyResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
+		}
+		srcRoot, cleanBase, normSrc, err := OpenJailedRoot(rawBase, resolvedSrc)
 		if err != nil {
 			return models.CopyResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
 		}
@@ -185,7 +196,7 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 			return models.CopyResponse{Status: "error", Error: fmt.Sprintf("Source does not exist: %s", cleanSrcPath)}, nil
 		}
 
-		_, targetSrc, ok := isLocalPathJailed(rawBase, cleanSrcPath)
+		_, targetSrc, ok := isLocalPathJailed(rawBase, resolvedSrc)
 		if !ok {
 			return models.CopyResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
 		}
@@ -226,7 +237,12 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 			}
 		}
 
-		dstRoot, cleanBase, normDst, err := OpenJailedRoot(rawBase, targetDstPath)
+		resolvedDst, err := ResolveLocalJailPath(rawBase, dstRemote, targetDstPath)
+		if err != nil {
+			return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
+		}
+
+		dstRoot, cleanBase, normDst, err := OpenJailedRoot(rawBase, resolvedDst)
 		if err != nil {
 			if errors.Is(err, os.ErrPermission) {
 				return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
@@ -237,7 +253,7 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 		}
 		cleanBaseDst = cleanBase
 
-		_, targetDst, ok := isLocalPathJailed(rawBase, targetDstPath)
+		_, targetDst, ok := isLocalPathJailed(rawBase, resolvedDst)
 		if !ok {
 			return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
 		}

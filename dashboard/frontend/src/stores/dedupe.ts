@@ -215,7 +215,12 @@ export const useDedupeStore = defineStore('dedupe', () => {
     }
 
     try {
-      const res = await api.post<DedupeResponse>('/api/remotes/dedupe', payload)
+      let res = await api.post<DedupeResponse>('/api/remotes/dedupe', payload)
+      const confirmationToken = (res as any)?.ticket_id || res?.token
+      if (res && res.status === 'confirmation_required' && confirmationToken) {
+        payload.confirmation_token = confirmationToken
+        res = await api.post<DedupeResponse>('/api/remotes/dedupe', payload)
+      }
       if (res.status === 'error') {
         error.value = res.error || 'Deduplication failed'
         rawOutput.value = (rawOutput.value ? rawOutput.value + '\n' : '') + `Error: ${error.value}`

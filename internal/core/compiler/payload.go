@@ -72,8 +72,11 @@ func CompileBisyncPayload(
 		}
 	}
 
-	// Ensure filtersFile is an absolute path if explicitly provided
+	// Ensure filtersFile is an absolute path if explicitly provided and free of path traversal
 	if ff, ok := bisyncParams["filtersFile"].(string); ok && ff != "" {
+		if strings.Contains(ff, "..") {
+			return nil, fmt.Errorf("invalid filters-file %q: path traversal forbidden", ff)
+		}
 		if abs, err := filepath.Abs(ff); err == nil {
 			bisyncParams["filtersFile"] = abs
 		}

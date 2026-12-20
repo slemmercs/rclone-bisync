@@ -13,12 +13,13 @@ type PaginatedLogsResponse struct {
 
 // DedupeRequest represents payload for triggering deduplication.
 type DedupeRequest struct {
-	Remote     string `json:"remote"`
-	Path       string `json:"path"`
-	Mode       string `json:"mode"` // "list", "oldest", "newest"
-	ByHash     bool   `json:"by_hash"`
-	DedupeBoth bool   `json:"dedupe_both"`
-	ProfileID  string `json:"profile_id,omitempty"`
+	Remote            string `json:"remote"`
+	Path              string `json:"path"`
+	Mode              string `json:"mode"` // "list", "oldest", "newest"
+	ByHash            bool   `json:"by_hash"`
+	DedupeBoth        bool   `json:"dedupe_both"`
+	ProfileID         string `json:"profile_id,omitempty"`
+	ConfirmationToken string `json:"confirmation_token,omitempty"`
 }
 
 // DedupeResponse represents the outcome of deduplication.
@@ -35,6 +36,10 @@ type DedupeResponse struct {
 	Collisions  int    `json:"collisions"`
 	Deleted     int    `json:"deleted"`
 	Error       string `json:"error,omitempty"`
+	TicketID    string `json:"ticket_id,omitempty"`
+	Token       string `json:"token,omitempty"`
+	ExpiresAt   string `json:"expires_at,omitempty"`
+	TTLSeconds  int    `json:"ttl_seconds,omitempty"`
 }
 
 // AuditLogRecord represents a cryptographically verified milestone logged in the unified bisync.log stream.

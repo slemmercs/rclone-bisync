@@ -12,6 +12,7 @@ import (
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
+	"github.com/slemmercs/rclone-bisync/internal/models"
 )
 
 func TestExplorerService_IsLocalPathJailed(t *testing.T) {
@@ -760,5 +761,66 @@ func TestExplorerService_RemoteCanaryInheritance(t *testing.T) {
 	}
 	if resNoCanary.HasCanary {
 		t.Fatal("expected HasCanary to be false when root has no canary")
+	}
+}
+
+func TestExplorerService_RemotePathJailEscapeAttempts(t *testing.T) {
+	tmpDir := t.TempDir()
+	jailDir := filepath.Join(tmpDir, "jail")
+	_ = os.MkdirAll(jailDir, 0755)
+	_ = os.WriteFile(filepath.Join(jailDir, "safe.txt"), []byte("safe content"), 0644)
+
+	cfg := &config.Config{LocalPath: jailDir}
+	expSvc := NewExplorerService(cfg, nil, nil)
+	ctx := context.Background()
+
+	// 1. BrowsePath with absolute/relative local paths or on-the-fly backends in remote parameter
+	for _, badRemote := range []string{":local:/etc", ":local:", ":local,copy_links:/etc", "/etc", "../../../etc", "~/.ssh", "C:\\Windows", "\\Windows", "%2Fetc"} {
+		res := expSvc.BrowsePath(ctx, badRemote, "")
+		if res.Error != "Directory traversal forbidden" {
+			t.Errorf("expected 'Directory traversal forbidden' for bad remote %q, got: %s", badRemote, res.Error)
+		}
+	}
+
+	// 1b. BrowsePath with URL-encoded traversal in path
+	resURLPath := expSvc.BrowsePath(ctx, "local", "%2e%2e%2fetc")
+	if resURLPath.Error != "Directory traversal forbidden" {
+		t.Errorf("expected 'Directory traversal forbidden' for local:%%2e%%2e%%2fetc, got: %s", resURLPath.Error)
+	}
+
+	// 1c. BrowsePath with local: syntax
+	resLocalColon := expSvc.BrowsePath(ctx, "local:", "../../../etc")
+	if resLocalColon.Error != "Directory traversal forbidden" {
+		t.Errorf("expected 'Directory traversal forbidden' for local: with ../../../etc, got: %s", resLocalColon.Error)
+	}
+
+	// 2. BrowsePath with traversal in non-local remote
+	resRemoteTrav := expSvc.BrowsePath(ctx, "gdrive/../../etc", "")
+	if resRemoteTrav.Error != "Directory traversal forbidden" {
+		t.Errorf("expected 'Directory traversal forbidden' for gdrive/../../etc, got: %s", resRemoteTrav.Error)
+	}
+
+	// 3. DownloadStream with jail escape in remote
+	_, _, _, err := expSvc.DownloadStream(ctx, "/etc", "passwd")
+	if err == nil || !strings.Contains(err.Error(), "access denied") {
+		t.Errorf("expected access denied error for DownloadStream with /etc, got: %v", err)
+	}
+
+	// 4. PreviewItem with jail escape in remote
+	_, err = expSvc.PreviewItem(ctx, "/etc", "passwd")
+	if err == nil || !strings.Contains(err.Error(), "access denied") {
+		t.Errorf("expected access denied error for PreviewItem with /etc, got: %v", err)
+	}
+
+	// 5. DeleteItem with jail escape in remote
+	delResp, _ := expSvc.DeleteItem(ctx, "/etc", "hosts", false)
+	if delResp.Status != "error" || !strings.Contains(delResp.Error, "forbidden") {
+		t.Errorf("expected forbidden error for DeleteItem with /etc, got: %+v", delResp)
+	}
+
+	// 6. MakeDir with jail escape in remote
+	mkResp, _ := expSvc.MakeDir(ctx, models.MkdirRequest{Remote: "/etc", Path: "newdir"})
+	if mkResp.Status != "error" || !strings.Contains(mkResp.Error, "Path traversal") {
+		t.Errorf("expected path traversal error for MakeDir with /etc, got: %+v", mkResp)
 	}
 }

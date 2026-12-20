@@ -78,23 +78,39 @@ func TestHandler_ProfileSync(t *testing.T) {
 		t.Fatalf("expected status: resync_preview_required for unconfirmed resync, got %+v", respUnconfirmed)
 	}
 
-	// 3. Initial sync trigger with resync: true and confirm_resync: true -> should succeed
-	reqBodyResync := map[string]any{
+	// 3. Security check: confirm_resync in payload is rejected via DisallowUnknownFields
+	reqBodyConfirmAttempt := map[string]any{
 		"force":          false,
 		"resync":         true,
 		"dry_run":        false,
 		"confirm_resync": true,
 	}
+	w = doJSONReq(s, http.MethodPost, "/api/profiles/prof_sync_test/sync", reqBodyConfirmAttempt, true)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request when attempting confirm_resync payload injection, got %d", w.Code)
+	}
+
+	// 4. Initial sync trigger with resync: true and valid confirmation_token -> should succeed
+	ticket, err := svc.IssueResyncToken("prof_sync_test", false)
+	if err != nil {
+		t.Fatalf("failed to issue resync token: %v", err)
+	}
+	reqBodyResync := map[string]any{
+		"force":              false,
+		"resync":             true,
+		"dry_run":            false,
+		"confirmation_token": ticket.ID,
+	}
 	w = doJSONReq(s, http.MethodPost, "/api/profiles/prof_sync_test/sync", reqBodyResync, true)
 	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK with resync: true, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("expected 200 OK with resync: true and valid token, got %d: %s", w.Code, w.Body.String())
 	}
 	var respResync map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &respResync); err != nil {
 		t.Fatalf("failed to parse JSON response: %v", err)
 	}
 	if respResync["status"] != "success" {
-		t.Fatalf("expected status: success with resync: true, got %+v", respResync)
+		t.Fatalf("expected status: success with resync: true and valid token, got %+v", respResync)
 	}
 
 	// 3. Mark profile as having synced (LastSync set)
@@ -170,22 +186,54 @@ func TestHandleAction_RequiresResync(t *testing.T) {
 		t.Fatalf("expected REQUIRES_RESYNC log entry in bisync.log, got: %s", string(logDataAction))
 	}
 
-	// 2. Post force_resync via /api/action -> should succeed
-	reqBodyResync := map[string]any{
+	// 2. Post force_resync via /api/action without token -> must be downgraded to preview
+	reqBodyAttempt := map[string]any{
+		"action":     "force_resync",
+		"profile_id": "prof_action_test",
+	}
+	w = doJSONReq(s, http.MethodPost, "/api/action", reqBodyAttempt, true)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK with force_resync downgrade, got %d: %s", w.Code, w.Body.String())
+	}
+	var respAttempt map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &respAttempt); err != nil {
+		t.Fatalf("failed to parse JSON response: %v", err)
+	}
+	if respAttempt["status"] != "resync_preview_required" {
+		t.Fatalf("expected status: resync_preview_required for action without token, got %+v", respAttempt)
+	}
+
+	// 2b. confirm_resync injection must be rejected with 400 Bad Request
+	reqBodyInject := map[string]any{
 		"action":         "force_resync",
 		"profile_id":     "prof_action_test",
 		"confirm_resync": true,
 	}
+	wInject := doJSONReq(s, http.MethodPost, "/api/action", reqBodyInject, true)
+	if wInject.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request for confirm_resync injection, got %d: %s", wInject.Code, wInject.Body.String())
+	}
+
+	// 2b. Post force_resync via /api/action with valid confirmation_token -> should succeed
+	ticketAction, err := svc.IssueResyncToken("prof_action_test", false)
+	if err != nil {
+		t.Fatalf("failed to issue resync token: %v", err)
+	}
+	reqBodyResync := map[string]any{
+		"action":             "force_resync",
+		"profile_id":         "prof_action_test",
+		"confirmation_token": ticketAction.ID,
+	}
 	w = doJSONReq(s, http.MethodPost, "/api/action", reqBodyResync, true)
 	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK with force_resync, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("expected 200 OK with force_resync and valid token, got %d: %s", w.Code, w.Body.String())
 	}
 	var respResync map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &respResync); err != nil {
 		t.Fatalf("failed to parse JSON response: %v", err)
 	}
 	if respResync["status"] != "success" {
-		t.Fatalf("expected status: success with force_resync, got %+v", respResync)
+		t.Fatalf("expected status: success with force_resync and valid token, got %+v", respResync)
 	}
 
 	// 3. Mark profile as initialized

@@ -26,14 +26,18 @@ func (e *ExplorerService) PreviewItem(ctx context.Context, remote, path string, 
 	cleanPath := strings.Trim(strings.TrimSpace(path), "/")
 	remoteClean := strings.TrimSpace(remote)
 
-	if strings.ToLower(remoteClean) == "local" || remoteClean == "" {
-		return e.previewLocalFile(cleanPath, localBase...)
+	if IsLocalRemote(remoteClean) {
+		return e.previewLocalFile(remoteClean, cleanPath, localBase...)
+	}
+
+	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) || strings.HasPrefix(remoteClean, ":") {
+		return nil, fmt.Errorf("access denied: path traversal detected")
 	}
 
 	return e.previewRemoteFile(ctx, remoteClean, cleanPath)
 }
 
-func (e *ExplorerService) previewLocalFile(cleanPath string, localBase ...string) (*models.FilePreviewResponse, error) {
+func (e *ExplorerService) previewLocalFile(remote, cleanPath string, localBase ...string) (*models.FilePreviewResponse, error) {
 	rawBase := ""
 	if len(localBase) > 0 && localBase[0] != "" {
 		rawBase = localBase[0]
@@ -44,7 +48,12 @@ func (e *ExplorerService) previewLocalFile(cleanPath string, localBase ...string
 		rawBase = "~/gdrive"
 	}
 
-	root, _, normRel, err := OpenJailedRoot(rawBase, cleanPath)
+	resolvedRel, err := ResolveLocalJailPath(rawBase, remote, cleanPath)
+	if err != nil {
+		return nil, fmt.Errorf("access denied: path traversal detected")
+	}
+
+	root, _, normRel, err := OpenJailedRoot(rawBase, resolvedRel)
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
 			return nil, fmt.Errorf("access denied: path traversal detected")

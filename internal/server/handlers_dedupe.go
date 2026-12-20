@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -42,6 +43,40 @@ func (s *Server) handleRemoteDedupe(w http.ResponseWriter, r *http.Request) {
 	if mode != "list" && mode != "oldest" && mode != "newest" {
 		writeJSON(w, http.StatusBadRequest, models.DedupeResponse{Status: "error", Error: "Invalid dedupe mode (must be 'list', 'oldest', or 'newest')"})
 		return
+	}
+
+	canonicalTarget := remoteClean + ":" + filepath.Clean(strings.TrimSpace(req.Path))
+	expectedParams := map[string]string{
+		"mode": mode,
+	}
+
+	if mode != "list" {
+		if req.ConfirmationToken == "" {
+			ticket := s.getTicketManager().CreateTicket("remote:dedupe", canonicalTarget, expectedParams)
+			writeJSON(w, http.StatusOK, models.DedupeResponse{
+				Status:     "confirmation_required",
+				Remote:     remoteClean,
+				Path:       req.Path,
+				Mode:       mode,
+				TicketID:   ticket.ID,
+				Token:      ticket.ID,
+				ExpiresAt:  ticket.ExpiresAt.Format(time.RFC3339),
+				TTLSeconds: int(time.Until(ticket.ExpiresAt).Seconds()),
+				Error:      fmt.Sprintf("Deduplication in %s mode will delete duplicate files on %s. Confirmation required.", mode, canonicalTarget),
+			})
+			return
+		}
+
+		if _, err := s.getTicketManager().ConsumeTicket(req.ConfirmationToken, "remote:dedupe", canonicalTarget, expectedParams); err != nil {
+			writeJSON(w, http.StatusOK, models.DedupeResponse{
+				Status: "error",
+				Remote: remoteClean,
+				Path:   req.Path,
+				Mode:   mode,
+				Error:  "invalid or expired confirmation token: " + err.Error(),
+			})
+			return
+		}
 	}
 
 	var rcClient *client.RcloneClient

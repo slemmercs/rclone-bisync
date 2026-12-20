@@ -117,6 +117,31 @@ func TestRedactString_HeadersAndFlags(t *testing.T) {
 			input:    "https://oauth2.example.com/token?client_secret=topsecretval&client_id=myid",
 			expected: "https://oauth2.example.com/token?client_secret=********&client_id=myid",
 		},
+		{
+			name:     "Confirmation token in log message",
+			input:    "Issued 15m resync token 0123456789abcdef0123456789abcdef for review",
+			expected: "Issued 15m resync token ******** for review",
+		},
+		{
+			name:     "Truncated confirmation token in log message",
+			input:    "Issued review token e4f1b2c3... for inspection",
+			expected: "Issued review token ******** for inspection",
+		},
+		{
+			name:     "Ticket ID assignment",
+			input:    "ticket_id=0123456789abcdef0123456789abcdef confirmed",
+			expected: "ticket_id=******** confirmed",
+		},
+		{
+			name:     "Short ticket assignment",
+			input:    "ticket_id=e4f1b2 confirmed",
+			expected: "ticket_id=******** confirmed",
+		},
+		{
+			name:     "Git commit SHA and error codes preserved (no keyword anchor)",
+			input:    "Commit e92157a merged successfully with status 404 and checksum a1b2c3d4",
+			expected: "Commit e92157a merged successfully with status 404 and checksum a1b2c3d4",
+		},
 	}
 
 	for _, tc := range tests {
