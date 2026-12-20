@@ -59,7 +59,7 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 	}
 	remoteClean := strings.TrimSpace(remote)
 
-	if strings.ToLower(remoteClean) == "local" || remoteClean == "" {
+	if IsLocalRemote(remoteClean) {
 		rawBase := opts.LocalBase
 		if rawBase == "" && e.Config != nil {
 			rawBase = e.Config.LocalPath
@@ -68,7 +68,16 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 			rawBase = "~/gdrive"
 		}
 
-		root, _, normRel, err := OpenJailedRoot(rawBase, cleanPath)
+		resolvedRel, err := ResolveLocalJailPath(rawBase, remoteClean, cleanPath)
+		if err != nil {
+			return client.DirectoryListing{
+				Remote: remoteClean,
+				Path:   cleanPath,
+				Error:  "Directory traversal forbidden",
+			}
+		}
+
+		root, _, normRel, err := OpenJailedRoot(rawBase, resolvedRel)
 		if err != nil {
 			if errors.Is(err, os.ErrPermission) {
 				return client.DirectoryListing{
@@ -205,6 +214,14 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 			Path:      cleanPath,
 			HasCanary: rootCanary || hasCanary,
 			Items:     items,
+		}
+	}
+
+	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) {
+		return client.DirectoryListing{
+			Remote: remoteClean,
+			Path:   cleanPath,
+			Error:  "Directory traversal forbidden",
 		}
 	}
 

@@ -255,7 +255,9 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 			case TypeBackendStr:
 				val, ok := consumeValue()
 				if ok {
-					if strings.Contains(val, ",") || strings.Contains(val, " ") {
+					if strings.ContainsAny(val, "\":\r\n\x00") {
+						errMsgs = append(errMsgs, fmt.Sprintf("invalid value for %s: contains illegal characters (quotes, colons, or control characters)", flagName))
+					} else if strings.Contains(val, ",") || strings.Contains(val, " ") {
 						backendOptions = append(backendOptions, fmt.Sprintf("%s=\"%s\"", mapping.TargetKey, val))
 					} else {
 						backendOptions = append(backendOptions, fmt.Sprintf("%s=%s", mapping.TargetKey, val))

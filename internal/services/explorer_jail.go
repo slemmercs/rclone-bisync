@@ -6,6 +6,88 @@ import (
 	"strings"
 )
 
+// IsLocalRemote returns true if remote denotes local storage or a local filesystem path.
+// It detects "local", empty remote, paths starting with '/', '.', '~', '\', or Windows drive letters.
+func IsLocalRemote(remote string) bool {
+	clean := strings.TrimSpace(remote)
+	if strings.EqualFold(clean, "local") || clean == "" {
+		return true
+	}
+	if strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, ".") || strings.HasPrefix(clean, "~") || strings.HasPrefix(clean, "\\") {
+		return true
+	}
+	if len(clean) >= 2 && clean[1] == ':' && ((clean[0] >= 'a' && clean[0] <= 'z') || (clean[0] >= 'A' && clean[0] <= 'Z')) {
+		if len(clean) == 2 || clean[2] == '/' || clean[2] == '\\' {
+			return true
+		}
+	}
+	return false
+}
+
+// ResolveLocalJailPath verifies that the requested remote and path combinations are strictly jailed within rawBaseDir.
+// If remote is "local" or empty, path is validated against rawBaseDir.
+// If remote is an explicit local filesystem path (starts with '/', '~', '.', '\' or Windows drive),
+// it ensures that the resolved target path is strictly contained within rawBaseDir.
+// It returns the normalized relative path inside the jail, or an error if path traversal is detected.
+func ResolveLocalJailPath(rawBaseDir, remote, path string) (string, error) {
+	cleanRemote := strings.TrimSpace(remote)
+	cleanPath := strings.Trim(strings.TrimSpace(path), "/")
+
+	if hasPathTraversal(cleanRemote) || hasPathTraversal(cleanPath) {
+		return "", os.ErrPermission
+	}
+
+	// If remote is just "local" or empty, cleanPath is relative to rawBaseDir
+	if strings.EqualFold(cleanRemote, "local") || cleanRemote == "" {
+		return cleanPath, nil
+	}
+
+	// Remote specifies an explicit local filesystem path.
+	cleanBase := rawBaseDir
+	if strings.HasPrefix(cleanBase, "~") {
+		home, _ := os.UserHomeDir()
+		cleanBase = filepath.Join(home, strings.TrimPrefix(cleanBase, "~"))
+	}
+	absBase, err := filepath.Abs(cleanBase)
+	if err != nil {
+		return "", os.ErrPermission
+	}
+	absBase = filepath.Clean(absBase)
+
+	resolvedRemote := cleanRemote
+	if strings.HasPrefix(resolvedRemote, "~") {
+		home, _ := os.UserHomeDir()
+		resolvedRemote = filepath.Join(home, strings.TrimPrefix(resolvedRemote, "~"))
+	}
+
+	isWindowsAbs := (len(resolvedRemote) >= 2 && resolvedRemote[1] == ':') || strings.HasPrefix(resolvedRemote, "\\")
+	var targetAbs string
+	if filepath.IsAbs(resolvedRemote) || isWindowsAbs {
+		if isWindowsAbs && !filepath.IsAbs(resolvedRemote) {
+			// Cross-platform Windows absolute path targeting outside local base
+			return "", os.ErrPermission
+		}
+		targetAbs = filepath.Clean(resolvedRemote)
+		if cleanPath != "" {
+			targetAbs = filepath.Join(targetAbs, cleanPath)
+		}
+	} else {
+		targetAbs = filepath.Join(absBase, resolvedRemote, cleanPath)
+	}
+
+	rel, err := filepath.Rel(absBase, targetAbs)
+	if err != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		return "", os.ErrPermission
+	}
+
+	_, _, safe := IsLocalPathJailed(absBase, rel)
+	if !safe {
+		return "", os.ErrPermission
+	}
+
+	return filepath.ToSlash(rel), nil
+}
+
 // resolveBaseRealPath resolves cleanBase to its canonical physical path,
 // safely handling not-yet-created directories by resolving their closest existing ancestor.
 func resolveBaseRealPath(cleanBase string) (string, bool) {

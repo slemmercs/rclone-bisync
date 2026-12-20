@@ -24,7 +24,7 @@ func (e *ExplorerService) MakeDir(ctx context.Context, req models.MkdirRequest, 
 	}
 
 	remoteClean := strings.TrimSpace(req.Remote)
-	isLocal := strings.ToLower(remoteClean) == "local" || remoteClean == ""
+	isLocal := IsLocalRemote(remoteClean)
 
 	if isLocal {
 		rawBase := ""
@@ -37,7 +37,12 @@ func (e *ExplorerService) MakeDir(ctx context.Context, req models.MkdirRequest, 
 			rawBase = "~/gdrive"
 		}
 
-		baseDir, target, ok := isLocalPathJailed(rawBase, cleanPath)
+		resolvedRel, err := ResolveLocalJailPath(rawBase, remoteClean, cleanPath)
+		if err != nil {
+			return models.MkdirResponse{Status: "error", Error: "Path traversal or invalid target directory"}, nil
+		}
+
+		baseDir, target, ok := isLocalPathJailed(rawBase, resolvedRel)
 		if !ok || target == baseDir {
 			return models.MkdirResponse{Status: "error", Error: "Path traversal or invalid target directory"}, nil
 		}
@@ -55,6 +60,10 @@ func (e *ExplorerService) MakeDir(ctx context.Context, req models.MkdirRequest, 
 			Msg:    fmt.Sprintf("Created local directory: %s", cleanPath),
 			Path:   cleanPath,
 		}, nil
+	}
+
+	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) {
+		return models.MkdirResponse{Status: "error", Error: "Path traversal forbidden"}, nil
 	}
 
 	// Remote target directory creation via Rclone RC

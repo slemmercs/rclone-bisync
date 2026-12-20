@@ -511,3 +511,44 @@ func TestCompileBisyncPayload_OneDriveDeltaAndCommonFlags(t *testing.T) {
 		t.Errorf("expected CheckSum true, got %v", cfg["CheckSum"])
 	}
 }
+
+func TestCompileFlagsToParams_BackendStrInjectionRejection(t *testing.T) {
+	// Values containing quotes, colons, or control characters must be rejected
+	maliciousCases := [][]string{
+		{"--onedrive-chunk-size", "10M\"escape"},
+		{"--onedrive-chunk-size", "10M:bad"},
+		{"--onedrive-chunk-size", "10M\nother_opt=1"},
+		{"--onedrive-chunk-size", "10M\rother_opt=1"},
+		{"--s3-storage-class", "STANDARD:INJECT"},
+		{"--s3-storage-class", "STANDARD\""},
+	}
+
+	for _, args := range maliciousCases {
+		res, err := CompileFlagsToParams(args)
+		if err == nil || res.Valid {
+			t.Errorf("expected CompileFlagsToParams to reject malicious backend option %v, got valid: %v", args, res.Valid)
+		}
+		foundIllegal := false
+		for _, e := range res.Errors {
+			if strings.Contains(e, "illegal characters") {
+				foundIllegal = true
+				break
+			}
+		}
+		if !foundIllegal {
+			t.Errorf("expected 'illegal characters' in errors for %v, got: %v", args, res.Errors)
+		}
+	}
+}
+
+func TestCompileBisyncPayload_FiltersFileTraversalRejection(t *testing.T) {
+	tmpDir := t.TempDir()
+	args := []string{"--filters-file", "../../etc/filters.txt"}
+	_, err := CompileBisyncPayload(args, tmpDir, "gdrive:", false, false, false)
+	if err == nil {
+		t.Fatal("expected CompileBisyncPayload to reject filters-file path traversal, got nil")
+	}
+	if !strings.Contains(err.Error(), "path traversal forbidden") {
+		t.Fatalf("expected 'path traversal forbidden' error, got: %v", err)
+	}
+}

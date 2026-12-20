@@ -29,7 +29,7 @@ func (e *ExplorerService) DownloadStream(ctx context.Context, remote, path strin
 	cleanPath := strings.Trim(strings.TrimSpace(path), "/")
 	remoteClean := strings.TrimSpace(remote)
 
-	if strings.ToLower(remoteClean) == "local" || remoteClean == "" {
+	if IsLocalRemote(remoteClean) {
 		rawBase := ""
 		if len(localBase) > 0 && localBase[0] != "" {
 			rawBase = localBase[0]
@@ -40,7 +40,12 @@ func (e *ExplorerService) DownloadStream(ctx context.Context, remote, path strin
 			rawBase = "~/gdrive"
 		}
 
-		root, _, normRel, err := OpenJailedRoot(rawBase, cleanPath)
+		resolvedRel, err := ResolveLocalJailPath(rawBase, remoteClean, cleanPath)
+		if err != nil {
+			return nil, "", 0, fmt.Errorf("access denied: path traversal detected")
+		}
+
+		root, _, normRel, err := OpenJailedRoot(rawBase, resolvedRel)
 		if err != nil {
 			if errors.Is(err, os.ErrPermission) {
 				return nil, "", 0, fmt.Errorf("access denied: path traversal detected")
@@ -64,6 +69,10 @@ func (e *ExplorerService) DownloadStream(ctx context.Context, remote, path strin
 			return nil, "", 0, fmt.Errorf("failed to open file: %w", err)
 		}
 		return &jailedFileStream{File: f, root: root}, filepath.Base(normRel), fi.Size(), nil
+	}
+
+	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) {
+		return nil, "", 0, fmt.Errorf("access denied: path traversal detected")
 	}
 
 	if e.Client == nil {
