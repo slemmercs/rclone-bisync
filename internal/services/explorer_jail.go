@@ -1,16 +1,25 @@
 package services
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
 // IsLocalRemote returns true if remote denotes local storage or a local filesystem path.
-// It detects "local", empty remote, paths starting with '/', '.', '~', '\', or Windows drive letters.
+// It detects "local", "local:", empty remote, on-the-fly backends starting with ':',
+// or paths starting with '/', '.', '~', '\', or Windows drive letters.
 func IsLocalRemote(remote string) bool {
 	clean := strings.TrimSpace(remote)
-	if strings.EqualFold(clean, "local") || clean == "" {
+	if unesc, err := url.PathUnescape(clean); err == nil {
+		clean = unesc
+	}
+	if strings.HasPrefix(clean, ":") {
+		return true
+	}
+	cleanNoColon := strings.TrimRight(clean, ":")
+	if strings.EqualFold(cleanNoColon, "local") || clean == "" {
 		return true
 	}
 	if strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, ".") || strings.HasPrefix(clean, "~") || strings.HasPrefix(clean, "\\") {
@@ -25,7 +34,9 @@ func IsLocalRemote(remote string) bool {
 }
 
 // ResolveLocalJailPath verifies that the requested remote and path combinations are strictly jailed within rawBaseDir.
-// If remote is "local" or empty, path is validated against rawBaseDir.
+// If remote is "local", "local:", or empty, path is validated against rawBaseDir.
+// Any remote starting with ':' (on-the-fly backends such as :local:/etc) is strictly rejected.
+// Any URL-encoded path traversals (%2e%2e, %2f) are decoded and evaluated prior to confinement checks.
 // If remote is an explicit local filesystem path (starts with '/', '~', '.', '\' or Windows drive),
 // it ensures that the resolved target path is strictly contained within rawBaseDir.
 // It returns the normalized relative path inside the jail, or an error if path traversal is detected.
@@ -33,12 +44,26 @@ func ResolveLocalJailPath(rawBaseDir, remote, path string) (string, error) {
 	cleanRemote := strings.TrimSpace(remote)
 	cleanPath := strings.Trim(strings.TrimSpace(path), "/")
 
-	if hasPathTraversal(cleanRemote) || hasPathTraversal(cleanPath) {
+	// Reject on-the-fly backends (e.g. :local:/etc, :local:) unconditionally
+	if strings.HasPrefix(cleanRemote, ":") {
 		return "", os.ErrPermission
 	}
 
-	// If remote is just "local" or empty, cleanPath is relative to rawBaseDir
-	if strings.EqualFold(cleanRemote, "local") || cleanRemote == "" {
+	// Unescape URL-encoded characters (e.g., %2e%2e, %2f) to prevent encoding bypasses
+	if unesc, err := url.PathUnescape(cleanRemote); err == nil {
+		cleanRemote = unesc
+	}
+	if unesc, err := url.PathUnescape(cleanPath); err == nil {
+		cleanPath = unesc
+	}
+
+	if strings.HasPrefix(cleanRemote, ":") || hasPathTraversal(cleanRemote) || hasPathTraversal(cleanPath) {
+		return "", os.ErrPermission
+	}
+
+	cleanRemoteNoColon := strings.TrimRight(cleanRemote, ":")
+	// If remote is just "local", "local:", or empty, cleanPath is relative to rawBaseDir
+	if strings.EqualFold(cleanRemoteNoColon, "local") || cleanRemote == "" {
 		return cleanPath, nil
 	}
 
@@ -87,6 +112,7 @@ func ResolveLocalJailPath(rawBaseDir, remote, path string) (string, error) {
 
 	return filepath.ToSlash(rel), nil
 }
+
 
 // resolveBaseRealPath resolves cleanBase to its canonical physical path,
 // safely handling not-yet-created directories by resolving their closest existing ancestor.

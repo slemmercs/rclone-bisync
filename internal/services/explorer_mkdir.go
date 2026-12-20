@@ -62,7 +62,7 @@ func (e *ExplorerService) MakeDir(ctx context.Context, req models.MkdirRequest, 
 		}, nil
 	}
 
-	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) {
+	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) || strings.HasPrefix(remoteClean, ":") {
 		return models.MkdirResponse{Status: "error", Error: "Path traversal forbidden"}, nil
 	}
 

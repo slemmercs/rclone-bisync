@@ -774,12 +774,24 @@ func TestExplorerService_RemotePathJailEscapeAttempts(t *testing.T) {
 	expSvc := NewExplorerService(cfg, nil, nil)
 	ctx := context.Background()
 
-	// 1. BrowsePath with absolute/relative local paths in remote parameter
-	for _, badRemote := range []string{"/etc", "../../../etc", "~/.ssh", "C:\\Windows", "\\Windows"} {
+	// 1. BrowsePath with absolute/relative local paths or on-the-fly backends in remote parameter
+	for _, badRemote := range []string{":local:/etc", ":local:", ":local,copy_links:/etc", "/etc", "../../../etc", "~/.ssh", "C:\\Windows", "\\Windows", "%2Fetc"} {
 		res := expSvc.BrowsePath(ctx, badRemote, "")
 		if res.Error != "Directory traversal forbidden" {
 			t.Errorf("expected 'Directory traversal forbidden' for bad remote %q, got: %s", badRemote, res.Error)
 		}
+	}
+
+	// 1b. BrowsePath with URL-encoded traversal in path
+	resURLPath := expSvc.BrowsePath(ctx, "local", "%2e%2e%2fetc")
+	if resURLPath.Error != "Directory traversal forbidden" {
+		t.Errorf("expected 'Directory traversal forbidden' for local:%%2e%%2e%%2fetc, got: %s", resURLPath.Error)
+	}
+
+	// 1c. BrowsePath with local: syntax
+	resLocalColon := expSvc.BrowsePath(ctx, "local:", "../../../etc")
+	if resLocalColon.Error != "Directory traversal forbidden" {
+		t.Errorf("expected 'Directory traversal forbidden' for local: with ../../../etc, got: %s", resLocalColon.Error)
 	}
 
 	// 2. BrowsePath with traversal in non-local remote

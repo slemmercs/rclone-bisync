@@ -154,10 +154,10 @@ func (e *ExplorerService) CopyItemWithOptions(ctx context.Context, srcRemote, sr
 	srcIsLocal := IsLocalRemote(srcRemote)
 	dstIsLocal := IsLocalRemote(dstRemote)
 
-	if !srcIsLocal && (hasPathTraversal(srcRemote) || hasPathTraversal(srcPath)) {
+	if !srcIsLocal && (hasPathTraversal(srcRemote) || hasPathTraversal(srcPath) || strings.HasPrefix(strings.TrimSpace(srcRemote), ":")) {
 		return models.CopyResponse{Status: "error", Error: "Source path traversal forbidden"}, nil
 	}
-	if !dstIsLocal && (hasPathTraversal(dstRemote) || hasPathTraversal(dstPath)) {
+	if !dstIsLocal && (hasPathTraversal(dstRemote) || hasPathTraversal(dstPath) || strings.HasPrefix(strings.TrimSpace(dstRemote), ":")) {
 		return models.CopyResponse{Status: "error", Error: "Destination path traversal forbidden"}, nil
 	}
 

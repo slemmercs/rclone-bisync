@@ -519,8 +519,11 @@ func TestCompileFlagsToParams_BackendStrInjectionRejection(t *testing.T) {
 		{"--onedrive-chunk-size", "10M:bad"},
 		{"--onedrive-chunk-size", "10M\nother_opt=1"},
 		{"--onedrive-chunk-size", "10M\rother_opt=1"},
+		{"--onedrive-chunk-size", "10M,val\\"},
+		{"--onedrive-chunk-size", "10M\tinjection"},
 		{"--s3-storage-class", "STANDARD:INJECT"},
 		{"--s3-storage-class", "STANDARD\""},
+		{"--s3-storage-class", "STANDARD\x1fbad"},
 	}
 
 	for _, args := range maliciousCases {

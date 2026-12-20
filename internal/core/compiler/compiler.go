@@ -255,8 +255,8 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 			case TypeBackendStr:
 				val, ok := consumeValue()
 				if ok {
-					if strings.ContainsAny(val, "\":\r\n\x00") {
-						errMsgs = append(errMsgs, fmt.Sprintf("invalid value for %s: contains illegal characters (quotes, colons, or control characters)", flagName))
+					if strings.ContainsAny(val, "\":\\\r\n\x00") || containsUnprintable(val) {
+						errMsgs = append(errMsgs, fmt.Sprintf("invalid value for %s: contains illegal characters (quotes, colons, backslashes, or control characters)", flagName))
 					} else if strings.Contains(val, ",") || strings.Contains(val, " ") {
 						backendOptions = append(backendOptions, fmt.Sprintf("%s=\"%s\"", mapping.TargetKey, val))
 					} else {
@@ -337,3 +337,13 @@ func CompileFlagsToParams(argsList []string) (FlagCompilationResult, error) {
 	}
 	return result, err
 }
+
+func containsUnprintable(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+

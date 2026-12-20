@@ -30,7 +30,7 @@ func (e *ExplorerService) PreviewItem(ctx context.Context, remote, path string, 
 		return e.previewLocalFile(remoteClean, cleanPath, localBase...)
 	}
 
-	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) {
+	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) || strings.HasPrefix(remoteClean, ":") {
 		return nil, fmt.Errorf("access denied: path traversal detected")
 	}
 

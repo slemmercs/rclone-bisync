@@ -46,10 +46,10 @@ func (e *ExplorerService) MoveItem(ctx context.Context, req models.MoveRequest, 
 	srcIsLocal := IsLocalRemote(req.SrcRemote)
 	dstIsLocal := IsLocalRemote(req.DstRemote)
 
-	if !srcIsLocal && (hasPathTraversal(req.SrcRemote) || hasPathTraversal(req.SrcPath)) {
+	if !srcIsLocal && (hasPathTraversal(req.SrcRemote) || hasPathTraversal(req.SrcPath) || strings.HasPrefix(strings.TrimSpace(req.SrcRemote), ":")) {
 		return models.MoveResponse{Status: "error", Error: "Path traversal forbidden"}, nil
 	}
-	if !dstIsLocal && (hasPathTraversal(req.DstRemote) || hasPathTraversal(req.DstPath)) {
+	if !dstIsLocal && (hasPathTraversal(req.DstRemote) || hasPathTraversal(req.DstPath) || strings.HasPrefix(strings.TrimSpace(req.DstRemote), ":")) {
 		return models.MoveResponse{Status: "error", Error: "Path traversal forbidden"}, nil
 	}
 

@@ -97,7 +97,7 @@ func (tm *TicketManager) CreateTicketWithTTL(action, target string, params map[s
 
 	tokenBytes := make([]byte, 16)
 	if _, err := rand.Read(tokenBytes); err != nil {
-		copy(tokenBytes, fmt.Sprintf("%016x", time.Now().UnixNano()))
+		panic(fmt.Sprintf("crypto/rand failure: %v", err))
 	}
 	id := hex.EncodeToString(tokenBytes)
 

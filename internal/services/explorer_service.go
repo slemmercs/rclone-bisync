@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -58,6 +59,12 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 		cleanPath = ""
 	}
 	remoteClean := strings.TrimSpace(remote)
+	if unesc, err := url.PathUnescape(remoteClean); err == nil {
+		remoteClean = unesc
+	}
+	if unesc, err := url.PathUnescape(cleanPath); err == nil {
+		cleanPath = unesc
+	}
 
 	if IsLocalRemote(remoteClean) {
 		rawBase := opts.LocalBase
@@ -217,7 +224,7 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 		}
 	}
 
-	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) {
+	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) || strings.HasPrefix(remoteClean, ":") {
 		return client.DirectoryListing{
 			Remote: remoteClean,
 			Path:   cleanPath,

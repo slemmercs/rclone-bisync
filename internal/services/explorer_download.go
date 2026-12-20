@@ -71,7 +71,7 @@ func (e *ExplorerService) DownloadStream(ctx context.Context, remote, path strin
 		return &jailedFileStream{File: f, root: root}, filepath.Base(normRel), fi.Size(), nil
 	}
 
-	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) {
+	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) || strings.HasPrefix(remoteClean, ":") {
 		return nil, "", 0, fmt.Errorf("access denied: path traversal detected")
 	}
 

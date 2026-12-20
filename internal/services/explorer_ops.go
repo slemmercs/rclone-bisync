@@ -110,7 +110,7 @@ func (e *ExplorerService) DeleteItem(ctx context.Context, remote, path string, i
 		}, nil
 	}
 
-	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) {
+	if hasPathTraversal(remoteClean) || hasPathTraversal(cleanPath) || strings.HasPrefix(remoteClean, ":") {
 		return models.DeleteResponse{Status: "error", Error: "Path traversal forbidden"}, nil
 	}
 
@@ -264,7 +264,7 @@ func (e *ExplorerService) UploadFile(ctx context.Context, remote, dirPath, fileN
 	}
 
 	// Remote destination
-	if hasPathTraversal(cleanDirPath) {
+	if hasPathTraversal(cleanDirPath) || hasPathTraversal(remoteClean) || strings.HasPrefix(remoteClean, ":") {
 		return models.UploadResponse{Status: "error", Error: "Invalid directory path or path traversal detected"}, nil
 	}
 	if e.Client == nil {
