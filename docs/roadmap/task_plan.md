@@ -29,12 +29,23 @@ Implement a 3-stage security hardening suite closing critical entry points acros
   - **Scope**: `internal/models/api.go`, `internal/server/handlers_sync.go`, `internal/server/handlers_explorer.go`, `internal/server/handlers_dedupe.go`, `internal/server/handlers_audit.go`, `internal/server/handlers_remotes_mgmt.go`, `internal/services/sync_actions.go`, `dashboard/frontend/src/stores/explorer.ts`, `dashboard/frontend/src/stores/dedupe.ts`, `dashboard/frontend/src/stores/audit.ts`, `dashboard/frontend/src/stores/remotes.ts`, `internal/server/handlers_explorer_test.go`, `internal/server/handlers_audit_test.go`, `internal/server/handlers_dedupe_test.go`, `internal/server/handlers_profiles_sync_test.go`
   - **Verification**: `go test -count=1 -v ./internal/server/...`
 
-- [ ] Task 7: Codify Prioritized Negative Regression Tests & Full Quality Gate (SEC-P1-01 to SEC-P4-02)
+- [x] Task 7: Codify Prioritized Negative Regression Tests & Full Quality Gate (SEC-P1-01 to SEC-P4-02)
   - **Scope**: `tests/integration/security_regression_test.go`
   - **Verification**: `go test -count=1 -v ./tests/integration/... -run TestSecurity` && `./scripts/check.sh`
 
 ## Status Updates
 
+- 2026-12-20: Completed Task 7 (Codify Prioritized Negative Regression Tests & Full Quality Gate). Codified negative regression test cases SEC-P1-01 through SEC-P4-02 in `tests/integration/security_regression_test.go`:
+  - SEC-P1-01: Colon-prefixed on-the-fly backend jail escape (`:local:/etc`, `:local:`, `:s3:`) rejected across all Explorer operations.
+  - SEC-P1-02: URL-encoded traversal sequences (`%2e%2e`, `%2f`, `%252e%252e`) decoded and rejected.
+  - SEC-P1-03: Canary protection guard verified (RCLONE_TEST cannot be deleted via API).
+  - SEC-P2-01: Destructive REST endpoints (`/api/browse/delete`, `/api/remotes/dedupe`, `/api/audit/reset`, `DELETE /api/remotes/{name}`) require two-step confirmation tickets and fail closed on unconfirmed requests.
+  - SEC-P2-02: Ticket target parameter binding verified (replay attack across different files/targets is strictly rejected).
+  - SEC-P2-03: Single-use invariant and TTL expiry verified.
+  - SEC-P3-01: Sensitive hex token redaction verified with keyword-anchored context while keeping commit SHAs and HTTP status codes unmasked.
+  - SEC-P4-01: Compiler input sanitization verified against control characters and backslashes in backend strings.
+  - SEC-P4-02: Cryptographic ticket entropy (32 hex characters, zero collisions across 100 samples) and strict parameter validation verified.
+  - Full `./scripts/check.sh` passed with 8/8 quality gates clean.
 - 2026-12-20: Completed Task 6 (REST Confirmation Handshake & Vue Frontend Integration). Wired TicketManager into Server and enforced two-step confirmation tickets across all destructive REST endpoints (`/api/browse/delete`, `/api/remotes/dedupe`, `/api/audit/reset`, `DELETE /api/remotes/{name}`, and `/api/action` resync). Tickets are strictly bound to canonical action and target parameters to eliminate replay attacks. Stripped `ConfirmResync` from `ActionRequest` and verified that payload injection is rejected with 400 Bad Request. Updated frontend stores (`explorer.ts`, `dedupe.ts`, `audit.ts`, `remotes.ts`) to transparently handle the two-step handshake without double-prompting the user. Re-generated TypeScript contracts and built frontend assets. All backend server tests and 114 frontend vitest suites passed.
 - 2026-12-20: Completed Task 5 (Secret Redaction & Log Token Elimination). Eliminated partial token prefix emissions (`tokenID[:8] + "..."`) in `runner_resync_preview.go` to prevent confirmation token leakage. Updated `redact.go` regex patterns to match short/partial confirmation hex tokens and tickets ({6,}) while strictly preserving keyword context anchors (`\b(?:resync|review|confirmation|safety)\s+token\s+`) so normal Git commit SHAs, HTTP status codes, and checksums are not masked. Verified with comprehensive unit tests in `internal/core/logger`.
 - 2026-12-20: Completed Task 4 (Core Engine, Jail Confinement & Compiler Input Hardening). Patched `IsLocalRemote` and `ResolveLocalJailPath` to intercept colon-prefixed on-the-fly backends (`:local:/etc`, `:local:`), normalize `local:`, and unescape URL-encoded traversals (`%2e%2e`, `%2f`). Added defense-in-depth colon-prefix checks across Explorer service handlers. Sanitized `TypeBackendStr` in `compiler.go` against backslashes and control characters. Updated `TicketManager.CreateTicketWithTTL` to fail closed on `rand.Read` error. Verified via unit test suites across `services`, `compiler`, and `security`.

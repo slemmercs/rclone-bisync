@@ -346,4 +346,3 @@ func containsUnprintable(s string) bool {
 	}
 	return false
 }
-

@@ -113,7 +113,6 @@ func ResolveLocalJailPath(rawBaseDir, remote, path string) (string, error) {
 	return filepath.ToSlash(rel), nil
 }
 
-
 // resolveBaseRealPath resolves cleanBase to its canonical physical path,
 // safely handling not-yet-created directories by resolving their closest existing ancestor.
 func resolveBaseRealPath(cleanBase string) (string, bool) {
