@@ -626,6 +626,10 @@ export interface PendingDeletionsData {
   message?: string
   files: string[]
   timestamp?: number
+  profile_id?: string
+  zero_delta?: boolean
+  confirmation_token?: string
+  expires_at?: string
 }
 
 export interface PendingDeletionCandidate {

@@ -210,4 +210,68 @@ describe('ConflictReviewModal (FINDING-FE-21)', () => {
     expect(wrapper.emitted('update:visible')?.[0]).toEqual([false])
     expect(fsmStore.currentState).toBe('IDLE')
   })
+
+  it('displays Token Ready and dispatches confirmed live resync via profilesStore.triggerSync for zero-delta RESYNC_BASELINE', async () => {
+    const reviewStore = useReviewStore()
+    const telemetryStore = useTelemetryStore()
+    const { useProfilesStore } = await import('../stores/profiles')
+    const profilesStore = useProfilesStore()
+
+    reviewStore.session = null
+    telemetryStore.pendingDeletions = {
+      has_deletions: false,
+      total_count: 0,
+      source: 'resync_preview',
+      target_action: 'resync',
+      condition: 'RESYNC_BASELINE',
+      profile_id: 'prof_sandbox',
+      zero_delta: true,
+      confirmation_token: 'abc123def456',
+      files: [],
+    }
+
+    const triggerSyncSpy = vi.spyOn(profilesStore, 'triggerSync').mockResolvedValue({ status: 'ok' })
+    vi.spyOn(telemetryStore, 'fetchPendingDeletions').mockResolvedValue(telemetryStore.pendingDeletions)
+    vi.spyOn(telemetryStore, 'fetchTelemetry').mockResolvedValue(null as any)
+
+    const wrapper = mount(ConflictReviewModal, {
+      props: {
+        visible: true,
+        initialTab: 'resync',
+      },
+      global: {
+        plugins: [pinia, PrimeVue],
+        stubs: {
+          Dialog: {
+            template: '<div class="dialog-stub"><slot name="header" /><slot /></div>',
+          },
+        },
+      },
+    })
+
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain('Token Ready')
+    expect(wrapper.text()).toContain('Zero-Delta verified')
+
+    const confirmBaselineBtn = wrapper.findAll('button').find(b => b.text().includes('Confirm Resync Baseline'))
+    expect(confirmBaselineBtn).toBeDefined()
+
+    await confirmBaselineBtn!.trigger('click')
+    await wrapper.vm.$nextTick()
+
+    const confirmApplyBtn = wrapper.findAll('button').find(b => b.text().includes('Confirm & Apply'))
+    expect(confirmApplyBtn).toBeDefined()
+
+    await confirmApplyBtn!.trigger('click')
+    await wrapper.vm.$nextTick()
+
+    expect(triggerSyncSpy).toHaveBeenCalledWith({
+      resync: true,
+      confirmationToken: 'abc123def456',
+      profileId: 'prof_sandbox',
+    })
+    expect(mockToast.success).toHaveBeenCalledWith('Confirmed resync baseline initialization started.', 'Resync Started')
+    expect(wrapper.emitted('update:visible')?.[0]).toEqual([false])
+  })
 })

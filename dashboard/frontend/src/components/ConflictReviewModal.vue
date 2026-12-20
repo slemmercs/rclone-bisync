@@ -74,6 +74,17 @@ const isResyncBaseline = computed(() => {
   return session.value?.condition === 'RESYNC_BASELINE' || telemetryStore.pendingDeletions?.condition === 'RESYNC_BASELINE'
 })
 
+const resyncConfirmationToken = computed<string | undefined>(() => {
+  const fromPending = telemetryStore.pendingDeletions?.condition === 'RESYNC_BASELINE'
+    ? telemetryStore.pendingDeletions?.confirmation_token
+    : undefined
+  return fromPending || session.value?.resync_confirmation_token
+})
+
+const resyncZeroDelta = computed<boolean>(() => {
+  return telemetryStore.pendingDeletions?.condition === 'RESYNC_BASELINE' && telemetryStore.pendingDeletions?.zero_delta === true
+})
+
 // Normal conflicts
 const normalConflicts = computed<ConflictCandidate[]>(() => {
   if (isResyncBaseline.value) return []
@@ -263,7 +274,26 @@ async function handleAuthorizeForceSync() {
 
 async function executeResolutions() {
   try {
-    await reviewStore.applyDecisions(session.value?.resync_confirmation_token)
+    if (isResyncBaseline.value && resyncConfirmationToken.value && !session.value) {
+      const targetProfileId = telemetryStore.pendingDeletions?.profile_id || profilesStore.selectedProfileId || undefined
+      const res = await profilesStore.triggerSync({
+        resync: true,
+        confirmationToken: resyncConfirmationToken.value,
+        profileId: targetProfileId,
+      })
+      if (res?.status === 'resync_preview_required') {
+        toast.warn(res.msg || 'Resync confirmation token rejected or expired. Preview re-enqueued.', 'Resync Preview Required')
+        confirmingExecution.value = false
+        await telemetryStore.fetchPendingDeletions()
+        return
+      }
+      confirmingExecution.value = false
+      await Promise.all([telemetryStore.fetchPendingDeletions(), telemetryStore.fetchTelemetry()])
+      toast.success('Confirmed resync baseline initialization started.', 'Resync Started')
+      emit('update:visible', false)
+      return
+    }
+    await reviewStore.applyDecisions(resyncConfirmationToken.value)
     confirmingExecution.value = false
     toast.success('Review resolutions executed with pre-mutation backups.', 'Sync Finalized')
     emit('update:visible', false)
@@ -731,7 +761,7 @@ function getRiskTierClass(risk?: string) {
               </p>
             </div>
           </div>
-          <div v-if="session?.resync_confirmation_token" class="text-right shrink-0">
+          <div v-if="resyncConfirmationToken" class="text-right shrink-0">
             <span class="px-2 py-1 rounded bg-cyan-900 border border-cyan-600 font-mono text-[10px] text-cyan-200 font-bold">
               Token Ready
             </span>
@@ -836,8 +866,13 @@ function getRiskTierClass(risk?: string) {
           </div>
 
           <div v-if="filteredResyncItems.length === 0" class="p-8 text-center text-carbon-500">
-            <i class="pi pi-sync text-2xl text-cyan-400 block mb-2"></i>
-            No active resync baseline differences detected.
+            <i class="pi text-2xl block mb-2" :class="resyncZeroDelta ? 'pi-check-circle text-emerald-400' : 'pi-sync text-cyan-400'"></i>
+            <span v-if="resyncZeroDelta" class="text-emerald-300 font-medium">
+              Zero-Delta verified: Both paths are identical. Ready to confirm baseline initialization.
+            </span>
+            <span v-else>
+              No active resync baseline differences detected.
+            </span>
           </div>
         </div>
       </div>
@@ -856,7 +891,7 @@ function getRiskTierClass(risk?: string) {
           <template v-if="!confirmingExecution">
             <!-- If Resync Barrier Active with Token Ready -->
             <button
-              v-if="isResyncBaseline && session?.resync_confirmation_token"
+              v-if="isResyncBaseline && resyncConfirmationToken"
               type="button"
               @click="confirmingExecution = true"
               :disabled="reviewStore.applying"

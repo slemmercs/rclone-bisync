@@ -59,8 +59,8 @@ export const useProfilesStore = defineStore('profiles', () => {
     reviewStore.fetchActiveReview(id)
   }
 
-  async function triggerSync(opts: { force?: boolean; dryRun?: boolean; resync?: boolean } = {}) {
-    const profileId = selectedProfileId.value || 'default'
+  async function triggerSync(opts: { force?: boolean; dryRun?: boolean; resync?: boolean; confirmationToken?: string; profileId?: string } = {}) {
+    const profileId = opts.profileId || selectedProfileId.value || 'default'
     const fsmStore = useFSMStore()
     fsmStore.transitionState(profileId, 'QUEUED', 'sync dispatch initiated')
 
@@ -70,10 +70,15 @@ export const useProfilesStore = defineStore('profiles', () => {
       else if (opts.resync) action = 'resync'
       else if (opts.force) action = 'force_sync'
 
-      const data = await api.post('/api/action', {
+      const payload: Record<string, any> = {
         action,
         profile_id: profileId,
-      })
+      }
+      if (opts.confirmationToken) {
+        payload.confirmation_token = opts.confirmationToken
+      }
+
+      const data = await api.post('/api/action', payload)
 
       if (data.status === 'error') {
         fsmStore.transitionState(profileId, 'ABORTED', data.msg || data.error || 'sync failed', data.error_type)
