@@ -76,6 +76,7 @@ func (s *Server) routes() {
 	s.Mux.HandleFunc("POST /api/queue/pause", s.handlePauseQueue)
 	s.Mux.HandleFunc("POST /api/queue/resume", s.handleResumeQueue)
 	s.Mux.HandleFunc("DELETE /api/queue/{id}", s.handleCancelQueuedJob)
+	s.Mux.HandleFunc("POST /api/queue/{id}/cancel", s.handleCancelJob)
 	s.Mux.HandleFunc("DELETE /api/queue", s.handleClearQueue)
 
 	// Global Fleet Settings Endpoints

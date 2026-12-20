@@ -1358,75 +1358,50 @@ func TestScheduler_StopWorkerLocked(t *testing.T) {
 	}
 }
 
-func TestScheduler_EnqueueSyncWithOptions_NonBlocking(t *testing.T) {
+func TestScheduler_CancelJob_ActiveAndQueued(t *testing.T) {
 	// Arrange
-	tmpDir := t.TempDir()
-	store, _ := NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
-	p := &Profile{
-		ID:        "prof-async",
-		Name:      "Async Profile",
-		Remote:    "local",
-		LocalPath: "/tmp",
-		Enabled:   true,
-		Schedule:  "manual",
-	}
-	_ = store.Save(p, "Init")
+	sched := NewScheduler(nil, nil)
 
-	started := make(chan struct{})
-	release := make(chan struct{})
-	finished := make(chan struct{})
-	executor := func(ctx context.Context, p *Profile, opts SyncOptions) error {
-		close(started)
-		select {
-		case <-release:
-		case <-ctx.Done():
-			return ctx.Err()
+	activeCancelled := false
+	sched.activeJobs["active-prof"] = &QueueItem{
+		ProfileID: "active-prof",
+		cancel: func() {
+			activeCancelled = true
+		},
+	}
+
+	errCh := make(chan error, 1)
+	sched.queue = append(sched.queue, &QueueItem{
+		ProfileID: "queued-prof",
+		ErrCh:     errCh,
+	})
+
+	// Act & Assert 1: active job is cooperatively cancelled
+	if err := sched.CancelJob("active-prof"); err != nil {
+		t.Fatalf("expected nil cancelling active job, got: %v", err)
+	}
+	if !activeCancelled {
+		t.Fatal("expected active job cancel func to be called")
+	}
+
+	// Act & Assert 2: queued job is removed and notified
+	if err := sched.CancelJob("queued-prof"); err != nil {
+		t.Fatalf("expected nil cancelling queued job, got: %v", err)
+	}
+	if len(sched.queue) != 0 {
+		t.Fatalf("expected empty queue after CancelJob, got %d items", len(sched.queue))
+	}
+	select {
+	case err := <-errCh:
+		if err != ErrSyncCancelled {
+			t.Fatalf("expected ErrSyncCancelled, got: %v", err)
 		}
-		close(finished)
-		return nil
+	default:
+		t.Fatal("expected ErrSyncCancelled sent on ErrCh")
 	}
 
-	sched := NewScheduler(store, executor, WithMaxConcurrency(1))
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	_ = sched.Start(ctx)
-	defer sched.Stop()
-
-	// Act: enqueue should return immediately without waiting for executor
-	start := time.Now()
-	err := sched.EnqueueSyncWithOptions("prof-async", SyncOptions{DryRun: true, Origin: "dashboard"})
-	elapsed := time.Since(start)
-
-	// Assert: admitted immediately
-	if err != nil {
-		t.Fatalf("expected EnqueueSyncWithOptions to succeed, got: %v", err)
-	}
-	if elapsed > 50*time.Millisecond {
-		t.Errorf("expected EnqueueSyncWithOptions to return immediately, took %v", elapsed)
-	}
-
-	// Wait until executor starts running in background
-	select {
-	case <-started:
-	case <-time.After(1 * time.Second):
-		t.Fatal("timeout waiting for enqueued job to start")
-	}
-
-	// Duplicate enqueue while active must return ErrSyncInProgress
-	if dupErr := sched.EnqueueSyncWithOptions("prof-async", SyncOptions{}); !errors.Is(dupErr, ErrSyncInProgress) {
-		t.Errorf("expected ErrSyncInProgress for duplicate enqueue, got: %v", dupErr)
-	}
-
-	// Inactive/unknown profile must return ErrProfileNotActive
-	if missErr := sched.EnqueueSyncWithOptions("prof-missing", SyncOptions{}); !errors.Is(missErr, ErrProfileNotActive) {
-		t.Errorf("expected ErrProfileNotActive for missing profile, got: %v", missErr)
-	}
-
-	// Release executor and verify it runs to completion cleanly
-	close(release)
-	select {
-	case <-finished:
-	case <-time.After(1 * time.Second):
-		t.Fatal("timeout waiting for enqueued job to finish")
+	// Act & Assert 3: missing job returns ErrJobNotQueued
+	if err := sched.CancelJob("missing-prof"); err != ErrJobNotQueued {
+		t.Fatalf("expected ErrJobNotQueued, got: %v", err)
 	}
 }

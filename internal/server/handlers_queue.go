@@ -131,6 +131,34 @@ func (s *Server) handleCancelQueuedJob(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
+	if s.ProfileService == nil {
+		writeJSON(w, http.StatusServiceUnavailable, models.ErrorResponse{Status: "error", Error: "Profile service not initialized"})
+		return
+	}
+
+	profileID := r.PathValue("id")
+	if profileID == "" {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{Status: "error", Error: "Profile ID required"})
+		return
+	}
+
+	err := s.ProfileService.CancelJob(profileID)
+	if err != nil {
+		if errors.Is(err, profiles.ErrJobNotQueued) {
+			writeJSON(w, http.StatusNotFound, models.ErrorResponse{Status: "error", Error: "Job is not active or queued"})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, models.ErrorResponse{Status: "error", Error: err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, models.QueueActionResponse{
+		Status:  "success",
+		Message: fmt.Sprintf("cancellation requested for profile %s", profileID),
+	})
+}
+
 func (s *Server) handleClearQueue(w http.ResponseWriter, r *http.Request) {
 	if s.ProfileService == nil {
 		writeJSON(w, http.StatusServiceUnavailable, models.ErrorResponse{Status: "error", Error: "Profile service not initialized"})

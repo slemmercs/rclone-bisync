@@ -34,9 +34,7 @@ function handleTogglePolling() {
 
 <template>
   <div class="flex items-center gap-3">
-    <div class="h-9 w-9 rounded-lg bg-electric-950 border border-electric-600 flex items-center justify-center text-electric-400 font-bold shadow-inner">
-      <i class="pi pi-sync text-base"></i>
-    </div>
+    <img src="/favicon.svg" alt="Bisync Hub" class="h-9 w-9 rounded-lg shadow-inner shrink-0" />
     <div>
       <div class="flex items-center gap-2">
         <span class="font-bold text-carbon-50 text-base tracking-tight">Bisync Hub</span>

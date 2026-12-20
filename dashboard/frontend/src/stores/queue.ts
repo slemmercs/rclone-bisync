@@ -70,6 +70,19 @@ export const useQueueStore = defineStore('queue', () => {
     }
   }
 
+  async function cancelActiveJob(profileId: string) {
+    actionLoading.value = true
+    try {
+      await api.post<QueueActionResponse>(`/api/queue/${encodeURIComponent(profileId)}/cancel`)
+      await fetchQueue()
+    } catch (e: any) {
+      error.value = e.message || `Failed to cancel active job for ${profileId}`
+      throw e
+    } finally {
+      actionLoading.value = false
+    }
+  }
+
   async function clearQueue() {
     actionLoading.value = true
     try {
@@ -136,6 +149,7 @@ export const useQueueStore = defineStore('queue', () => {
     pauseQueue,
     resumeQueue,
     cancelJob,
+    cancelActiveJob,
     clearQueue,
     openModal,
     closeModal,
