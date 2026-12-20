@@ -25,7 +25,7 @@ Implement a 3-stage security hardening suite closing critical entry points acros
   - **Scope**: `internal/engine/runner/runner_resync_preview.go`, `internal/core/logger/redact.go`, `internal/core/logger/redact_test.go`
   - **Verification**: `go test -count=1 -v ./internal/core/logger/...`
 
-- [ ] Task 6: REST Confirmation Handshake & Vue Frontend Integration (SEC-02, SEC-03)
+- [x] Task 6: REST Confirmation Handshake & Vue Frontend Integration (SEC-02, SEC-03)
   - **Scope**: `internal/models/api.go`, `internal/server/handlers_sync.go`, `internal/server/handlers_explorer.go`, `internal/server/handlers_dedupe.go`, `internal/server/handlers_audit.go`, `internal/server/handlers_remotes_mgmt.go`, `internal/services/sync_actions.go`, `dashboard/frontend/src/stores/explorer.ts`, `dashboard/frontend/src/stores/dedupe.ts`, `dashboard/frontend/src/stores/audit.ts`, `dashboard/frontend/src/stores/remotes.ts`, `internal/server/handlers_explorer_test.go`, `internal/server/handlers_audit_test.go`, `internal/server/handlers_dedupe_test.go`, `internal/server/handlers_profiles_sync_test.go`
   - **Verification**: `go test -count=1 -v ./internal/server/...`
 
@@ -35,6 +35,7 @@ Implement a 3-stage security hardening suite closing critical entry points acros
 
 ## Status Updates
 
+- 2026-12-20: Completed Task 6 (REST Confirmation Handshake & Vue Frontend Integration). Wired TicketManager into Server and enforced two-step confirmation tickets across all destructive REST endpoints (`/api/browse/delete`, `/api/remotes/dedupe`, `/api/audit/reset`, `DELETE /api/remotes/{name}`, and `/api/action` resync). Tickets are strictly bound to canonical action and target parameters to eliminate replay attacks. Stripped `ConfirmResync` from `ActionRequest` and verified that payload injection is rejected with 400 Bad Request. Updated frontend stores (`explorer.ts`, `dedupe.ts`, `audit.ts`, `remotes.ts`) to transparently handle the two-step handshake without double-prompting the user. Re-generated TypeScript contracts and built frontend assets. All backend server tests and 114 frontend vitest suites passed.
 - 2026-12-20: Completed Task 5 (Secret Redaction & Log Token Elimination). Eliminated partial token prefix emissions (`tokenID[:8] + "..."`) in `runner_resync_preview.go` to prevent confirmation token leakage. Updated `redact.go` regex patterns to match short/partial confirmation hex tokens and tickets ({6,}) while strictly preserving keyword context anchors (`\b(?:resync|review|confirmation|safety)\s+token\s+`) so normal Git commit SHAs, HTTP status codes, and checksums are not masked. Verified with comprehensive unit tests in `internal/core/logger`.
 - 2026-12-20: Completed Task 4 (Core Engine, Jail Confinement & Compiler Input Hardening). Patched `IsLocalRemote` and `ResolveLocalJailPath` to intercept colon-prefixed on-the-fly backends (`:local:/etc`, `:local:`), normalize `local:`, and unescape URL-encoded traversals (`%2e%2e`, `%2f`). Added defense-in-depth colon-prefix checks across Explorer service handlers. Sanitized `TypeBackendStr` in `compiler.go` against backslashes and control characters. Updated `TicketManager.CreateTicketWithTTL` to fail closed on `rand.Read` error. Verified via unit test suites across `services`, `compiler`, and `security`.
 - 2026-12-20: Initialized plan from implementation_plan.md for 3-stage security hardening.

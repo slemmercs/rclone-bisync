@@ -97,6 +97,28 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if req.Action == "resync" || req.Action == "force_resync" {
+		if req.ConfirmationToken == "" {
+			ticket := s.getTicketManager().CreateTicket("resync", "global", nil)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"status":      "confirmation_required",
+				"msg":         "Resync baseline operation requires confirmation token.",
+				"ticket_id":   ticket.ID,
+				"token":       ticket.ID,
+				"expires_at":  ticket.ExpiresAt.Format(time.RFC3339),
+				"ttl_seconds": int(time.Until(ticket.ExpiresAt).Seconds()),
+			})
+			return
+		}
+		if _, err := s.getTicketManager().ConsumeTicket(req.ConfirmationToken, "resync", "global"); err != nil {
+			writeJSON(w, http.StatusOK, models.ActionResponse{
+				Status: "error",
+				Msg:    "invalid or expired confirmation token: " + err.Error(),
+				Error:  "invalid or expired confirmation token",
+			})
+			return
+		}
+	}
 	res, err := s.SyncService.HandleAction(r.Context(), req.Action)
 	if err != nil {
 		writeJSON(w, http.StatusOK, models.ActionResponse{Status: "error", Msg: err.Error(), Error: err.Error()})

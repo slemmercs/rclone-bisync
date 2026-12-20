@@ -1,10 +1,13 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
@@ -189,6 +192,49 @@ func (s *Server) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, models.DeleteResponse{Status: "error", Error: "Path traversal forbidden"})
 		return
 	}
+
+	cleanPath := filepath.Clean(strings.TrimSpace(req.Path))
+	if filepath.Base(cleanPath) == "RCLONE_TEST" {
+		writeJSON(w, http.StatusOK, models.DeleteResponse{Status: "error", Error: "Canary test file (RCLONE_TEST) cannot be deleted"})
+		return
+	}
+
+	cleanRemote := strings.TrimSpace(req.Remote)
+	if cleanRemote == "" {
+		cleanRemote = "local"
+	}
+	canonicalTarget := cleanRemote + ":" + cleanPath
+	expectedParams := map[string]string{
+		"is_dir": strconv.FormatBool(req.IsDir),
+	}
+
+	if req.ConfirmationToken == "" {
+		itemType := "file"
+		if req.IsDir {
+			itemType = "directory"
+		}
+		ticket := s.getTicketManager().CreateTicket("browse:delete", canonicalTarget, expectedParams)
+		writeJSON(w, http.StatusOK, models.DeleteResponse{
+			Status:     "confirmation_required",
+			Msg:        fmt.Sprintf("Deleting %s %q on %s requires confirmation.", itemType, req.Path, cleanRemote),
+			Remote:     cleanRemote,
+			Path:       req.Path,
+			TicketID:   ticket.ID,
+			Token:      ticket.ID,
+			ExpiresAt:  ticket.ExpiresAt.Format(time.RFC3339),
+			TTLSeconds: int(time.Until(ticket.ExpiresAt).Seconds()),
+		})
+		return
+	}
+
+	if _, err := s.getTicketManager().ConsumeTicket(req.ConfirmationToken, "browse:delete", canonicalTarget, expectedParams); err != nil {
+		writeJSON(w, http.StatusOK, models.DeleteResponse{
+			Status: "error",
+			Error:  "invalid or expired confirmation token: " + err.Error(),
+		})
+		return
+	}
+
 	res, err := s.ExplorerService.DeleteItem(r.Context(), req.Remote, req.Path, req.IsDir, s.resolveLocalPath(req.ProfileID))
 	if err != nil {
 		writeJSON(w, http.StatusOK, models.DeleteResponse{Status: "error", Error: err.Error()})

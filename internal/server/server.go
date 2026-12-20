@@ -46,6 +46,7 @@ type Server struct {
 	CryptService            *services.CryptService
 	IntegrityService        *services.IntegrityService
 	FilterSimulatorService  *services.FilterSimulatorService
+	TicketManager           *security.TicketManager
 	FrontendFS              fs.FS
 	Mux                     *http.ServeMux
 	Version                 string
@@ -95,6 +96,7 @@ func NewServerWithContainer(container *app.Container, frontendFS fs.FS) *Server 
 		CryptService:            container.CryptService,
 		IntegrityService:        container.IntegrityService,
 		FilterSimulatorService:  container.FilterSimulatorService,
+		TicketManager:           container.TicketManager,
 		FrontendFS:              frontendFS,
 		Mux:                     http.NewServeMux(),
 		StartTime:               time.Now(),
@@ -160,6 +162,20 @@ func (s *Server) getLogger() *logger.Logger {
 		return s.Container.Logger
 	}
 	return nil
+}
+
+func (s *Server) getTicketManager() *security.TicketManager {
+	s.configMu.Lock()
+	defer s.configMu.Unlock()
+	if s.TicketManager != nil {
+		return s.TicketManager
+	}
+	if s.Container != nil && s.Container.TicketManager != nil {
+		s.TicketManager = s.Container.TicketManager
+		return s.TicketManager
+	}
+	s.TicketManager = security.NewTicketManager(15 * time.Minute)
+	return s.TicketManager
 }
 
 func (s *Server) propagateConfigLocked(next *config.Config) {

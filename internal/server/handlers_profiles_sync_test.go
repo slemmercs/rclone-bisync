@@ -186,11 +186,10 @@ func TestHandleAction_RequiresResync(t *testing.T) {
 		t.Fatalf("expected REQUIRES_RESYNC log entry in bisync.log, got: %s", string(logDataAction))
 	}
 
-	// 2. Post force_resync via /api/action with confirm_resync: true (without token) -> must be downgraded to preview
+	// 2. Post force_resync via /api/action without token -> must be downgraded to preview
 	reqBodyAttempt := map[string]any{
-		"action":         "force_resync",
-		"profile_id":     "prof_action_test",
-		"confirm_resync": true,
+		"action":     "force_resync",
+		"profile_id": "prof_action_test",
 	}
 	w = doJSONReq(s, http.MethodPost, "/api/action", reqBodyAttempt, true)
 	if w.Code != http.StatusOK {
@@ -201,7 +200,18 @@ func TestHandleAction_RequiresResync(t *testing.T) {
 		t.Fatalf("failed to parse JSON response: %v", err)
 	}
 	if respAttempt["status"] != "resync_preview_required" {
-		t.Fatalf("expected status: resync_preview_required for confirm_resync without token, got %+v", respAttempt)
+		t.Fatalf("expected status: resync_preview_required for action without token, got %+v", respAttempt)
+	}
+
+	// 2b. confirm_resync injection must be rejected with 400 Bad Request
+	reqBodyInject := map[string]any{
+		"action":         "force_resync",
+		"profile_id":     "prof_action_test",
+		"confirm_resync": true,
+	}
+	wInject := doJSONReq(s, http.MethodPost, "/api/action", reqBodyInject, true)
+	if wInject.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request for confirm_resync injection, got %d: %s", wInject.Code, wInject.Body.String())
 	}
 
 	// 2b. Post force_resync via /api/action with valid confirmation_token -> should succeed

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
 )
@@ -190,6 +191,40 @@ func (s *Server) handleAuditReset(w http.ResponseWriter, r *http.Request) {
 
 	if s.AuditService == nil {
 		writeJSONError(w, http.StatusOK, "Audit service is not available")
+		return
+	}
+
+	var req struct {
+		ConfirmationToken string `json:"confirmation_token,omitempty"`
+	}
+	if r.Body != nil {
+		_ = decodeJSONBody(w, r, &req)
+	}
+
+	token := req.ConfirmationToken
+	if token == "" {
+		token = r.URL.Query().Get("confirmation_token")
+	}
+	if token == "" {
+		token = r.Header.Get("X-Confirmation-Token")
+	}
+
+	if token == "" {
+		ticket := s.getTicketManager().CreateTicket("audit:reset", "ledger", nil)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":                "confirmation_required",
+			"confirmation_required": true,
+			"message":               "Resetting the audit ledger requires confirmation.",
+			"ticket_id":             ticket.ID,
+			"token":                 ticket.ID,
+			"expires_at":            ticket.ExpiresAt.Format(time.RFC3339),
+			"ttl_seconds":           int(time.Until(ticket.ExpiresAt).Seconds()),
+		})
+		return
+	}
+
+	if _, err := s.getTicketManager().ConsumeTicket(token, "audit:reset", "ledger"); err != nil {
+		writeJSONError(w, http.StatusOK, "invalid or expired confirmation token: "+err.Error())
 		return
 	}
 

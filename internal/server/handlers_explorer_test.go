@@ -183,6 +183,30 @@ func TestHandleDeleteItem_ProfileRouting(t *testing.T) {
 		t.Fatalf("expected 200, got %d", w.Code)
 	}
 
+	var initialResp models.DeleteResponse
+	_ = json.Unmarshal(w.Body.Bytes(), &initialResp)
+	if initialResp.Status != "confirmation_required" || initialResp.TicketID == "" {
+		t.Fatalf("expected confirmation_required with ticket_id, got %+v", initialResp)
+	}
+
+	// Step 2: Confirm deletion with issued ticket_id
+	confirmBody, _ := json.Marshal(models.DeleteRequest{
+		Remote:            "local",
+		Path:              "profile_file.txt",
+		IsDir:             false,
+		ProfileID:         "prof_onedrive",
+		ConfirmationToken: initialResp.TicketID,
+	})
+	reqConfirm := httptest.NewRequest(http.MethodPost, "/api/browse/delete", bytes.NewBuffer(confirmBody))
+	reqConfirm.Header.Set("X-Dashboard-Request", "1")
+	reqConfirm.Header.Set("Origin", "http://localhost:8080")
+	wConfirm := httptest.NewRecorder()
+	srv.ServeHTTP(wConfirm, reqConfirm)
+
+	if wConfirm.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", wConfirm.Code)
+	}
+
 	if _, err := os.Stat(targetFile); !os.IsNotExist(err) {
 		t.Fatalf("expected profile_file.txt to be deleted")
 	}
@@ -670,6 +694,27 @@ func TestExplorerAudit_Operations(t *testing.T) {
 
 	if recDel.Code != http.StatusOK {
 		t.Fatalf("expected 200 on delete, got %d", recDel.Code)
+	}
+
+	var delInit models.DeleteResponse
+	_ = json.Unmarshal(recDel.Body.Bytes(), &delInit)
+
+	confirmDelBody, _ := json.Marshal(models.DeleteRequest{
+		Remote:            "local",
+		Path:              "audit_upload_copy.txt",
+		ProfileID:         "prof_onedrive",
+		ConfirmationToken: delInit.TicketID,
+	})
+	reqDelConfirm := httptest.NewRequest(http.MethodPost, "/api/browse/delete", bytes.NewBuffer(confirmDelBody))
+	reqDelConfirm.Header.Set("Content-Type", "application/json")
+	reqDelConfirm.Header.Set("X-Dashboard-Request", "1")
+	reqDelConfirm.Header.Set("Origin", "http://localhost:8080")
+	reqDelConfirm.Header.Set("X-Forwarded-User", "auditor@domain.test")
+	recDelConfirm := httptest.NewRecorder()
+	srv.ServeHTTP(recDelConfirm, reqDelConfirm)
+
+	if recDelConfirm.Code != http.StatusOK {
+		t.Fatalf("expected 200 on delete confirmation, got %d", recDelConfirm.Code)
 	}
 
 	// Query audit records and verify all three operations were recorded

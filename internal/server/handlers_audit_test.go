@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -252,6 +253,29 @@ func TestHandleRemoteDedupe_AuditLogging(t *testing.T) {
 		t.Fatalf("expected 200, got: %d", w.Code)
 	}
 
+	var initResp models.DedupeResponse
+	_ = json.Unmarshal(w.Body.Bytes(), &initResp)
+	if initResp.Status != "confirmation_required" || initResp.TicketID == "" {
+		t.Fatalf("expected confirmation_required with ticket_id, got: %+v", initResp)
+	}
+
+	// Step 2: Confirm dedupe with issued ticket
+	payloadConfirm, _ := json.Marshal(map[string]any{
+		"remote":             "gdrive",
+		"path":               "documents",
+		"mode":               "oldest",
+		"by_hash":            false,
+		"confirmation_token": initResp.TicketID,
+	})
+	reqConfirm := httptest.NewRequest(http.MethodPost, "/api/remotes/dedupe", strings.NewReader(string(payloadConfirm)))
+	reqConfirm.Header.Set("X-Dashboard-Request", "1")
+	wConfirm := httptest.NewRecorder()
+	srv.ServeHTTP(wConfirm, reqConfirm)
+
+	if wConfirm.Code != http.StatusOK {
+		t.Fatalf("expected 200, got: %d", wConfirm.Code)
+	}
+
 	records, total, err := auditSvc.Query(audit.Filter{Action: audit.ActionDedupeExecuted})
 	if err != nil {
 		t.Fatalf("failed to query audit records: %v", err)
@@ -273,7 +297,7 @@ func TestHandleRemoteDedupe_AuditLogging(t *testing.T) {
 	}
 
 	var resp models.DedupeResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+	if err := json.Unmarshal(wConfirm.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("failed to decode response: %v", err)
 	}
 	if !strings.HasPrefix(resp.RunID, "dedupe-") {
@@ -381,19 +405,37 @@ func TestHandleAuditReset(t *testing.T) {
 		t.Fatalf("expected error message on nil service, got: %s", wNil.Body.String())
 	}
 
-	// 3. Successful reset
+	// 3. Successful reset via two-step confirmation
 	_, _ = auditSvc.RecordEvent("p1", audit.ActionSyncExecuted, "SYSTEM", nil)
 	reqPost := httptest.NewRequest(http.MethodPost, "/api/audit/reset", nil)
 	reqPost.Header.Set("X-Dashboard-Request", "1")
 	wPost := httptest.NewRecorder()
 	srv.ServeHTTP(wPost, reqPost)
 	if wPost.Code != http.StatusOK {
-		t.Fatalf("expected 200 on reset, got %d", wPost.Code)
+		t.Fatalf("expected 200 on reset initiation, got %d", wPost.Code)
 	}
 	var res map[string]any
 	_ = json.Unmarshal(wPost.Body.Bytes(), &res)
-	if res["status"] != "success" {
-		t.Fatalf("expected status success, got: %+v", res)
+	if res["status"] != "confirmation_required" || res["ticket_id"] == nil {
+		t.Fatalf("expected status confirmation_required with ticket_id, got: %+v", res)
+	}
+
+	ticketID := res["ticket_id"].(string)
+	confirmPayload, _ := json.Marshal(map[string]any{
+		"confirmation_token": ticketID,
+	})
+	reqConfirm := httptest.NewRequest(http.MethodPost, "/api/audit/reset", bytes.NewReader(confirmPayload))
+	reqConfirm.Header.Set("Content-Type", "application/json")
+	reqConfirm.Header.Set("X-Dashboard-Request", "1")
+	wConfirm := httptest.NewRecorder()
+	srv.ServeHTTP(wConfirm, reqConfirm)
+	if wConfirm.Code != http.StatusOK {
+		t.Fatalf("expected 200 on reset confirm, got %d", wConfirm.Code)
+	}
+	var resConfirm map[string]any
+	_ = json.Unmarshal(wConfirm.Body.Bytes(), &resConfirm)
+	if resConfirm["status"] != "success" {
+		t.Fatalf("expected status success, got: %+v", resConfirm)
 	}
 }
 
@@ -411,7 +453,7 @@ func TestAuditReset(t *testing.T) {
 		t.Fatalf("expected 2 records before reset, got %d (err: %v)", totalBefore, err)
 	}
 
-	// 2. Call POST /api/audit/reset
+	// 2. Call POST /api/audit/reset (Step 1: requires confirmation)
 	req := httptest.NewRequest(http.MethodPost, "/api/audit/reset", nil)
 	req.Header.Set("X-Dashboard-Request", "1")
 	w := httptest.NewRecorder()
@@ -425,12 +467,35 @@ func TestAuditReset(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("failed to parse json response: %v", err)
 	}
-	if resp["status"] != "success" {
-		t.Fatalf("expected success, got: %+v", resp)
+	if resp["status"] != "confirmation_required" || resp["ticket_id"] == nil {
+		t.Fatalf("expected confirmation_required with ticket_id, got: %+v", resp)
 	}
-	backupName, ok := resp["backup"].(string)
+
+	// Step 2: Confirm with ticket
+	ticketID := resp["ticket_id"].(string)
+	confirmPayload, _ := json.Marshal(map[string]any{
+		"confirmation_token": ticketID,
+	})
+	reqConfirm := httptest.NewRequest(http.MethodPost, "/api/audit/reset", bytes.NewReader(confirmPayload))
+	reqConfirm.Header.Set("Content-Type", "application/json")
+	reqConfirm.Header.Set("X-Dashboard-Request", "1")
+	wConfirm := httptest.NewRecorder()
+	srv.ServeHTTP(wConfirm, reqConfirm)
+
+	if wConfirm.Code != http.StatusOK {
+		t.Fatalf("expected 200 on reset confirm, got %d (%s)", wConfirm.Code, wConfirm.Body.String())
+	}
+
+	var respConfirm map[string]any
+	if err := json.Unmarshal(wConfirm.Body.Bytes(), &respConfirm); err != nil {
+		t.Fatalf("failed to parse json response: %v", err)
+	}
+	if respConfirm["status"] != "success" {
+		t.Fatalf("expected success, got: %+v", respConfirm)
+	}
+	backupName, ok := respConfirm["backup"].(string)
 	if !ok || backupName == "" {
-		t.Fatalf("expected non-empty backup filename, got: %v", resp["backup"])
+		t.Fatalf("expected non-empty backup filename, got: %v", respConfirm["backup"])
 	}
 
 	// Verify backup file exists
@@ -520,7 +585,7 @@ func TestHandleRemoteDedupe_PairedDedupeAndDryRunNoiseSuppression(t *testing.T) 
 		t.Fatalf("expected 0 DEDUPE_EXECUTED records for dry-run, got total=%d", total)
 	}
 
-	// 2. Simulated mutation with dedupe_both
+	// 2. Simulated mutation with dedupe_both via two-step confirmation
 	payloadMut, _ := json.Marshal(models.DedupeRequest{
 		Remote:     "gdrive",
 		Path:       "docs",
@@ -537,8 +602,33 @@ func TestHandleRemoteDedupe_PairedDedupeAndDryRunNoiseSuppression(t *testing.T) 
 	if wMut.Code != http.StatusOK {
 		t.Fatalf("expected 200, got: %d (%s)", wMut.Code, wMut.Body.String())
 	}
+	var respInit models.DedupeResponse
+	if err := json.Unmarshal(wMut.Body.Bytes(), &respInit); err != nil {
+		t.Fatalf("failed to parse json: %v", err)
+	}
+	if respInit.Status != "confirmation_required" || respInit.TicketID == "" {
+		t.Fatalf("expected confirmation_required with ticket_id, got: %+v", respInit)
+	}
+
+	payloadMutConfirm, _ := json.Marshal(models.DedupeRequest{
+		Remote:            "gdrive",
+		Path:              "docs",
+		Mode:              "oldest",
+		ByHash:            true,
+		DedupeBoth:        true,
+		ProfileID:         "prof_paired",
+		ConfirmationToken: respInit.TicketID,
+	})
+	reqMutConfirm := httptest.NewRequest(http.MethodPost, "/api/remotes/dedupe", strings.NewReader(string(payloadMutConfirm)))
+	reqMutConfirm.Header.Set("X-Dashboard-Request", "1")
+	wMutConfirm := httptest.NewRecorder()
+	srv.ServeHTTP(wMutConfirm, reqMutConfirm)
+
+	if wMutConfirm.Code != http.StatusOK {
+		t.Fatalf("expected 200, got: %d (%s)", wMutConfirm.Code, wMutConfirm.Body.String())
+	}
 	var respMut models.DedupeResponse
-	if err := json.Unmarshal(wMut.Body.Bytes(), &respMut); err != nil {
+	if err := json.Unmarshal(wMutConfirm.Body.Bytes(), &respMut); err != nil {
 		t.Fatalf("failed to parse json: %v", err)
 	}
 	if respMut.Status != "success" || respMut.Deleted < 2 {
@@ -585,7 +675,7 @@ func TestAuditHandlers_PageOverflowAndResetActor(t *testing.T) {
 		t.Fatalf("expected 200 OK for capped offset, got %d", recOffset.Code)
 	}
 
-	// 3. POST /api/audit/reset from a trusted proxy with X-Forwarded-User records real actor
+	// 3. POST /api/audit/reset from a trusted proxy with X-Forwarded-User records real actor (Step 1: requires confirmation)
 	srv.Config.TrustedProxies = []string{"192.0.2.1"}
 	resetReq := httptest.NewRequest(http.MethodPost, "/api/audit/reset", nil)
 	resetReq.RemoteAddr = "192.0.2.1:12345"
@@ -594,7 +684,31 @@ func TestAuditHandlers_PageOverflowAndResetActor(t *testing.T) {
 	resetRec := httptest.NewRecorder()
 	srv.ServeHTTP(resetRec, resetReq)
 	if resetRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK for reset, got %d: %s", resetRec.Code, resetRec.Body.String())
+		t.Fatalf("expected 200 OK for reset init, got %d: %s", resetRec.Code, resetRec.Body.String())
+	}
+
+	var resetInit map[string]any
+	if err := json.Unmarshal(resetRec.Body.Bytes(), &resetInit); err != nil {
+		t.Fatalf("failed to decode reset init response: %v", err)
+	}
+	if resetInit["status"] != "confirmation_required" || resetInit["ticket_id"] == nil {
+		t.Fatalf("expected confirmation_required with ticket_id, got: %+v", resetInit)
+	}
+
+	// Step 2: Confirm reset with ticket
+	ticketID := resetInit["ticket_id"].(string)
+	confirmPayload, _ := json.Marshal(map[string]any{
+		"confirmation_token": ticketID,
+	})
+	resetConfirmReq := httptest.NewRequest(http.MethodPost, "/api/audit/reset", bytes.NewReader(confirmPayload))
+	resetConfirmReq.RemoteAddr = "192.0.2.1:12345"
+	resetConfirmReq.Header.Set("Content-Type", "application/json")
+	resetConfirmReq.Header.Set("X-Dashboard-Request", "1")
+	resetConfirmReq.Header.Set("X-Forwarded-User", "ops-lead@enterprise.com")
+	resetConfirmRec := httptest.NewRecorder()
+	srv.ServeHTTP(resetConfirmRec, resetConfirmReq)
+	if resetConfirmRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for reset confirm, got %d: %s", resetConfirmRec.Code, resetConfirmRec.Body.String())
 	}
 
 	// Verify the Genesis checkpoint in the fresh audit DB recorded the actor

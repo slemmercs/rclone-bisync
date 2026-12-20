@@ -1,8 +1,11 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/models"
 )
@@ -77,7 +80,8 @@ func (s *Server) handleDeleteRemote(w http.ResponseWriter, r *http.Request) {
 	}
 
 	remoteName := r.PathValue("name")
-	if strings.TrimSpace(remoteName) == "" {
+	cleanName := strings.TrimRight(strings.TrimSpace(remoteName), ":")
+	if cleanName == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error": "remote name is required",
 		})
@@ -87,7 +91,51 @@ func (s *Server) handleDeleteRemote(w http.ResponseWriter, r *http.Request) {
 	force := r.URL.Query().Get("force") == "true" || r.URL.Query().Get("force") == "1"
 	actor := s.resolveActor(r)
 
-	if err := s.RemoteWizardService.DeleteRemote(r.Context(), remoteName, force, actor); err != nil {
+	// Pre-flight profile dependency check if !force
+	if !force && s.ProfileService != nil {
+		profs := s.ProfileService.List(false)
+		for _, p := range profs {
+			if strings.TrimRight(p.Remote, ":") == cleanName {
+				writeJSON(w, http.StatusConflict, map[string]any{
+					"error": fmt.Sprintf("cannot delete remote %q: referenced by active profile %q", cleanName, p.ID),
+				})
+				return
+			}
+		}
+	}
+
+	token := r.URL.Query().Get("confirmation_token")
+	if token == "" {
+		token = r.Header.Get("X-Confirmation-Token")
+	}
+
+	expectedParams := map[string]string{
+		"force": strconv.FormatBool(force),
+	}
+
+	if token == "" {
+		ticket := s.getTicketManager().CreateTicket("remote:delete", cleanName, expectedParams)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":                "confirmation_required",
+			"confirmation_required": true,
+			"message":               fmt.Sprintf("Deleting remote %q requires explicit confirmation.", cleanName),
+			"remote":                cleanName,
+			"ticket_id":             ticket.ID,
+			"token":                 ticket.ID,
+			"expires_at":            ticket.ExpiresAt.Format(time.RFC3339),
+			"ttl_seconds":           int(time.Until(ticket.ExpiresAt).Seconds()),
+		})
+		return
+	}
+
+	if _, err := s.getTicketManager().ConsumeTicket(token, "remote:delete", cleanName, expectedParams); err != nil {
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error": "invalid or expired confirmation token: " + err.Error(),
+		})
+		return
+	}
+
+	if err := s.RemoteWizardService.DeleteRemote(r.Context(), cleanName, force, actor); err != nil {
 		status := http.StatusInternalServerError
 		if strings.Contains(err.Error(), "referenced by active profile") {
 			status = http.StatusConflict
