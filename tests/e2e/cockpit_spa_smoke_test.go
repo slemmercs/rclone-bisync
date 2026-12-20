@@ -68,6 +68,7 @@ func TestCockpitSPA_HeadlessChromeSmoke(t *testing.T) {
 	// Seed active conflict review session with candidate
 	reviewJSON := `{
 		"id": "rev-test-e2e",
+		"profile_id": "prof-docs",
 		"created_at": "2026-11-18T18:00:00Z",
 		"updated_at": "2026-11-18T18:00:00Z",
 		"status": "REVIEWING",

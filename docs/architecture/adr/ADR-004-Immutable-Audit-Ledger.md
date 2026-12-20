@@ -24,7 +24,7 @@ Furthermore, synchronization engines and maintenance utilities (such as `rclone 
 Bisync Hub implements a **Cryptographic Append-Only Audit Ledger** (`internal/audit/ledger.go`) backed by local embedded SQLite, paired with a **Decoupled Execution Log Streaming Architecture**.
 
 ### 1. Cryptographic Ledger Core
-Every significant operational event (profile creation, sync runs, conflict resolutions, deletions, deduplications, and safety overrides) is recorded as an immutable ledger entry. Each entry contains:
+Every file- or sync-mutation event (sync runs, conflict resolutions, deletions, deduplications, rollbacks, workspace file operations, and safety overrides) is recorded as an immutable ledger entry. Configuration and profile metadata edits are excluded to keep the ledger strictly focused on data mutations. Each entry contains:
 - Sequential auto-incrementing ID.
 - ISO-8601 UTC timestamp.
 - Action type, actor, profile name, and structured payload details.

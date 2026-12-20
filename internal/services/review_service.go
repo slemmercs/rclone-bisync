@@ -119,7 +119,7 @@ func (s *ReviewService) HasBlockingReview(profileID ...string) bool {
 
 	if len(profileID) > 0 && profileID[0] != "" {
 		target := profileID[0]
-		if s.session.ProfileID != "" && s.session.ProfileID != target {
+		if !reviewSessionMatchesProfile(s.session.ProfileID, target) {
 			return false
 		}
 	}
@@ -132,15 +132,25 @@ func (s *ReviewService) HasBlockingReview(profileID ...string) bool {
 	}
 }
 
+func reviewSessionMatchesProfile(sessionProfileID, targetProfileID string) bool {
+	if targetProfileID == "" {
+		return true
+	}
+	if sessionProfileID == "" {
+		return targetProfileID == "default"
+	}
+	return sessionProfileID == targetProfileID
+}
+
 // GetActiveSession returns the active session, attempting auto-discovery from pending deletions if none exists.
-// If profileID is provided and non-empty, it returns the session only if it matches that profile (or is untagged).
+// If profileID is provided and non-empty, it returns the session only if it matches that profile (or is untagged for "default").
 func (s *ReviewService) GetActiveSession(ctx context.Context, profileID ...string) (*models.ReviewSession, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.ensureSessionLoadedLocked()
 	if s.session != nil {
-		if len(profileID) > 0 && profileID[0] != "" && s.session.ProfileID != "" && s.session.ProfileID != profileID[0] {
+		if len(profileID) > 0 && profileID[0] != "" && !reviewSessionMatchesProfile(s.session.ProfileID, profileID[0]) {
 			return nil, nil
 		}
 		s.session.Conflicts = s.enrichConflictRecommendationsLocked(ctx, s.session.Conflicts)

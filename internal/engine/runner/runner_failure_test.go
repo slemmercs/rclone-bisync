@@ -643,6 +643,7 @@ func TestSyncRunner_RunWithError_NilDependencies(t *testing.T) {
 }
 
 func TestSyncRunner_RunWithError_ContextCancellationStopsJob(t *testing.T) {
+	jobPolling := make(chan struct{}, 1)
 	stopCalled := make(chan struct{}, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.URL.Path {
@@ -653,6 +654,10 @@ func TestSyncRunner_RunWithError_ContextCancellationStopsJob(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"jobid":99}`))
 		case "/job/status":
+			select {
+			case jobPolling <- struct{}{}:
+			default:
+			}
 			// Simulate long running job
 			time.Sleep(20 * time.Millisecond)
 			w.Header().Set("Content-Type", "application/json")
@@ -684,10 +689,14 @@ func TestSyncRunner_RunWithError_ContextCancellationStopsJob(t *testing.T) {
 	r := NewSyncRunner(cfg)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	// Cancel context after dispatch has started
+	// Cancel context only after dispatch has succeeded and polling has started
 	go func() {
-		time.Sleep(30 * time.Millisecond)
-		cancel()
+		select {
+		case <-jobPolling:
+			cancel()
+		case <-time.After(2 * time.Second):
+			cancel()
+		}
 	}()
 
 	ok, err := r.RunWithError(ctx, false, false, false, "test", "run-cancel", true)

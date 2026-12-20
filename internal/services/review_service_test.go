@@ -970,3 +970,39 @@ func TestReviewService_ProfileScopedIsolation(t *testing.T) {
 		t.Fatalf("expected nil session for profile-beta, got: %+v, err: %v", sessB, err)
 	}
 }
+
+func TestReviewService_UntaggedSessionOnlyMatchesDefault(t *testing.T) {
+	cfg, tmpDir := createTestConfig(t)
+	sess := review.NewSession("TOO_MANY_DELETES", "Legacy untagged abort", []models.DeletionCandidate{
+		{ID: "del-1", Path: "legacy.txt", Source: models.SideRemote, TargetAction: "delete"},
+	}, nil)
+	sess.ProfileID = ""
+	sess.Status = models.ReviewStatusReviewing
+
+	sessFile := filepath.Join(tmpDir, "active_review_session.json")
+	if err := review.SaveActiveSession(sessFile, sess); err != nil {
+		t.Fatalf("failed to save untagged session: %v", err)
+	}
+
+	svc := NewReviewService(cfg, nil)
+	ctx := context.Background()
+
+	if !svc.HasBlockingReview() {
+		t.Fatal("expected global HasBlockingReview() to return true for untagged session")
+	}
+	if !svc.HasBlockingReview("default") {
+		t.Fatal("expected HasBlockingReview('default') to return true for untagged session")
+	}
+	if svc.HasBlockingReview("prof_backup") {
+		t.Fatal("expected HasBlockingReview('prof_backup') to return false for untagged session")
+	}
+
+	sessDefault, err := svc.GetActiveSession(ctx, "default")
+	if err != nil || sessDefault == nil {
+		t.Fatalf("expected untagged session to match 'default', got: %+v, err: %v", sessDefault, err)
+	}
+	sessBackup, err := svc.GetActiveSession(ctx, "prof_backup")
+	if err != nil || sessBackup != nil {
+		t.Fatalf("expected untagged session NOT to match 'prof_backup', got: %+v, err: %v", sessBackup, err)
+	}
+}

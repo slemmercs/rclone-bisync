@@ -184,6 +184,7 @@ touch "$SANDBOX_DIR/archive_storage/RCLONE_TEST"
 cat <<EOF > "$SANDBOX_DIR/active_review_session.json"
 {
   "id": "rev-sandbox-2026",
+  "profile_id": "prof_sandbox",
   "created_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "updated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "status": "REVIEWING",
