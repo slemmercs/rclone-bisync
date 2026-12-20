@@ -30,11 +30,7 @@ func (r *SyncRunner) handleResyncPreviewOutcome(runID, profID string, fileOps []
 	if zeroDelta {
 		if r.Logger != nil {
 			if tokenID != "" {
-				masked := tokenID
-				if len(tokenID) > 8 {
-					masked = tokenID[:8] + "..."
-				}
-				r.Logger.Info(r.formatLogMsg(fmt.Sprintf("Zero-Delta verified: Paths are identical. Issued 15m resync token %s", masked)))
+				r.Logger.Info(r.formatLogMsg("Zero-Delta verified: Paths are identical. Issued 15m resync confirmation token."))
 			} else {
 				r.Logger.Info(r.formatLogMsg("Zero-Delta verified: Paths are identical."))
 			}
@@ -42,11 +38,7 @@ func (r *SyncRunner) handleResyncPreviewOutcome(runID, profID string, fileOps []
 	} else {
 		if r.Logger != nil {
 			if tokenID != "" {
-				masked := tokenID
-				if len(tokenID) > 8 {
-					masked = tokenID[:8] + "..."
-				}
-				r.Logger.Warn(r.formatLogMsg(fmt.Sprintf("Resync baseline diff detected (%d candidate ops). Issued review token %s", len(fileOps), masked)))
+				r.Logger.Warn(r.formatLogMsg(fmt.Sprintf("Resync baseline diff detected (%d candidate ops). Issued review confirmation token.", len(fileOps))))
 			} else {
 				r.Logger.Warn(r.formatLogMsg(fmt.Sprintf("Resync baseline diff detected (%d candidate ops).", len(fileOps))))
 			}

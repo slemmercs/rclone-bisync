@@ -78,11 +78,11 @@ func init() {
 
 		// 8. Confirmation tokens & tickets in prose / log messages (e.g., "resync token e4f1b2c3d4e5f6...", "ticket e4f1b2c3d4e5f6...")
 		{
-			regex:       regexp.MustCompile(`(?i)(\b(?:resync|review|confirmation|safety)\s+token\s+)([0-9a-fA-F]{16,})`),
+			regex:       regexp.MustCompile(`(?i)(\b(?:resync|review|confirmation|safety)\s+token\s+)([0-9a-fA-F]{6,}(?:\.{3})?)`),
 			replacement: "${1}" + redacted,
 		},
 		{
-			regex:       regexp.MustCompile(`(?i)(\b(?:confirmation_token|ticket(?:_id)?)\s*[:=]\s*)(["']?)([0-9a-fA-F]{16,})(["']?)`),
+			regex:       regexp.MustCompile(`(?i)(\b(?:confirmation_token|ticket(?:_id)?)\s*[:=]\s*)(["']?)([0-9a-fA-F]{6,}(?:\.{3})?)(["']?)`),
 			replacement: "${1}${2}" + redacted + "${4}",
 		},
 	}

@@ -21,7 +21,7 @@ Implement a 3-stage security hardening suite closing critical entry points acros
   - **Scope**: `internal/services/explorer_jail.go`, `internal/services/explorer_service.go`, `internal/services/explorer_download.go`, `internal/services/explorer_preview.go`, `internal/services/explorer_ops.go`, `internal/services/explorer_mkdir.go`, `internal/services/explorer_move.go`, `internal/services/explorer_copy.go`, `internal/core/compiler/compiler.go`, `internal/core/security/ticket.go`, `internal/services/explorer_service_test.go`, `internal/core/compiler/compiler_test.go`
   - **Verification**: `go test -count=1 -v ./internal/services/... -run "TestExplorer"` && `go test -count=1 -v ./internal/core/compiler/...` && `go test -count=1 -v ./internal/core/security/...`
 
-- [ ] Task 5: Secret Redaction & Log Token Elimination (SEC-04)
+- [x] Task 5: Secret Redaction & Log Token Elimination (SEC-04)
   - **Scope**: `internal/engine/runner/runner_resync_preview.go`, `internal/core/logger/redact.go`, `internal/core/logger/redact_test.go`
   - **Verification**: `go test -count=1 -v ./internal/core/logger/...`
 
@@ -35,6 +35,7 @@ Implement a 3-stage security hardening suite closing critical entry points acros
 
 ## Status Updates
 
+- 2026-12-20: Completed Task 5 (Secret Redaction & Log Token Elimination). Eliminated partial token prefix emissions (`tokenID[:8] + "..."`) in `runner_resync_preview.go` to prevent confirmation token leakage. Updated `redact.go` regex patterns to match short/partial confirmation hex tokens and tickets ({6,}) while strictly preserving keyword context anchors (`\b(?:resync|review|confirmation|safety)\s+token\s+`) so normal Git commit SHAs, HTTP status codes, and checksums are not masked. Verified with comprehensive unit tests in `internal/core/logger`.
 - 2026-12-20: Completed Task 4 (Core Engine, Jail Confinement & Compiler Input Hardening). Patched `IsLocalRemote` and `ResolveLocalJailPath` to intercept colon-prefixed on-the-fly backends (`:local:/etc`, `:local:`), normalize `local:`, and unescape URL-encoded traversals (`%2e%2e`, `%2f`). Added defense-in-depth colon-prefix checks across Explorer service handlers. Sanitized `TypeBackendStr` in `compiler.go` against backslashes and control characters. Updated `TicketManager.CreateTicketWithTTL` to fail closed on `rand.Read` error. Verified via unit test suites across `services`, `compiler`, and `security`.
 - 2026-12-20: Initialized plan from implementation_plan.md for 3-stage security hardening.
 - 2026-12-20: Completed Task 1 (API Gate & Perimeter Hardening). Stripped `ConfirmResync` from `handlers_profiles_sync.go` and enforced `opts.ConfirmResync = false` for API handlers so live resync strictly requires `ConfirmationToken`. Removed `example.com` and `*.example.com` from production Host header whitelists in `security_middleware.go` and `sse_security.go`. Updated tests and added negative verification asserting that `confirm_resync: true` payload injection without a token is rejected. Verified via `go test -count=1 ./internal/server/...` and `go test -count=1 ./internal/mcp/...`.
