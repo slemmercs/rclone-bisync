@@ -16,6 +16,34 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/services"
 )
 
+func waitForProfileIdle(t *testing.T, svc *profiles.Service, profileID string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		snap := svc.GetQueueSnapshot()
+		busy := false
+		for _, job := range snap.ActiveJobs {
+			if job.ProfileID == profileID {
+				busy = true
+				break
+			}
+		}
+		if !busy {
+			for _, job := range snap.QueuedJobs {
+				if job.ProfileID == profileID {
+					busy = true
+					break
+				}
+			}
+		}
+		if !busy {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for profile %s to become idle", profileID)
+}
+
 func TestHandler_ProfileSync(t *testing.T) {
 	s, svc := setupTestServerWithProfiles(t)
 
@@ -77,6 +105,7 @@ func TestHandler_ProfileSync(t *testing.T) {
 	if respUnconfirmed["status"] != "resync_preview_required" {
 		t.Fatalf("expected status: resync_preview_required for unconfirmed resync, got %+v", respUnconfirmed)
 	}
+	waitForProfileIdle(t, svc, "prof_sync_test")
 
 	// 3. Security check: confirm_resync in payload is rejected via DisallowUnknownFields
 	reqBodyConfirmAttempt := map[string]any{
@@ -112,6 +141,7 @@ func TestHandler_ProfileSync(t *testing.T) {
 	if respResync["status"] != "success" {
 		t.Fatalf("expected status: success with resync: true and valid token, got %+v", respResync)
 	}
+	waitForProfileIdle(t, svc, "prof_sync_test")
 
 	// 3. Mark profile as having synced (LastSync set)
 	now := time.Now()
@@ -202,6 +232,7 @@ func TestHandleAction_RequiresResync(t *testing.T) {
 	if respAttempt["status"] != "resync_preview_required" {
 		t.Fatalf("expected status: resync_preview_required for action without token, got %+v", respAttempt)
 	}
+	waitForProfileIdle(t, svc, "prof_action_test")
 
 	// 2b. confirm_resync injection must be rejected with 400 Bad Request
 	reqBodyInject := map[string]any{
@@ -235,6 +266,7 @@ func TestHandleAction_RequiresResync(t *testing.T) {
 	if respResync["status"] != "success" {
 		t.Fatalf("expected status: success with force_resync and valid token, got %+v", respResync)
 	}
+	waitForProfileIdle(t, svc, "prof_action_test")
 
 	// 3. Mark profile as initialized
 	now := time.Now()
@@ -376,5 +408,96 @@ func TestHandlePendingDeletions_NilService(t *testing.T) {
 	}
 	if strings.TrimSpace(w.Body.String()) != "[]" {
 		t.Fatalf("expected empty array, got %s", w.Body.String())
+	}
+}
+
+func TestHandler_ProfileSync_AsyncDecoupledFromHTTPContext(t *testing.T) {
+	// Arrange: setup server with a slow executor that blocks until released
+	s, svc := setupTestServerWithProfiles(t)
+
+	tmpDir := s.Config.BaseDir
+	store, err := profiles.NewStore(filepath.Join(tmpDir, "async_profiles.json"), filepath.Join(tmpDir, "async_hist.json"))
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	finished := make(chan error, 1)
+	slowExec := func(ctx context.Context, p *profiles.Profile, opts profiles.SyncOptions) error {
+		close(started)
+		select {
+		case <-release:
+			finished <- nil
+			return nil
+		case <-ctx.Done():
+			finished <- ctx.Err()
+			return ctx.Err()
+		}
+	}
+	sched := profiles.NewScheduler(store, slowExec)
+	_ = sched.Start(context.Background())
+	t.Cleanup(func() { sched.Stop() })
+
+	slowSvc := profiles.NewService(store, nil, sched)
+	s.ProfileService = slowSvc
+	_ = svc
+
+	now := time.Now()
+	p := &profiles.Profile{
+		ID:        "prof_slow_async",
+		Name:      "Slow Async Profile",
+		Remote:    "gdrive",
+		LocalPath: filepath.Join(tmpDir, "slow_dir"),
+		Schedule:  "manual",
+		Enabled:   true,
+		State:     profiles.OperationalState{LastSync: &now, Status: profiles.StatusHealthy},
+	}
+	if _, err := slowSvc.Create(context.Background(), p); err != nil {
+		t.Fatalf("failed to create profile: %v", err)
+	}
+
+	// Act: trigger dry_run via /api/action with a cancellable HTTP request context
+	reqCtx, reqCancel := context.WithCancel(context.Background())
+	req := httptest.NewRequest(http.MethodPost, "/api/action", strings.NewReader(`{"action":"dry_run","profile_id":"prof_slow_async"}`)).WithContext(reqCtx)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Dashboard-Request", "1")
+	w := httptest.NewRecorder()
+
+	start := time.Now()
+	s.ServeHTTP(w, req)
+	elapsed := time.Since(start)
+
+	// Assert: HTTP 200 returns immediately without waiting for slow executor
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", w.Code, w.Body.String())
+	}
+	if elapsed > 100*time.Millisecond {
+		t.Errorf("expected immediate HTTP response, took %v", elapsed)
+	}
+
+	// Wait for background job to start, then cancel the HTTP request context
+	select {
+	case <-started:
+	case <-time.After(1 * time.Second):
+		t.Fatal("timeout waiting for slow executor to start")
+	}
+	reqCancel()
+
+	// Verify job is NOT cancelled by HTTP context cancellation
+	select {
+	case err := <-finished:
+		t.Fatalf("expected job to stay running after HTTP context cancellation, but it exited with: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// Release executor and confirm clean completion
+	close(release)
+	select {
+	case err := <-finished:
+		if err != nil {
+			t.Fatalf("expected nil error on completion, got: %v", err)
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatal("timeout waiting for slow executor to complete")
 	}
 }
