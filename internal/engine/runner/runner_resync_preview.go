@@ -35,6 +35,9 @@ func (r *SyncRunner) handleResyncPreviewOutcome(runID, profID string, fileOps []
 				r.Logger.Info(r.formatLogMsg("Zero-Delta verified: Paths are identical."))
 			}
 		}
+		if r.FSM != nil && tokenID != "" {
+			_, _ = r.FSM.Transition(engine.StateReviewRequired, runID, "resync baseline preview: zero-delta verified, awaiting confirmation", "RESYNC_BASELINE")
+		}
 	} else {
 		if r.Logger != nil {
 			if tokenID != "" {
@@ -62,6 +65,7 @@ func (r *SyncRunner) handleResyncPreviewOutcome(runID, profID string, fileOps []
 			TotalCount:        len(fileList),
 			ProfileID:         profID,
 			ZeroDelta:         &zeroDelta,
+			TicketID:          tokenID,
 			ConfirmationToken: tokenID,
 			ExpiresAt:         expiresAt,
 		})

@@ -46,6 +46,7 @@ func (s *Server) handleProfileSync(w http.ResponseWriter, r *http.Request) {
 		Force             bool   `json:"force"`
 		Resync            bool   `json:"resync"`
 		DryRun            bool   `json:"dry_run"`
+		TicketID          string `json:"ticket_id,omitempty"`
 		ConfirmationToken string `json:"confirmation_token,omitempty"`
 	}
 	if err := decodeOptionalJSONBody(w, r, &req); err != nil {
@@ -96,11 +97,15 @@ func (s *Server) handleProfileSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	confirmationToken := req.ConfirmationToken
+	if confirmationToken == "" {
+		confirmationToken = req.TicketID
+	}
 	opts := profiles.SyncOptions{
 		Force:             req.Force,
 		Resync:            req.Resync,
 		DryRun:            req.DryRun,
-		ConfirmationToken: req.ConfirmationToken,
+		ConfirmationToken: confirmationToken,
 		ConfirmResync:     false, // CLI-only override flag; strictly rejected via API
 		Origin:            origin,
 	}

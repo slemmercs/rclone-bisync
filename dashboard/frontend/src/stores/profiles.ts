@@ -22,6 +22,11 @@ export const useProfilesStore = defineStore('profiles', () => {
   const profileManagerOpen = ref<boolean>(false)
   const profileManagerTab = ref<'list' | 'create' | 'edit' | 'history'>('list')
   const editingProfile = ref<Profile | null>(null)
+  const pendingResyncPrompt = ref<{ profileId: string; msg: string } | null>(null)
+
+  function clearPendingResyncPrompt() {
+    pendingResyncPrompt.value = null
+  }
 
   const activeProfile = computed<Profile | null>(() => {
     if (!selectedProfileId.value && profiles.value.length > 0) {
@@ -59,8 +64,8 @@ export const useProfilesStore = defineStore('profiles', () => {
     reviewStore.fetchActiveReview(id)
   }
 
-  async function triggerSync(opts: { force?: boolean; dryRun?: boolean; resync?: boolean } = {}) {
-    const profileId = selectedProfileId.value || 'default'
+  async function triggerSync(opts: { force?: boolean; dryRun?: boolean; resync?: boolean; confirmationToken?: string; profileId?: string } = {}) {
+    const profileId = opts.profileId || selectedProfileId.value || 'default'
     const fsmStore = useFSMStore()
     fsmStore.transitionState(profileId, 'QUEUED', 'sync dispatch initiated')
 
@@ -70,10 +75,16 @@ export const useProfilesStore = defineStore('profiles', () => {
       else if (opts.resync) action = 'resync'
       else if (opts.force) action = 'force_sync'
 
-      const data = await api.post('/api/action', {
+      const payload: Record<string, any> = {
         action,
         profile_id: profileId,
-      })
+      }
+      if (opts.confirmationToken) {
+        payload.ticket_id = opts.confirmationToken
+        payload.confirmation_token = opts.confirmationToken
+      }
+
+      const data = await api.post('/api/action', payload)
 
       if (data.status === 'error') {
         fsmStore.transitionState(profileId, 'ABORTED', data.msg || data.error || 'sync failed', data.error_type)
@@ -82,6 +93,10 @@ export const useProfilesStore = defineStore('profiles', () => {
 
       if (data.status === 'requires_resync') {
         fsmStore.transitionState(profileId, 'ABORTED', data.msg || 'Initial sync requires resync confirmation')
+        pendingResyncPrompt.value = {
+          profileId,
+          msg: data.msg || `Profile "${profileId}" has never been synchronized. Initial synchronization requires --resync to establish baseline listings.`,
+        }
         return data
       }
 
@@ -225,6 +240,8 @@ export const useProfilesStore = defineStore('profiles', () => {
     profileManagerOpen,
     profileManagerTab,
     editingProfile,
+    pendingResyncPrompt,
+    clearPendingResyncPrompt,
     openProfileManager,
     closeProfileManager,
     activeProfile,

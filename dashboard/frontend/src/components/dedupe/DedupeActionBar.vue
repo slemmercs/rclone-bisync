@@ -54,7 +54,14 @@ const toast = useToastNotification()
 async function handleApplyBatch() {
   const res = await dedupeStore.applyBatch()
   if (res && res.status !== 'error') {
-    toast.success(`Batch deduplication executed successfully (${res.success_count} actions applied).`, 'Dedupe Batch')
+    const baseMsg = `Batch deduplication executed successfully (${res.success_count} actions applied).`
+    if (res.resync_queued) {
+      toast.success(`${baseMsg} ${res.resync_message || 'Post-dedupe resync queued.'}`, 'Dedupe Batch')
+    } else if (dedupeStore.triggerResync && res.resync_message) {
+      toast.warn(`${baseMsg} ${res.resync_message}`, 'Dedupe Batch')
+    } else {
+      toast.success(baseMsg, 'Dedupe Batch')
+    }
   } else if (dedupeStore.error) {
     toast.error(dedupeStore.error, 'Dedupe Batch Failed')
   }

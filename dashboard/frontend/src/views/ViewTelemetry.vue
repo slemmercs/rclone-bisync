@@ -97,9 +97,19 @@
     </div>
 
 
-    <div v-if="actionNotice" class="p-3 bg-sky-950/40 border border-sky-500/30 rounded-xl text-xs text-sky-200 flex items-center justify-between">
+    <div v-if="actionNotice" class="p-3 bg-sky-950/40 border border-sky-500/30 rounded-xl text-xs text-sky-200 flex items-center justify-between gap-3">
       <div class="flex items-center gap-2"><i class="pi pi-info-circle text-sky-400"></i><span>{{ actionNotice }}</span></div>
-      <button @click="actionNotice = null" class="text-sky-400 hover:text-sky-100 text-xs cursor-pointer">Dismiss</button>
+      <div class="flex items-center gap-2 shrink-0">
+        <button
+          v-if="actionNoticeShowReview"
+          type="button"
+          @click="openResyncReview"
+          class="px-2.5 py-1 rounded-lg bg-cyan-600/80 hover:bg-cyan-500 text-white text-xs font-semibold cursor-pointer transition-colors"
+        >
+          Open Review
+        </button>
+        <button @click="actionNotice = null; actionNoticeShowReview = false" class="text-sky-400 hover:text-sky-100 text-xs cursor-pointer">Dismiss</button>
+      </div>
     </div>
 
     <TelemetryChart />
@@ -130,6 +140,7 @@ import { useProfilesStore } from '../stores/profiles'
 import { useTelemetryStore } from '../stores/telemetry'
 import { useFSMStore } from '../stores/fsm'
 import { useLogsStore } from '../stores/logs'
+import { useReviewStore } from '../stores/review'
 import TelemetryChart from '../components/TelemetryChart.vue'
 import ViewTelemetryLedger from './ViewTelemetryLedger.vue'
 
@@ -137,6 +148,7 @@ const profilesStore = useProfilesStore()
 const telemetryStore = useTelemetryStore()
 const fsmStore = useFSMStore()
 const logsStore = useLogsStore()
+const reviewStore = useReviewStore()
 
 const showMoreActions = ref<boolean>(false)
 const moreActionsRef = ref<HTMLElement | null>(null)
@@ -161,18 +173,31 @@ const isSyncing = computed(() => telemetryStore.isSyncing)
 
 const actionLoading = ref<string | null>(null)
 const actionNotice = ref<string | null>(null)
+const actionNoticeShowReview = ref<boolean>(false)
+
+async function openResyncReview() {
+  const profileId = profilesStore.selectedProfileId || 'default'
+  await telemetryStore.fetchPendingDeletions()
+  reviewStore.openModal(profileId, 'resync')
+}
 
 async function handleAction(action: 'start_sync' | 'dry_run' | 'resync' | 'force_sync') {
   actionLoading.value = action
   actionNotice.value = null
+  actionNoticeShowReview.value = false
   try {
     const res = await profilesStore.triggerSync({
       dryRun: action === 'dry_run',
       resync: action === 'resync',
       force: action === 'force_sync',
     })
-    if (res?.requires_resync) {
+    if (res?.status === 'requires_resync' || res?.requires_resync) {
       actionNotice.value = res.msg || 'Initial synchronization requires Resync to establish baseline.'
+    } else if (res?.status === 'resync_preview_required') {
+      actionNotice.value = res.msg || 'Resync preview enqueued. Review candidate changes before confirming live resync.'
+      actionNoticeShowReview.value = true
+      await telemetryStore.fetchPendingDeletions()
+      reviewStore.openModal(profilesStore.selectedProfileId || 'default', 'resync')
     } else {
       actionNotice.value = res?.msg || `Action ${action} triggered successfully.`
     }

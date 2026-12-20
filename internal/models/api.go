@@ -3,6 +3,7 @@ package models
 type ActionRequest struct {
 	Action            string `json:"action"`
 	ProfileID         string `json:"profile_id,omitempty"`
+	TicketID          string `json:"ticket_id,omitempty"`
 	ConfirmationToken string `json:"confirmation_token,omitempty"`
 }
 

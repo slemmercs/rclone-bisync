@@ -142,7 +142,10 @@ async function handleSync(event: FleetProfileSyncEvent) {
   const { profile, dryRun } = event
   profilesStore.selectProfile(profile.id)
   try {
-    await profilesStore.triggerSync({ dryRun })
+    const res = await profilesStore.triggerSync({ dryRun })
+    if (res?.status === 'requires_resync' || res?.requires_resync) {
+      return
+    }
     toast.success(
       `${dryRun ? 'Dry-run' : 'Sync'} dispatched for "${profile.name || profile.id}"`,
       'Sync Triggered'

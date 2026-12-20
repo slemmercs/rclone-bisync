@@ -187,6 +187,23 @@ function handleSave() {
       </div>
     </div>
 
+    <div class="flex items-center justify-between p-2.5 bg-carbon-surface/60 border border-carbon-border rounded-xl">
+      <div>
+        <div class="text-xs font-semibold text-slate-200">Profile Active</div>
+        <div class="text-[11px] text-slate-400">Enable or disable manual and scheduled synchronization for this profile.</div>
+      </div>
+      <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+        <input
+          v-model="editingProfile.enabled"
+          type="checkbox"
+          class="rounded bg-carbon-bg border-carbon-border text-electric-blue focus:ring-0 w-4 h-4 cursor-pointer"
+        />
+        <span class="text-xs font-mono font-semibold" :class="editingProfile.enabled ? 'text-emerald-400' : 'text-slate-500'">
+          {{ editingProfile.enabled ? 'ENABLED' : 'DISABLED' }}
+        </span>
+      </label>
+    </div>
+
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div>
         <label class="block text-slate-300 font-semibold mb-1">Storage Remote <span class="text-rose-400">*</span></label>

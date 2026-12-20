@@ -55,11 +55,15 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
+			confirmationToken := req.ConfirmationToken
+			if confirmationToken == "" {
+				confirmationToken = req.TicketID
+			}
 			opts := profiles.SyncOptions{
 				Force:             req.Action == "force_sync",
 				Resync:            req.Action == "resync" || req.Action == "force_resync",
 				DryRun:            req.Action == "dry_run",
-				ConfirmationToken: req.ConfirmationToken,
+				ConfirmationToken: confirmationToken,
 				ConfirmResync:     false, // CLI-only override flag; strictly rejected via API
 				Origin:            origin,
 			}
@@ -98,7 +102,11 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Action == "resync" || req.Action == "force_resync" {
-		if req.ConfirmationToken == "" {
+		confirmationToken := req.ConfirmationToken
+		if confirmationToken == "" {
+			confirmationToken = req.TicketID
+		}
+		if confirmationToken == "" {
 			ticket := s.getTicketManager().CreateTicket("resync", "global", nil)
 			writeJSON(w, http.StatusOK, map[string]any{
 				"status":      "confirmation_required",
@@ -110,7 +118,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		if _, err := s.getTicketManager().ConsumeTicket(req.ConfirmationToken, "resync", "global"); err != nil {
+		if _, err := s.getTicketManager().ConsumeTicket(confirmationToken, "resync", "global"); err != nil {
 			writeJSON(w, http.StatusOK, models.ActionResponse{
 				Status: "error",
 				Msg:    "invalid or expired confirmation token: " + err.Error(),
