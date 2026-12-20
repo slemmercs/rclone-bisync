@@ -43,9 +43,11 @@ export const useReviewStore = defineStore('review', () => {
       const data = await api.get<any>(url)
       if (data && data.active && data.session) {
         session.value = data.session
-        const sessionProfileId = data.session.profile_id || targetProfileId
-        if (!targetProfileId || sessionProfileId === targetProfileId) {
-          fsmStore.transitionState(sessionProfileId, 'REVIEW_REQUIRED', 'active conflict review session detected')
+        const sessionProfileId = data.session.profile_id || ''
+        const matchesTarget = !targetProfileId
+          || (sessionProfileId ? sessionProfileId === targetProfileId : targetProfileId === 'default')
+        if (matchesTarget) {
+          fsmStore.transitionState(sessionProfileId || targetProfileId, 'REVIEW_REQUIRED', 'active conflict review session detected')
         }
       } else {
         session.value = null

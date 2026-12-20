@@ -249,6 +249,7 @@ func (s *ReviewService) ApplyReviewSession(ctx context.Context, sessionID string
 					"item_path":  a.ItemPath,
 					"decision":   string(a.Type),
 					"session_id": s.session.ID,
+					"run_id":     s.session.ID,
 					"is_dir":     a.IsDir,
 				})
 			}
