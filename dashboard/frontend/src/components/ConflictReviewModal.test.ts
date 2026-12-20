@@ -274,4 +274,59 @@ describe('ConflictReviewModal (FINDING-FE-21)', () => {
     expect(mockToast.success).toHaveBeenCalledWith('Confirmed resync baseline initialization started.', 'Resync Started')
     expect(wrapper.emitted('update:visible')?.[0]).toEqual([false])
   })
+
+  it('guards Rollback Applied Actions behind confirmation dialog and invokes reviewStore.rollbackSession on confirm (UX-04)', async () => {
+    const reviewStore = useReviewStore()
+
+    reviewStore.session = {
+      id: 'session-applied-42',
+      profile_id: 'prod-profile',
+      status: 'APPLIED',
+      conflicts: [],
+      deletions: [],
+      wal_actions: [{ id: 'wal-1', action: 'delete', path: 'old.txt' }],
+    } as any
+
+    const rollbackSpy = vi.spyOn(reviewStore, 'rollbackSession').mockImplementation(async () => {
+      reviewStore.session = null
+    })
+
+    const wrapper = mount(ConflictReviewModal, {
+      props: {
+        visible: true,
+      },
+      global: {
+        plugins: [pinia, PrimeVue],
+        stubs: {
+          Dialog: {
+            props: ['visible', 'header'],
+            template: '<div v-if="visible" class="dialog-stub" :data-header="header"><slot /></div>',
+          },
+        },
+      },
+    })
+
+    await wrapper.vm.$nextTick()
+
+    const rollbackBtn = wrapper.find('[data-testid="rollback-actions-btn"]')
+    expect(rollbackBtn.exists()).toBe(true)
+
+    await rollbackBtn.trigger('click')
+    await wrapper.vm.$nextTick()
+
+    // Confirmation dialog must be open; rollbackSession must NOT have been called yet
+    expect(rollbackSpy).not.toHaveBeenCalled()
+    const confirmBtn = wrapper.find('[data-testid="confirm-rollback-btn"]')
+    expect(confirmBtn.exists()).toBe(true)
+
+    await confirmBtn.trigger('click')
+    await wrapper.vm.$nextTick()
+
+    expect(rollbackSpy).toHaveBeenCalledTimes(1)
+    expect(mockToast.success).toHaveBeenCalledWith(
+      'Applied review actions rolled back from pre-mutation backups.',
+      'Rollback Complete'
+    )
+    expect(wrapper.emitted('update:visible')?.[0]).toEqual([false])
+  })
 })

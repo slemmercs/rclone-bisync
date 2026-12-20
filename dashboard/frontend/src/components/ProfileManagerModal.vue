@@ -75,9 +75,10 @@ function openCreate() {
     remote_path: '',
     schedule: 'manual',
     review_mode: 'deletions',
+    notification_pref: 'failures-only',
     enabled: true,
     flags: { compare_mode: 'size,modtime', conflict_resolve: 'newer', custom_flags: '', provider_options: {} },
-    safety: { max_delete_percent: 10, canary_protection: true },
+    safety: { max_delete_percent: 10, delete_threshold_pct: 10, failure_threshold: 3, canary_validation: true },
     exclude_patterns: ['.git/**', '*.tmp', '.DS_Store'],
   }
   formError.value = null
@@ -89,13 +90,27 @@ function openEdit(p: Profile) {
   if (!editingProfile.value.flags) editingProfile.value.flags = {}
   if (!editingProfile.value.flags.provider_options) editingProfile.value.flags.provider_options = {}
 
+  if (!editingProfile.value.notification_pref) {
+    editingProfile.value.notification_pref = 'failures-only'
+  }
+
   if (!editingProfile.value.safety) {
-    editingProfile.value.safety = { max_delete_percent: 10, canary_protection: true }
-  } else if (
-    editingProfile.value.safety.max_delete_percent === undefined &&
-    (editingProfile.value.safety as any).delete_threshold_pct !== undefined
-  ) {
-    editingProfile.value.safety.max_delete_percent = (editingProfile.value.safety as any).delete_threshold_pct
+    editingProfile.value.safety = { max_delete_percent: 10, delete_threshold_pct: 10, failure_threshold: 3, canary_validation: true }
+  } else {
+    if (
+      editingProfile.value.safety.max_delete_percent === undefined &&
+      (editingProfile.value.safety as any).delete_threshold_pct !== undefined
+    ) {
+      editingProfile.value.safety.max_delete_percent = (editingProfile.value.safety as any).delete_threshold_pct
+    }
+    editingProfile.value.safety.canary_validation =
+      editingProfile.value.safety.canary_validation ??
+      (editingProfile.value.safety as any).canary_protection ??
+      true
+    delete (editingProfile.value.safety as any).canary_protection
+    if (!editingProfile.value.safety.failure_threshold || editingProfile.value.safety.failure_threshold <= 0) {
+      editingProfile.value.safety.failure_threshold = 3
+    }
   }
 
   formError.value = null
@@ -157,10 +172,19 @@ async function handleSaveProfile(p: Partial<Profile>, excludeInput: string) {
   }
   p.exclude_patterns = splitExcludePatterns(excludeInput)
 
+  p.notification_pref = p.notification_pref || 'failures-only'
+
   if (p.safety) {
-    const pct = Number(p.safety.max_delete_percent ?? 10)
+    const pct = Number(p.safety.max_delete_percent ?? p.safety.delete_threshold_pct ?? 10)
     p.safety.max_delete_percent = pct
-    ;(p.safety as any).delete_threshold_pct = pct
+    p.safety.delete_threshold_pct = pct
+    const ft = Number(p.safety.failure_threshold ?? 3)
+    p.safety.failure_threshold = ft > 0 ? ft : 3
+    p.safety.canary_validation =
+      p.safety.canary_validation ??
+      (p.safety as any).canary_protection ??
+      true
+    delete (p.safety as any).canary_protection
   }
 
   if (p.flags?.provider_options) {

@@ -28,6 +28,8 @@ const activeTab = ref<'conflicts' | 'deletions' | 'resync'>(props.initialTab || 
 const searchQuery = ref<string>('')
 const confirmingExecution = ref<boolean>(false)
 const authorizingForce = ref<boolean>(false)
+const showRollbackConfirm = ref<boolean>(false)
+const rollingBack = ref<boolean>(false)
 
 // Multi-select tracking per tab
 const selectedConflictIds = ref<Set<string>>(new Set())
@@ -165,6 +167,13 @@ const stagedCount = computed(() => {
   const cCount = (session.value?.conflicts || []).filter((c) => !!c.decision).length
   const dCount = (session.value?.deletions || []).filter((d) => !!d.decision).length
   return cCount + dCount
+})
+
+const canRollback = computed<boolean>(() => {
+  if (!session.value) return false
+  const status = (session.value.status || '').toUpperCase()
+  const hasWal = Array.isArray((session.value as any).wal_actions) && (session.value as any).wal_actions.length > 0
+  return status === 'APPLIED' || status === 'RESOLVED' || hasWal
 })
 
 // Multi-select helpers
@@ -319,8 +328,24 @@ async function handleDismiss() {
   }
 }
 
+async function handleRollback() {
+  if (!session.value) return
+  rollingBack.value = true
+  try {
+    await reviewStore.rollbackSession()
+    showRollbackConfirm.value = false
+    toast.success('Applied review actions rolled back from pre-mutation backups.', 'Rollback Complete')
+    emit('update:visible', false)
+  } catch (err: any) {
+    toast.error(err?.message || 'Failed to roll back applied actions', 'Rollback Error')
+  } finally {
+    rollingBack.value = false
+  }
+}
+
 function close() {
   confirmingExecution.value = false
+  showRollbackConfirm.value = false
   if (
     !session.value &&
     !telemetryStore.hasPendingDeletions &&
@@ -879,13 +904,26 @@ function getRiskTierClass(risk?: string) {
 
       <!-- Footer & Execution -->
       <div class="border-t border-carbon-800 pt-3 flex flex-wrap items-center justify-between gap-3">
-        <button
-          type="button"
-          @click="handleDismiss"
-          class="px-3 py-1.5 rounded-lg bg-carbon-850 hover:bg-carbon-800 text-carbon-300 text-xs font-semibold cursor-pointer transition-colors"
-        >
-          Dismiss
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            @click="handleDismiss"
+            class="px-3 py-1.5 rounded-lg bg-carbon-850 hover:bg-carbon-800 text-carbon-300 text-xs font-semibold cursor-pointer transition-colors"
+          >
+            Dismiss
+          </button>
+          <button
+            v-if="canRollback"
+            type="button"
+            data-testid="rollback-actions-btn"
+            @click="showRollbackConfirm = true"
+            :disabled="rollingBack || reviewStore.loading"
+            class="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/40 text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 disabled:opacity-40"
+          >
+            <i class="pi pi-undo text-xs"></i>
+            <span>Rollback Applied Actions</span>
+          </button>
+        </div>
 
         <div class="flex items-center gap-2">
           <template v-if="!confirmingExecution">
@@ -936,6 +974,47 @@ function getRiskTierClass(risk?: string) {
             </button>
           </template>
         </div>
+      </div>
+    </div>
+  </Dialog>
+
+  <Dialog
+    v-model:visible="showRollbackConfirm"
+    modal
+    header="Confirm Rollback"
+    :style="{ width: '28rem', maxWidth: '94vw' }"
+    :closable="!rollingBack"
+    class="bg-carbon-900 border border-rose-500/40 text-carbon-50 shadow-2xl"
+  >
+    <div class="space-y-4 text-xs">
+      <div class="flex items-start gap-2.5 p-3 rounded-lg bg-rose-950/30 border border-rose-500/30 text-rose-200">
+        <i class="pi pi-exclamation-triangle text-rose-400 text-sm shrink-0 mt-0.5"></i>
+        <p class="leading-relaxed">
+          This destructive action will revert applied mutations for session
+          <span class="font-mono font-semibold text-white">{{ session?.id }}</span>
+          using pre-mutation safety backups. Continue?
+        </p>
+      </div>
+      <div class="flex items-center justify-end gap-2">
+        <button
+          type="button"
+          data-testid="cancel-rollback-btn"
+          @click="showRollbackConfirm = false"
+          :disabled="rollingBack"
+          class="px-3 py-1.5 rounded-lg bg-carbon-800 hover:bg-carbon-750 text-carbon-300 text-xs font-medium cursor-pointer disabled:opacity-40"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          data-testid="confirm-rollback-btn"
+          @click="handleRollback"
+          :disabled="rollingBack"
+          class="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
+        >
+          <i v-if="rollingBack" class="pi pi-spin pi-spinner text-xs"></i>
+          <span>Confirm Rollback</span>
+        </button>
       </div>
     </div>
   </Dialog>
