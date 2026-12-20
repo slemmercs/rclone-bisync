@@ -331,6 +331,13 @@ export const useDedupeStore = defineStore('dedupe', () => {
       status: 'running',
     }
 
+    const profilesStore = useProfilesStore()
+    const cleanRemote = remote.value.replace(/:+$/, '').trim().toLowerCase()
+    const matchedProfile = profilesStore.profiles.find(
+      (p) => (p.remote || '').replace(/:+$/, '').trim().toLowerCase() === cleanRemote
+    )
+    const profileId = matchedProfile?.id || profilesStore.selectedProfileId || undefined
+
     const payload: DedupeBatchApplyRequest = {
       remote: remote.value,
       path: path.value || '',
