@@ -1357,3 +1357,76 @@ func TestScheduler_StopWorkerLocked(t *testing.T) {
 		t.Error("expected ErrProfileNotActive on errCh")
 	}
 }
+
+func TestScheduler_EnqueueSyncWithOptions_NonBlocking(t *testing.T) {
+	// Arrange
+	tmpDir := t.TempDir()
+	store, _ := NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
+	p := &Profile{
+		ID:        "prof-async",
+		Name:      "Async Profile",
+		Remote:    "local",
+		LocalPath: "/tmp",
+		Enabled:   true,
+		Schedule:  "manual",
+	}
+	_ = store.Save(p, "Init")
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	finished := make(chan struct{})
+	executor := func(ctx context.Context, p *Profile, opts SyncOptions) error {
+		close(started)
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		close(finished)
+		return nil
+	}
+
+	sched := NewScheduler(store, executor, WithMaxConcurrency(1))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_ = sched.Start(ctx)
+	defer sched.Stop()
+
+	// Act: enqueue should return immediately without waiting for executor
+	start := time.Now()
+	err := sched.EnqueueSyncWithOptions("prof-async", SyncOptions{DryRun: true, Origin: "dashboard"})
+	elapsed := time.Since(start)
+
+	// Assert: admitted immediately
+	if err != nil {
+		t.Fatalf("expected EnqueueSyncWithOptions to succeed, got: %v", err)
+	}
+	if elapsed > 50*time.Millisecond {
+		t.Errorf("expected EnqueueSyncWithOptions to return immediately, took %v", elapsed)
+	}
+
+	// Wait until executor starts running in background
+	select {
+	case <-started:
+	case <-time.After(1 * time.Second):
+		t.Fatal("timeout waiting for enqueued job to start")
+	}
+
+	// Duplicate enqueue while active must return ErrSyncInProgress
+	if dupErr := sched.EnqueueSyncWithOptions("prof-async", SyncOptions{}); !errors.Is(dupErr, ErrSyncInProgress) {
+		t.Errorf("expected ErrSyncInProgress for duplicate enqueue, got: %v", dupErr)
+	}
+
+	// Inactive/unknown profile must return ErrProfileNotActive
+	if missErr := sched.EnqueueSyncWithOptions("prof-missing", SyncOptions{}); !errors.Is(missErr, ErrProfileNotActive) {
+		t.Errorf("expected ErrProfileNotActive for missing profile, got: %v", missErr)
+	}
+
+	// Release executor and verify it runs to completion cleanly
+	close(release)
+	select {
+	case <-finished:
+	case <-time.After(1 * time.Second):
+		t.Fatal("timeout waiting for enqueued job to finish")
+	}
+}

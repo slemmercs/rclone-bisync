@@ -13,57 +13,14 @@ func (s *Scheduler) TriggerSync(ctx context.Context, profileID string, force boo
 
 // TriggerSyncWithOptions requests an immediate sync run for a profile with custom options.
 func (s *Scheduler) TriggerSyncWithOptions(ctx context.Context, profileID string, opts SyncOptions) error {
-	s.mu.Lock()
-	if s.stopped {
-		s.mu.Unlock()
-		return ErrSchedulerStopped
-	}
-
-	_, exists := s.workers[profileID]
-	if !exists {
-		s.mu.Unlock()
-		return ErrProfileNotActive
-	}
-
-	if _, active := s.activeJobs[profileID]; active {
-		s.mu.Unlock()
-		return ErrSyncInProgress
-	}
-	for _, item := range s.queue {
-		if item.ProfileID == profileID {
-			s.mu.Unlock()
-			return ErrSyncInProgress
-		}
-	}
-
-	prof, err := s.store.Get(profileID)
-	if err != nil || !prof.Enabled || prof.Archived {
-		s.mu.Unlock()
-		return ErrProfileNotActive
-	}
-
-	fleetFlags := s.getFleetFlagsLocked()
-	targetFlags, sig, err := ResolveEngineSignature(prof.Flags.CustomFlags, fleetFlags)
+	errCh := make(chan error, 1)
+	item, err := s.enqueueJob(profileID, opts, errCh)
 	if err != nil {
-		s.mu.Unlock()
-		return fmt.Errorf("failed to resolve engine signature: %w", err)
+		return err
 	}
-
-	item := &QueueItem{
-		ProfileID:   profileID,
-		Opts:        opts,
-		Signature:   sig,
-		TargetFlags: targetFlags,
-		EnqueuedAt:  time.Now(),
-		ErrCh:       make(chan error, 1),
-	}
-
-	s.queue = append(s.queue, item)
-	s.signalDispatcherLocked()
-	s.mu.Unlock()
 
 	select {
-	case err := <-item.ErrCh:
+	case err := <-errCh:
 		return err
 	case <-ctx.Done():
 		s.mu.Lock()
@@ -74,6 +31,65 @@ func (s *Scheduler) TriggerSyncWithOptions(ctx context.Context, profileID string
 		s.mu.Unlock()
 		return ctx.Err()
 	}
+}
+
+// EnqueueSyncWithOptions admits a sync run for a profile into the queue without blocking for completion.
+// The admitted job lifecycle is bound to the scheduler daemon context rather than the caller's request context.
+func (s *Scheduler) EnqueueSyncWithOptions(profileID string, opts SyncOptions) error {
+	_, err := s.enqueueJob(profileID, opts, nil)
+	return err
+}
+
+func (s *Scheduler) enqueueJob(profileID string, opts SyncOptions, errCh chan error) (*QueueItem, error) {
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return nil, ErrSchedulerStopped
+	}
+
+	_, exists := s.workers[profileID]
+	if !exists {
+		s.mu.Unlock()
+		return nil, ErrProfileNotActive
+	}
+
+	if _, active := s.activeJobs[profileID]; active {
+		s.mu.Unlock()
+		return nil, ErrSyncInProgress
+	}
+	for _, item := range s.queue {
+		if item.ProfileID == profileID {
+			s.mu.Unlock()
+			return nil, ErrSyncInProgress
+		}
+	}
+
+	prof, err := s.store.Get(profileID)
+	if err != nil || !prof.Enabled || prof.Archived {
+		s.mu.Unlock()
+		return nil, ErrProfileNotActive
+	}
+
+	fleetFlags := s.getFleetFlagsLocked()
+	targetFlags, sig, err := ResolveEngineSignature(prof.Flags.CustomFlags, fleetFlags)
+	if err != nil {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("failed to resolve engine signature: %w", err)
+	}
+
+	item := &QueueItem{
+		ProfileID:   profileID,
+		Opts:        opts,
+		Signature:   sig,
+		TargetFlags: targetFlags,
+		EnqueuedAt:  time.Now(),
+		ErrCh:       errCh,
+	}
+
+	s.queue = append(s.queue, item)
+	s.signalDispatcherLocked()
+	s.mu.Unlock()
+	return item, nil
 }
 
 // CancelQueued removes a waiting job from the queue and cancels its execution.
