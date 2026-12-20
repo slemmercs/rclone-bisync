@@ -883,6 +883,15 @@ func TestSyncRunner_HandleResyncPreviewOutcome(t *testing.T) {
 	if res["zero_delta"] != true || res["total_count"] != float64(0) {
 		t.Fatalf("expected zero_delta true, got: %+v", res)
 	}
+	if tok, ok := res["confirmation_token"].(string); !ok || tok == "" {
+		t.Fatalf("expected non-empty confirmation_token on zero-delta preview, got: %+v", res)
+	}
+	if r.FSM.Current() != engine.StateReviewRequired {
+		t.Fatalf("expected FSM state REVIEW_REQUIRED on zero-delta preview with token, got %v", r.FSM.Current())
+	}
+
+	// Reset FSM to RUNNING before Case 2
+	r.FSM = engine.NewSyncFSM("test_prof", engine.StateRunning)
 
 	// Case 2: With Diffs
 	diffOps := []models.SyncFileOp{
