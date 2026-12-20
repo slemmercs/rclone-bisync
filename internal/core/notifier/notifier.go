@@ -23,6 +23,7 @@ type Dispatcher struct {
 	EnabledSmartNotifications bool
 	ErrorRepeatHours          float64
 	IconPath                  string
+	expireMs                  int // Optional expire-time in ms (used in tests so critical notifications auto-dismiss)
 	httpClient                *http.Client
 }
 
@@ -96,8 +97,13 @@ func (d *Dispatcher) SendDesktop(title, message, urgency string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
+	args := []string{"-a", d.AppName, "-u", u, "-i", d.IconPath}
+	if d.expireMs > 0 {
+		args = append(args, "-t", fmt.Sprintf("%d", d.expireMs))
+	}
+	args = append(args, "--", title, message)
 	// #nosec G204 - desktop notifications via resolved notify-send binary; pass "--" to prevent flag injection
-	cmd := exec.CommandContext(ctx, notifyBin, "-a", d.AppName, "-u", u, "-i", d.IconPath, "--", title, message)
+	cmd := exec.CommandContext(ctx, notifyBin, args...)
 	return cmd.Run()
 }
 

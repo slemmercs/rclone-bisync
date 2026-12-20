@@ -334,6 +334,14 @@ func (s *Service) CancelQueuedJob(profileID string) error {
 	return s.scheduler.CancelQueued(profileID)
 }
 
+// CancelJob cancels an active running job or removes a pending profile from the execution queue.
+func (s *Service) CancelJob(profileID string) error {
+	if s == nil || s.scheduler == nil {
+		return fmt.Errorf("scheduler is not active")
+	}
+	return s.scheduler.CancelJob(profileID)
+}
+
 // ClearQueue cancels all pending queued jobs and restores baseline engine options if idle.
 func (s *Service) ClearQueue() int {
 	if s == nil || s.scheduler == nil {

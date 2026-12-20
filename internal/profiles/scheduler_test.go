@@ -1357,3 +1357,51 @@ func TestScheduler_StopWorkerLocked(t *testing.T) {
 		t.Error("expected ErrProfileNotActive on errCh")
 	}
 }
+
+func TestScheduler_CancelJob_ActiveAndQueued(t *testing.T) {
+	// Arrange
+	sched := NewScheduler(nil, nil)
+
+	activeCancelled := false
+	sched.activeJobs["active-prof"] = &QueueItem{
+		ProfileID: "active-prof",
+		cancel: func() {
+			activeCancelled = true
+		},
+	}
+
+	errCh := make(chan error, 1)
+	sched.queue = append(sched.queue, &QueueItem{
+		ProfileID: "queued-prof",
+		ErrCh:     errCh,
+	})
+
+	// Act & Assert 1: active job is cooperatively cancelled
+	if err := sched.CancelJob("active-prof"); err != nil {
+		t.Fatalf("expected nil cancelling active job, got: %v", err)
+	}
+	if !activeCancelled {
+		t.Fatal("expected active job cancel func to be called")
+	}
+
+	// Act & Assert 2: queued job is removed and notified
+	if err := sched.CancelJob("queued-prof"); err != nil {
+		t.Fatalf("expected nil cancelling queued job, got: %v", err)
+	}
+	if len(sched.queue) != 0 {
+		t.Fatalf("expected empty queue after CancelJob, got %d items", len(sched.queue))
+	}
+	select {
+	case err := <-errCh:
+		if err != ErrSyncCancelled {
+			t.Fatalf("expected ErrSyncCancelled, got: %v", err)
+		}
+	default:
+		t.Fatal("expected ErrSyncCancelled sent on ErrCh")
+	}
+
+	// Act & Assert 3: missing job returns ErrJobNotQueued
+	if err := sched.CancelJob("missing-prof"); err != ErrJobNotQueued {
+		t.Fatalf("expected ErrJobNotQueued, got: %v", err)
+	}
+}

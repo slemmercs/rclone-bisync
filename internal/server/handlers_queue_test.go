@@ -192,6 +192,7 @@ func TestQueue_ServiceUnavailable(t *testing.T) {
 		{"POST", "/api/queue/pause"},
 		{"POST", "/api/queue/resume"},
 		{"DELETE", "/api/queue/prof-1"},
+		{"POST", "/api/queue/prof-1/cancel"},
 		{"DELETE", "/api/queue"},
 	}
 
@@ -200,5 +201,75 @@ func TestQueue_ServiceUnavailable(t *testing.T) {
 		if w.Code != http.StatusServiceUnavailable {
 			t.Errorf("%s %s: expected 503, got %d", ep.method, ep.target, w.Code)
 		}
+	}
+}
+
+func TestQueue_CancelActiveJob_Endpoint(t *testing.T) {
+	// Arrange: server with executor that blocks until ctx is cancelled
+	tmpDir := t.TempDir()
+	profPath := filepath.Join(tmpDir, "profiles.json")
+	histPath := filepath.Join(tmpDir, "profiles_history.json")
+	store, err := profiles.NewStore(profPath, histPath)
+	if err != nil {
+		t.Fatalf("failed to create store: %v", err)
+	}
+
+	started := make(chan struct{})
+	cancelled := make(chan error, 1)
+	executor := func(ctx context.Context, p *profiles.Profile, opts profiles.SyncOptions) error {
+		close(started)
+		<-ctx.Done()
+		cancelled <- ctx.Err()
+		return ctx.Err()
+	}
+
+	sched := profiles.NewScheduler(store, executor, profiles.WithMaxConcurrency(1))
+	_ = sched.Start(context.Background())
+	t.Cleanup(func() { sched.Stop() })
+
+	svc := profiles.NewService(store, nil, sched)
+	s := NewServer(&config.Config{BaseDir: tmpDir, ProfilesFile: profPath, ProfilesHistoryFile: histPath, LogFile: filepath.Join(tmpDir, "bisync.log")}, nil, nil)
+	s.ProfileService = svc
+
+	p := &profiles.Profile{ID: "prof-active-cancel", Name: "Active Cancel", Remote: "remote1", LocalPath: "/tmp", Enabled: true, Schedule: "manual"}
+	_ = store.Save(p, "Init")
+	sched.RestartProfile(p)
+
+	go func() {
+		_ = sched.TriggerSync(context.Background(), "prof-active-cancel", false)
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(1 * time.Second):
+		t.Fatal("timed out waiting for job to start")
+	}
+
+	// Act: DELETE /api/queue/{id} still returns 409 Conflict for running jobs
+	delW := doQueueReq(s, "DELETE", "/api/queue/prof-active-cancel")
+	if delW.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict for DELETE on running job, got %d: %s", delW.Code, delW.Body.String())
+	}
+
+	// Act: POST /api/queue/{id}/cancel cancels the active job
+	cancelW := doQueueReq(s, "POST", "/api/queue/prof-active-cancel/cancel")
+	if cancelW.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for POST cancel on running job, got %d: %s", cancelW.Code, cancelW.Body.String())
+	}
+
+	// Assert: executor context was cancelled
+	select {
+	case err := <-cancelled:
+		if err != context.Canceled {
+			t.Fatalf("expected context.Canceled, got: %v", err)
+		}
+	case <-time.After(1 * time.Second):
+		t.Fatal("timed out waiting for active job cancellation")
+	}
+
+	// Assert: cancelling unknown job returns 404
+	unknownW := doQueueReq(s, "POST", "/api/queue/nonexistent/cancel")
+	if unknownW.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 Not Found for nonexistent job, got %d: %s", unknownW.Code, unknownW.Body.String())
 	}
 }

@@ -70,7 +70,8 @@ func TestNotifierEdgeCases(t *testing.T) {
 		t.Fatalf("expected nil for empty webhook URL: %v", err)
 	}
 
-	// 4. SendDesktop execution
+	// 4. SendDesktop execution (auto-dismiss in tests so critical notifications are not sticky)
+	d.expireMs = 1500
 	_ = d.SendDesktop("Test Title", "Test Message", "normal")
 	_ = d.SendDesktop("Test Critical", "Test Message", "critical")
 

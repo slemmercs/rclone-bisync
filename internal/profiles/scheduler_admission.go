@@ -98,6 +98,31 @@ func (s *Scheduler) CancelQueued(profileID string) error {
 	return ErrJobNotQueued
 }
 
+// CancelJob cancels an active running job cooperatively via its context, or removes a queued job.
+func (s *Scheduler) CancelJob(profileID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if item, running := s.activeJobs[profileID]; running {
+		if item.cancel != nil {
+			item.cancel()
+		}
+		return nil
+	}
+
+	for i, item := range s.queue {
+		if item.ProfileID == profileID {
+			s.queue = append(s.queue[:i], s.queue[i+1:]...)
+			if item.ErrCh != nil {
+				item.ErrCh <- ErrSyncCancelled
+			}
+			return nil
+		}
+	}
+
+	return ErrJobNotQueued
+}
+
 // ClearQueue drains and cancels all pending queued jobs, restoring baseline engine options if idle.
 func (s *Scheduler) ClearQueue() int {
 	s.mu.Lock()

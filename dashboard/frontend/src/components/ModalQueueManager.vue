@@ -120,7 +120,7 @@
     <div class="space-y-2">
       <div class="flex items-center justify-between">
         <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
-          <i class="pi pi-spin pi-spinner text-electric-400 text-xs"></i>
+          <i class="pi pi-bolt text-electric-400 text-xs"></i>
           <span>Active Executions ({{ queueStore.runningCount }})</span>
         </h4>
         <span class="text-[11px] text-slate-500 font-mono">
@@ -157,10 +157,22 @@
               <span v-if="job.started_at">Started: {{ formatTime(job.started_at) }}</span>
             </div>
           </div>
-          <span class="text-xs font-mono text-emerald-400 flex items-center gap-1.5 px-2 py-1 rounded bg-emerald-950/40 border border-emerald-800/60">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-            Running
-          </span>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono text-emerald-400 flex items-center gap-1.5 px-2 py-1 rounded bg-emerald-950/40 border border-emerald-800/60">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+              Running
+            </span>
+            <button
+              type="button"
+              @click="handleCancelActive(job.profile_id)"
+              :disabled="cancellingId === job.profile_id"
+              class="px-2.5 py-1 rounded-lg bg-rose-950/50 hover:bg-rose-900 border border-rose-800/70 text-rose-300 text-xs font-mono transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+              title="Request cancellation of this running job"
+            >
+              <i class="pi" :class="cancellingId === job.profile_id ? 'pi-spin pi-spinner' : 'pi-times'"></i>
+              <span>{{ cancellingId === job.profile_id ? 'Cancelling...' : 'Cancel' }}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -290,6 +302,17 @@ async function handleCancel(profileId: string) {
   cancellingId.value = profileId
   try {
     await queueStore.cancelJob(profileId)
+  } catch (_) {
+    // Handled in store error
+  } finally {
+    cancellingId.value = null
+  }
+}
+
+async function handleCancelActive(profileId: string) {
+  cancellingId.value = profileId
+  try {
+    await queueStore.cancelActiveJob(profileId)
   } catch (_) {
     // Handled in store error
   } finally {
