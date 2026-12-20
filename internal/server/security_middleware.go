@@ -69,6 +69,10 @@ func (s *Server) isDirectLoopbackHealthProbe(r *http.Request) bool {
 	return addr.Unmap().IsLoopback()
 }
 
+// allowExampleComInTests permits httptest.NewRequest default host ("example.com") strictly during test execution.
+// Defaults to false in production builds to prevent DNS rebinding or Host spoofing vulnerabilities.
+var allowExampleComInTests = false
+
 // isAllowedHost verifies Host against loopback, private networks, mDNS/LAN, and configured proxy hosts.
 func isAllowedHost(r *http.Request) bool {
 	if r == nil {
@@ -89,8 +93,11 @@ func isAllowedHost(r *http.Request) bool {
 	}
 
 	if hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") ||
-		strings.HasSuffix(hostname, ".local") || strings.HasSuffix(hostname, ".lan") ||
-		hostname == "example.com" || strings.HasSuffix(hostname, ".example.com") {
+		strings.HasSuffix(hostname, ".local") || strings.HasSuffix(hostname, ".lan") {
+		return true
+	}
+
+	if allowExampleComInTests && (hostname == "example.com" || strings.HasSuffix(hostname, ".example.com")) {
 		return true
 	}
 

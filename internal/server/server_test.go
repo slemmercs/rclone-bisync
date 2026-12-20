@@ -25,6 +25,10 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/services"
 )
 
+func init() {
+	allowExampleComInTests = true
+}
+
 func TestCSRFProtectionMiddleware(t *testing.T) {
 	cfg := &config.Config{}
 	svc := services.NewSyncService(cfg, nil)
@@ -484,6 +488,10 @@ func TestServerAdditionalBranches(t *testing.T) {
 	}
 
 	// Host validation checks (DNS Rebinding prevention)
+	// Temporarily set allowExampleComInTests = false to verify production behavior rejecting example.com
+	allowExampleComInTests = false
+	defer func() { allowExampleComInTests = true }()
+
 	allowedHosts := []string{
 		"localhost",
 		"localhost:8080",
@@ -497,8 +505,6 @@ func TestServerAdditionalBranches(t *testing.T) {
 		"100.80.5.10:8080",
 		"homelab.local:8080",
 		"nas.lan:8080",
-		"example.com",
-		"example.com:8080",
 	}
 	for _, host := range allowedHosts {
 		req := &http.Request{Host: host, RemoteAddr: "127.0.0.1:1234"}
@@ -511,6 +517,9 @@ func TestServerAdditionalBranches(t *testing.T) {
 		"",
 		"evil.com",
 		"evil.com:8080",
+		"example.com",
+		"example.com:8080",
+		"sub.example.com",
 		"attacker.com",
 		"localhost.evil.com",
 		"8.8.8.8:8080",

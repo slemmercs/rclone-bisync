@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/config"
+	"github.com/slemmercs/rclone-bisync/internal/core/security"
 	"github.com/slemmercs/rclone-bisync/internal/profiles"
 	"github.com/slemmercs/rclone-bisync/internal/services"
 )
@@ -49,6 +51,11 @@ func setupTestServerWithProfiles(t *testing.T) (*Server, *profiles.Service) {
 	}
 
 	s := NewServer(cfg, nil, nil)
+	tm := security.NewTicketManager(15 * time.Minute)
+	if s.Container != nil && s.Container.TicketManager != nil {
+		tm = s.Container.TicketManager
+	}
+	svc.SetTicketManager(tm)
 	s.ProfileService = svc
 	return s, svc
 }
@@ -228,11 +235,15 @@ func TestProfiles_CloneRollbackSyncEndpoints(t *testing.T) {
 		t.Fatalf("expected 404 after delete, got %d", w.Code)
 	}
 
-	// 8. Test /api/action profile routing
+	// 8. Test /api/action profile routing with confirmation token
+	token, err := svc.IssueResyncToken("orig-1", false)
+	if err != nil {
+		t.Fatalf("failed to issue resync token: %v", err)
+	}
 	actionBody := map[string]any{
-		"action":         "force_resync",
-		"profile_id":     "orig-1",
-		"confirm_resync": true,
+		"action":             "force_resync",
+		"profile_id":         "orig-1",
+		"confirmation_token": token.ID,
 	}
 	w = doJSONReq(s, http.MethodPost, "/api/action", actionBody, true)
 	if w.Code != http.StatusOK {

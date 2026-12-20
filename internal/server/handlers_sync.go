@@ -60,7 +60,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 				Resync:            req.Action == "resync" || req.Action == "force_resync",
 				DryRun:            req.Action == "dry_run",
 				ConfirmationToken: req.ConfirmationToken,
-				ConfirmResync:     req.ConfirmResync,
+				ConfirmResync:     false, // CLI-only override flag; strictly rejected via API
 				Origin:            origin,
 			}
 			if s.ReviewService != nil && s.ReviewService.HasBlockingReview(targetProfileID) {
