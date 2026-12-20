@@ -32,6 +32,7 @@ func TestClassifyError(t *testing.T) {
 		// Safety aborts
 		{"too many deletes", "Safety abort: too many deletes found in path2", "TOO_MANY_DELETES"},
 		{"resync required", "Bisync aborted. Must run --resync to recover", "RESYNC_REQUIRED"},
+		{"terse bisync aborted", "bisync aborted", "RESYNC_REQUIRED"},
 
 		// Lock and listings
 		{"stale lock found", "Prior lock file found on remote path", "STALE_LOCK"},
@@ -124,6 +125,16 @@ func TestClassifyError_RulePrecedence(t *testing.T) {
 			name:             "generic resync error without specific cause falls back to resync required",
 			msg:              "ERROR : Bisync critical error: Bisync aborted. Must run --resync to recover.",
 			expectedCategory: CategoryResyncRequired,
+		},
+		{
+			name:             "standalone bisync aborted falls back to resync required",
+			msg:              "bisync aborted",
+			expectedCategory: CategoryResyncRequired,
+		},
+		{
+			name:             "too many deletes takes precedence over bisync aborted",
+			msg:              "ERROR : Bisync aborted. Too many deletes (3) on Path1",
+			expectedCategory: CategoryTooManyDeletes,
 		},
 	}
 
