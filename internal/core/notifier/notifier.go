@@ -94,12 +94,21 @@ func (d *Dispatcher) SendDesktop(title, message, urgency string) error {
 		u = "critical"
 	}
 
+	expireMs := d.expireMs
+	if os.Getenv("BISYNC_TEST_NOTIFICATIONS") == "1" {
+		// Many desktop notification daemons ignore -t when urgency is critical, leaving test alerts sticky.
+		u = "normal"
+		if expireMs <= 0 {
+			expireMs = 3000
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
 	args := []string{"-a", d.AppName, "-u", u, "-i", d.IconPath}
-	if d.expireMs > 0 {
-		args = append(args, "-t", fmt.Sprintf("%d", d.expireMs))
+	if expireMs > 0 {
+		args = append(args, "-t", fmt.Sprintf("%d", expireMs))
 	}
 	args = append(args, "--", title, message)
 	// #nosec G204 - desktop notifications via resolved notify-send binary; pass "--" to prevent flag injection

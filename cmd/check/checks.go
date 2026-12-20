@@ -254,6 +254,7 @@ func runTests(cfg Config) error {
 	}
 	// #nosec G204 - check tool invoking go test with controlled flags
 	cmd := exec.Command("go", args...)
+	cmd.Env = append(os.Environ(), "BISYNC_TEST_NOTIFICATIONS=1")
 	if cfg.Verbose {
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr

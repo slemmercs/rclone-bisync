@@ -71,6 +71,7 @@ func TestNotifierEdgeCases(t *testing.T) {
 	}
 
 	// 4. SendDesktop execution (auto-dismiss in tests so critical notifications are not sticky)
+	t.Setenv("BISYNC_TEST_NOTIFICATIONS", "1")
 	d.expireMs = 1500
 	_ = d.SendDesktop("Test Title", "Test Message", "normal")
 	_ = d.SendDesktop("Test Critical", "Test Message", "critical")
