@@ -109,7 +109,7 @@ func (s *Server) handleProfileSync(w http.ResponseWriter, r *http.Request) {
 		ConfirmResync:     false, // CLI-only override flag; strictly rejected via API
 		Origin:            origin,
 	}
-	err = s.ProfileService.TriggerSyncWithOptions(r.Context(), id, opts)
+	err = s.ProfileService.EnqueueSyncWithOptions(r.Context(), id, opts)
 	if err != nil {
 		var gateErr *profiles.ResyncGateError
 		if errors.As(err, &gateErr) {

@@ -280,6 +280,34 @@ func (s *Service) TriggerSyncWithOptions(ctx context.Context, id string, opts Sy
 	return s.scheduler.TriggerSyncWithOptions(ctx, id, opts)
 }
 
+// EnqueueSync prompts asynchronous execution of a profile sync without waiting for completion.
+func (s *Service) EnqueueSync(ctx context.Context, id string, force bool) error {
+	return s.EnqueueSyncWithOptions(ctx, id, SyncOptions{Force: force})
+}
+
+// EnqueueSyncWithOptions validates gates and enqueues a profile sync for background execution, returning immediately upon admission.
+func (s *Service) EnqueueSyncWithOptions(ctx context.Context, id string, opts SyncOptions) error {
+	if s.scheduler == nil {
+		return fmt.Errorf("scheduler is not active")
+	}
+
+	if opts.Resync && !opts.DryRun {
+		_, gateErr := s.CheckResyncGate(ctx, id, &opts)
+		if gateErr != nil {
+			if errors.Is(gateErr, ErrInvalidConfirmationToken) {
+				return gateErr
+			}
+			// Enqueue the downgraded preview dry-run asynchronously
+			if err := s.scheduler.EnqueueSyncWithOptions(id, opts); err != nil {
+				return err
+			}
+			return gateErr
+		}
+	}
+
+	return s.scheduler.EnqueueSyncWithOptions(id, opts)
+}
+
 // IsAnySyncing reports whether any profile worker is actively executing a synchronization cycle.
 func (s *Service) IsAnySyncing() bool {
 	if s == nil || s.scheduler == nil {
