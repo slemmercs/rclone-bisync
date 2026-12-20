@@ -32,6 +32,12 @@ Restore and complete the interactive UX for uninitialized profile synchronizatio
 - Zero-delta baselines clearly indicate that 0 file differences were detected before confirming initialization.
 
 ## Verification Plan
+- Unit tests: `go test -count=1 -v ./internal/services/... ./internal/core/compiler/... ./internal/core/security/...`
+- Redaction tests: `go test -count=1 -v ./internal/core/logger/...`
+- Server tests: `go test -count=1 -v ./internal/server/...`
+- Integration tests: `go test -count=1 -v ./tests/integration/... -run TestSecurity`
+- Full check: `./scripts/check.sh`
+
 
 - Task 1: `go test -count=1 -v ./internal/engine/runner/... -run TestSyncRunner_HandleResyncPreviewOutcome`
 - Task 2: `cd dashboard/frontend && npx vitest run src/components/ConflictReviewModal.test.ts`
