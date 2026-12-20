@@ -57,7 +57,10 @@ export const useTelemetryStore = defineStore('telemetry', () => {
         fsmStore.transitionState(fsmStore.activeProfileId, 'COMPLETED', 'telemetry reports sync finished')
       }
       if (data.has_review) {
-        if (!data.review_profile_id || data.review_profile_id === fsmStore.activeProfileId) {
+        const matchesActive = data.review_profile_id
+          ? data.review_profile_id === fsmStore.activeProfileId
+          : fsmStore.activeProfileId === 'default'
+        if (matchesActive) {
           if (fsmStore.currentState !== 'REVIEW_REQUIRED') {
             fsmStore.transitionState(fsmStore.activeProfileId, 'REVIEW_REQUIRED', 'safety circuit breaker active')
           }

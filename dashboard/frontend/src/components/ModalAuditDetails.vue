@@ -1,13 +1,43 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import Dialog from 'primevue/dialog'
 import { useAuditStore } from '../stores/audit'
+import { useLogsStore } from '../stores/logs'
 import { getActionBadgeClass } from '../utils/auditBadge'
 
 const auditStore = useAuditStore()
+const logsStore = useLogsStore()
 const showRawJson = ref(false)
 const copiedCurrentHash = ref(false)
 const copiedPrevHash = ref(false)
+
+const correlatedRunId = computed<string>(() => {
+  const details = auditStore.selectedRecord?.details
+  if (!details) return ''
+  return String(details.run_id || details.session_id || '')
+})
+
+const correlatedJobId = computed<number | undefined>(() => {
+  const details = auditStore.selectedRecord?.details
+  if (!details || details.job_id == null) return undefined
+  const num = Number(details.job_id)
+  return Number.isFinite(num) && num > 0 ? num : undefined
+})
+
+const hasCorrelatedLogs = computed<boolean>(() => Boolean(correlatedRunId.value || correlatedJobId.value))
+
+function openCorrelatedLogs() {
+  const rec = auditStore.selectedRecord
+  if (!rec) return
+  logsStore.openDaemonModal({
+    run_id: correlatedRunId.value || undefined,
+    job_id: correlatedJobId.value,
+    profile_id: rec.profile_id || undefined,
+    profile_name: rec.profile_name || undefined,
+    type: rec.action.toLowerCase().includes('dedupe') ? 'dedupe' : 'sync',
+    msg: `${rec.action} (audit #${rec.seq_id})`,
+  })
+}
 
 function handleClose() {
   auditStore.closeDetails()
@@ -165,7 +195,22 @@ function copyHash(hash: string, isCurrent: boolean) {
       </div>
 
       <!-- Footer -->
-      <div class="pt-3 border-t border-carbon-border flex justify-end">
+      <div class="pt-3 border-t border-carbon-border flex items-center justify-between gap-2">
+        <div>
+          <button
+            v-if="hasCorrelatedLogs"
+            type="button"
+            @click="openCorrelatedLogs"
+            class="px-3.5 py-1.5 bg-electric-blue/10 hover:bg-electric-blue/20 text-electric-blue border border-electric-blue/30 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+          >
+            <i class="pi pi-external-link text-[11px]"></i>
+            <span>
+              Open Correlated Logs
+              <template v-if="correlatedJobId">(#{{ correlatedJobId }})</template>
+              <template v-else-if="correlatedRunId">({{ correlatedRunId }})</template>
+            </span>
+          </button>
+        </div>
         <button
           type="button"
           @click="handleClose"

@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { api } from '../api/client'
 import { useToastNotification } from '../composables/useToastNotification'
 import { useAuditStore } from '../stores/audit'
+import { useLogsStore } from '../stores/logs'
 import { useProfilesStore } from '../stores/profiles'
 import { getActionBadgeClass } from '../utils/auditBadge'
 import ModalAuditReset from '../components/ModalAuditReset.vue'
@@ -10,9 +11,31 @@ import ModalAuditDetails from '../components/ModalAuditDetails.vue'
 import type { AuditRecord } from '../types/models'
 
 const auditStore = useAuditStore()
+const logsStore = useLogsStore()
 const profilesStore = useProfilesStore()
 const toast = useToastNotification()
 const downloadingFormat = ref<'jsonl' | 'csv' | null>(null)
+
+function getCorrelationBadge(rec: AuditRecord): string {
+  const details = rec.details
+  if (!details) return ''
+  if (details.job_id != null && Number(details.job_id) > 0) return `Job #${details.job_id}`
+  const runId = details.run_id || details.session_id
+  return runId ? String(runId) : ''
+}
+
+function openCorrelatedLogsFromRow(rec: AuditRecord) {
+  const details = rec.details || {}
+  const jobNum = details.job_id != null ? Number(details.job_id) : undefined
+  logsStore.openDaemonModal({
+    run_id: details.run_id || details.session_id ? String(details.run_id || details.session_id) : undefined,
+    job_id: jobNum && Number.isFinite(jobNum) && jobNum > 0 ? jobNum : undefined,
+    profile_id: rec.profile_id || undefined,
+    profile_name: rec.profile_name || undefined,
+    type: rec.action.toLowerCase().includes('dedupe') ? 'dedupe' : 'sync',
+    msg: `${rec.action} (audit #${rec.seq_id})`,
+  })
+}
 
 async function downloadExport(format: 'jsonl' | 'csv') {
   if (downloadingFormat.value) return
@@ -294,13 +317,25 @@ function formatTimestamp(ts?: string): string {
                 </div>
               </td>
               <td class="py-3 px-4 text-right whitespace-nowrap font-sans">
-                <button
-                  type="button"
-                  @click="auditStore.inspectRecord(rec)"
-                  class="px-2.5 py-1 bg-carbon-elevated hover:bg-slate-800 text-slate-200 hover:text-white rounded text-[11px] font-medium transition-colors border border-carbon-border shadow-sm cursor-pointer"
-                >
-                  Inspect
-                </button>
+                <div class="inline-flex items-center gap-1.5">
+                  <button
+                    v-if="getCorrelationBadge(rec)"
+                    type="button"
+                    @click="openCorrelatedLogsFromRow(rec)"
+                    class="px-2 py-1 bg-electric-blue/10 hover:bg-electric-blue/20 text-electric-blue rounded text-[10px] font-mono border border-electric-blue/30 transition-colors cursor-pointer inline-flex items-center gap-1"
+                    :title="`Open correlated daemon logs (${getCorrelationBadge(rec)})`"
+                  >
+                    <i class="pi pi-external-link text-[9px]"></i>
+                    <span>{{ getCorrelationBadge(rec) }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    @click="auditStore.inspectRecord(rec)"
+                    class="px-2.5 py-1 bg-carbon-elevated hover:bg-slate-800 text-slate-200 hover:text-white rounded text-[11px] font-medium transition-colors border border-carbon-border shadow-sm cursor-pointer"
+                  >
+                    Inspect
+                  </button>
+                </div>
               </td>
             </tr>
 

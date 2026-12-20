@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 )
@@ -75,17 +74,6 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	s.propagateConfigLocked(nextConfig)
 	s.configMu.Unlock()
 	s.inflightMu.Unlock()
-
-	if s.AuditService != nil && len(envUpdates) > 0 {
-		keys := make([]string, 0, len(envUpdates))
-		for k := range envUpdates {
-			keys = append(keys, k)
-		}
-		_, _ = s.AuditService.RecordEvent("", audit.ActionConfigUpdated, s.resolveActor(r), map[string]any{
-			"updated_keys": keys,
-			"env_path":     envPath,
-		})
-	}
 
 	globals := s.getGlobalDefaults()
 	resp := buildConfigResponse(s.currentConfig(), globals)

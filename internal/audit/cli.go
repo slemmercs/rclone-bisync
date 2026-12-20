@@ -83,21 +83,10 @@ func RunCLIWithOutput(out io.Writer, action string, dbPath string, localPath str
 		}{
 			{
 				profileID: "prof_sandbox",
-				action:    ActionProfileCreated,
-				actor:     "admin",
-				details: map[string]any{
-					"name":        "Sandbox Test Remote",
-					"remote":      "testremote:",
-					"local_path":  localPath,
-					"compare":     "size,modtime",
-					"review_mode": "all",
-				},
-			},
-			{
-				profileID: "prof_sandbox",
 				action:    ActionSyncExecuted,
 				actor:     "timer",
 				details: map[string]any{
+					"run_id":            "sync_sandbox_seed_001",
 					"dry_run":           true,
 					"origin":            "scheduler",
 					"status":            "completed",
@@ -109,6 +98,7 @@ func RunCLIWithOutput(out io.Writer, action string, dbPath string, localPath str
 				action:    ActionSyncExecuted,
 				actor:     "scheduler",
 				details: map[string]any{
+					"run_id":            "sync_backup_seed_002",
 					"dry_run":           false,
 					"origin":            "scheduler",
 					"status":            "completed",
@@ -117,29 +107,11 @@ func RunCLIWithOutput(out io.Writer, action string, dbPath string, localPath str
 				},
 			},
 			{
-				profileID: "prof_backup",
-				action:    ActionConfigUpdated,
-				actor:     "admin",
-				details: map[string]any{
-					"remote": "backup_remote",
-					"type":   "alias",
-				},
-			},
-			{
-				profileID: "prof_sandbox",
-				action:    ActionProfileUpdated,
-				actor:     "admin",
-				details: map[string]any{
-					"version_before": 1,
-					"version_after":  2,
-					"max_delete":     15,
-				},
-			},
-			{
 				profileID: "prof_sandbox",
 				action:    ActionDedupeExecuted,
 				actor:     "mcp_agent",
 				details: map[string]any{
+					"run_id":        "dedupe_sandbox_seed_003",
 					"mode":          "oldest",
 					"by_hash":       true,
 					"removed_count": 1,

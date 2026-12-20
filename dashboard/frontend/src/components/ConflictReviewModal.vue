@@ -5,6 +5,8 @@ import { useReviewStore } from '../stores/review'
 import { useTelemetryStore } from '../stores/telemetry'
 import { useProfilesStore } from '../stores/profiles'
 import { useFSMStore } from '../stores/fsm'
+import { useLogsStore } from '../stores/logs'
+import { useAuditStore } from '../stores/audit'
 import { useToastNotification } from '../composables/useToastNotification'
 import type { ActionDecision, ConflictCandidate, DeletionCandidate } from '../types/models'
 
@@ -20,6 +22,8 @@ const emit = defineEmits<{
 
 const reviewStore = useReviewStore()
 const telemetryStore = useTelemetryStore()
+const logsStore = useLogsStore()
+const auditStore = useAuditStore()
 const profilesStore = useProfilesStore()
 const fsmStore = useFSMStore()
 const toast = useToastNotification()
@@ -304,6 +308,12 @@ async function executeResolutions() {
     }
     await reviewStore.applyDecisions(resyncConfirmationToken.value)
     confirmingExecution.value = false
+    await Promise.all([
+      telemetryStore.fetchTelemetry(),
+      telemetryStore.fetchPendingDeletions(),
+      logsStore.fetchBisyncLogs(),
+      auditStore.fetchAuditRecords(),
+    ])
     toast.success('Review resolutions executed with pre-mutation backups.', 'Sync Finalized')
     emit('update:visible', false)
   } catch (err: any) {

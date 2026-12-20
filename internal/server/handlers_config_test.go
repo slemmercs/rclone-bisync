@@ -411,11 +411,8 @@ func TestConfigEndpoints_AuditLoggingOnUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to query audit records: %v", err)
 	}
-	if total != 1 || len(records) != 1 {
-		t.Fatalf("expected 1 CONFIG_UPDATED audit record, got total=%d, len=%d", total, len(records))
-	}
-	if records[0].Action != audit.ActionConfigUpdated {
-		t.Errorf("expected action %s, got %s", audit.ActionConfigUpdated, records[0].Action)
+	if total != 0 || len(records) != 0 {
+		t.Fatalf("expected 0 CONFIG_UPDATED audit records (mutation-only ledger), got total=%d, len=%d", total, len(records))
 	}
 }
 
