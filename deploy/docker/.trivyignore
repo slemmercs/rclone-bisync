@@ -1,0 +1,4 @@
+# Temporary upstream waiver: rclone v1.76.1 (latest release as of 2026-12-23)
+# bundles golang.org/x/net v0.62.0. Remove once rclone v1.76.2+ ships with
+# golang.org/x/net >= 0.64.0 and RCLONE_VERSION is bumped in Dockerfile.
+CVE-2026-97044
