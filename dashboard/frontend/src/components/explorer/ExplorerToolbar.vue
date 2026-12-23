@@ -17,6 +17,29 @@
 
     <!-- Global Explorer Action Buttons -->
     <div class="flex flex-wrap items-center gap-2">
+      <!-- Session-Level Scope Lock / Cross-Remote Toggle -->
+      <button
+        v-if="isGlobalScopeLockEnabled"
+        type="button"
+        data-testid="scope-lock-toggle"
+        @click="$emit('toggleScopeLock')"
+        class="px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer border"
+        :class="isRemoteLocked
+          ? 'bg-carbon-800 hover:bg-carbon-750 text-emerald-300 border-emerald-700/60'
+          : 'bg-amber-950/70 hover:bg-amber-900/70 text-amber-200 border-amber-600/80'"
+        :title="isRemoteLocked
+          ? 'Temporarily unlock cross-remote browsing for this session only'
+          : 'Re-lock explorer to active profile remote'"
+      >
+        <i :class="isRemoteLocked ? 'pi pi-lock text-emerald-400' : 'pi pi-lock-open text-amber-300'" class="text-xs"></i>
+        <span v-if="isRemoteLocked">
+          Scoped to Profile: {{ scopedRemoteName || 'local' }}
+        </span>
+        <span v-else>
+          Cross-Remote Unlocked
+        </span>
+      </button>
+
       <!-- Compare Selection Pill Button -->
       <div v-if="explorerStore.compareSelection.length > 0" class="flex items-center gap-1.5 bg-carbon-950 p-1 rounded-xl border border-carbon-700">
         <button
@@ -97,12 +120,16 @@ defineProps<{
   isSwapped: boolean
   loading: boolean
   activeProfileId?: string
+  isGlobalScopeLockEnabled?: boolean
+  isRemoteLocked?: boolean
+  scopedRemoteName?: string
 }>()
 
 defineEmits<{
   (e: 'swapPanes'): void
   (e: 'refreshAll'): void
   (e: 'openCompare'): void
+  (e: 'toggleScopeLock'): void
 }>()
 
 const explorerStore = useExplorerStore()
