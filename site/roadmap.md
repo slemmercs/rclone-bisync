@@ -11,26 +11,26 @@ Bisync Hub is built through test-driven micro-iterations (>80% test coverage tar
 
 | Status | Focus Area | Key Deliverables |
 | :--- | :--- | :--- |
-| **In Progress** | **Homelab Edge Security & OTel** | Trusted reverse proxy headers, forward-auth support, and OpenTelemetry (OTLP) metrics/traces. |
-| **Up Next** | **Remote Mount & Storage Pooling** | Self-healing FUSE/WinFsp mount lifecycle manager and stacked multi-cloud storage (`union` + `chunker` + `crypt`). |
-| **Exploring** | **Distributed & Zero-Knowledge Sync** | Multi-node peer state coordination and end-to-end encrypted fleet telemetry. |
-| **Shipped** | **Core v1.0 Foundation (`beta.1`–`beta.27`)** | FSM queue orchestrator, 4-analyzer conflict engine, cryptographic audit ledger, native MCP server, and embedded Vue 3 cockpit. |
+| **In Progress** | **Onboarding, Alerts & Reliability** | Watchdog dead-man's-switch pings (#204), CI headless Chrome smoke test (#206), guided canary onboarding (#138), Apprise/webhook alerts (#192), and read-only quota bars (#102). |
+| **Up Next** | **Async Transfers & Homelab Ops** | Official multi-arch Docker/GHCR stack (#99), encrypted backup/restore archive (#145), and unified async RC transfer & job dock with shared `pathguard` (#137). |
+| **Deferred** | **Edge Auth, OTel & One-Way Modes** | Full `X-Forwarded-*` normalization, `AUTH_MODE` gateways, and OTel/OTLP (ADR-020); scheduled `one_way_copy` backup mode (#135). |
+| **Shipped** | **Core v1.0 Foundation (`beta.1`–`beta.27`)** | FSM queue orchestrator, 4-analyzer conflict engine, cryptographic audit ledger, `TRUSTED_PROXIES` actor attribution, native MCP server, and embedded Vue 3 cockpit. |
 
 ---
 
 ## 🟡 Near-Term Strategic Priorities
 
-### 1. Homelab Reverse Proxy Hardening & OpenTelemetry (OTel)
-Harden production homelab deployments exposed behind reverse proxies while adding industry-standard observability:
-* **Proxy-Aware Networking:** Configurable trusted CIDR subnets with normalization for `X-Forwarded-For`, `X-Real-IP`, and `X-Forwarded-Proto`.
-* **Edge Authentication:** Built-in HTTP Basic Auth and forward-auth middleware compatibility for Traefik, Caddy, and Nginx.
-* **Native OTel / OTLP Export:** Expose sync duration histograms, transferred byte counters, lock wait times, and daemon health metrics to Prometheus, Grafana, or Jaeger.
+### 1. Homelab Reliability, Onboarding & Alerting
+Remove silent-failure traps and streamline first-run Linux setup without enterprise bloat:
+* **Watchdog & Outbound Alerts:** Wire `WATCHDOG_PING_URL` dead-man's-switch pings (#204) and add generic HTTP webhook / Apprise-compatible notifications (#192).
+* **Guided First Run:** Automated directory pre-flight, 1-click `RCLONE_TEST` canary seeding, and dry-run baseline approval (#138).
+* **Visibility & Safety Nets:** Read-only storage quota bars (#102 Part A), CI headless Chrome smoke testing (#206), and MCP protocol/confirmation-gate suite (#191).
 
-### 2. Remote Mount Lifecycle Manager & Pooled Storage (`internal/mount`)
-Transform fragile OS mounts into self-healing virtual storage endpoints:
-* **Lifecycle Daemon (Stage A):** Pure-Go supervisor managing `rclone mount` processes on Linux (FUSE) and Windows (WinFsp) with automated health probes and clean unmount handling.
-* **Pooled Storage Engine (Stage B):** Provision stacked multi-cloud topologies (`union` + `chunker` + `crypt`) directly via the Rclone RC API.
-* *Design Reference:* [Remote Mount Manager Design Specification](https://github.com/slemmercs/rclone-bisync/blob/main/docs/design/remote_mount_manager_design_specification.md)
+### 2. Async Transfers, Packaging & Portability
+* **Unified Async Transfer & Job Dock (#137):** Run ad-hoc Explorer copy/move/sync operations via `_async` Rclone RC jobs with persisted job state and shared bidirectional `pathguard` checks.
+* **Official Container Stack (#99) & Encrypted Backups (#145):** Multi-arch Docker/GHCR stack (`PUID`/`PGID`) and single-file encrypted `backup`/`restore` archives (Argon2id + AES-256-GCM + SHA-256 manifest).
+
+> *Note on VFS Mounts & Local Watchers:* Standalone FUSE VFS mount management (#140) and `fsnotify` watching (#139) were intentionally closed as `not planned` to keep Bisync Hub focused on rock-solid, predictable `rclone bisync` workflows.
 
 ---
 
