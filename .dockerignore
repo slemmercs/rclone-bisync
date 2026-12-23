@@ -11,7 +11,16 @@ dist
 *.log
 *.tmp
 .env
+**/*.env
 deploy/docker/.env
 deploy/docker/config
 deploy/docker/data
 deploy/docker/traefik/certs
+*.pem
+*.key
+*.crt
+*.db
+*.db-wal
+*.db-shm
+rclone.conf
+**/rclone.conf

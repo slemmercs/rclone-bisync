@@ -22,6 +22,38 @@ export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-/config}"
 export RCLONE_CONFIG
 export BISYNC_HEADLESS="${BISYNC_HEADLESS:-true}"
 
+# --- 0. Validate numeric PUID/PGID and guard against control characters ---
+if ! [[ "${PUID}" =~ ^[0-9]+$ ]] || ! [[ "${PGID}" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: PUID and PGID must be non-negative integers (got PUID='${PUID}' PGID='${PGID}')." >&2
+    exit 1
+fi
+if [ "${PUID}" -eq 0 ]; then
+    echo "WARN: Running with PUID=0 (root) is discouraged; set a non-root UID/GID."
+fi
+
+reject_newlines() {
+    local name="$1"
+    local val="${2-}"
+    case "${val}" in
+        *$'\n'*|*$'\r'*)
+            echo "ERROR: ${name} must not contain newline or carriage-return characters." >&2
+            exit 1
+            ;;
+    esac
+}
+
+reject_newlines "RC_HOST" "${RC_HOST}"
+reject_newlines "RC_PORT" "${RC_PORT}"
+reject_newlines "RC_USER" "${RC_USER}"
+reject_newlines "RC_PASS" "${RC_PASS:-}"
+reject_newlines "DASHBOARD_HOST" "${DASHBOARD_HOST}"
+reject_newlines "DASHBOARD_PORT" "${DASHBOARD_PORT}"
+reject_newlines "MCP_PORT" "${MCP_PORT}"
+
+if [ "${DASHBOARD_HOST}" = "0.0.0.0" ] && [ -z "${DASHBOARD_API_KEY:-}" ]; then
+    echo "WARN: DASHBOARD_API_KEY is empty while DASHBOARD_HOST=0.0.0.0. Keep port 8080 bound to 127.0.0.1 or set DASHBOARD_API_KEY."
+fi
+
 # --- 1. Configure runtime group/user matching PUID:PGID ---
 if ! getent group "${PGID}" >/dev/null 2>&1; then
     groupadd --gid "${PGID}" bisync
@@ -30,27 +62,47 @@ if ! getent passwd "${PUID}" >/dev/null 2>&1; then
     useradd --uid "${PUID}" --gid "${PGID}" --home-dir "${HUB_DIR}" --no-create-home --shell /usr/sbin/nologin bisync
 fi
 
-# --- 2. Ensure directories exist with NAS/ACL-safe permissions ---
+# --- 2. Ensure directories exist with NAS/ACL-safe, symlink-safe permissions ---
 mkdir -p "${RCLONE_DIR}" "${HUB_DIR}" "${HUB_DIR}/logs" /data 2>/dev/null || true
 
-if ! chown "${PUID}:${PGID}" "${HUB_DIR}" "${HUB_DIR}/logs" 2>/dev/null; then
-    echo "WARN: chown on ${HUB_DIR} skipped (filesystem ACLs or read-only mount active)"
-fi
-if ! chmod 0700 "${HUB_DIR}" "${HUB_DIR}/logs" 2>/dev/null; then
-    echo "WARN: chmod 0700 on ${HUB_DIR} skipped (filesystem ACLs active, e.g. TrueNAS ZFS aclmode=restricted or Synology ACL)"
-fi
+safe_dir_perms() {
+    local dir="$1"
+    local mode="$2"
+    if [ -L "${dir}" ]; then
+        echo "ERROR: Refusing to modify symlink directory ${dir} as root." >&2
+        exit 1
+    fi
+    if [ ! -d "${dir}" ]; then
+        return 0
+    fi
+    if ! chown "${PUID}:${PGID}" "${dir}" 2>/dev/null; then
+        echo "WARN: chown on ${dir} skipped (filesystem ACLs or read-only mount active)"
+    fi
+    if ! chmod "${mode}" "${dir}" 2>/dev/null; then
+        echo "WARN: chmod ${mode} on ${dir} skipped (filesystem ACLs active, e.g. TrueNAS ZFS aclmode=restricted or Synology ACL)"
+    fi
+}
 
+safe_dir_perms "${HUB_DIR}" 0700
+safe_dir_perms "${HUB_DIR}/logs" 0700
+
+if [ -L "${RCLONE_DIR}" ]; then
+    echo "ERROR: Refusing to use symlink directory ${RCLONE_DIR}." >&2
+    exit 1
+fi
 if [ -d "${RCLONE_DIR}" ]; then
     if [ ! -w "${RCLONE_DIR}" ]; then
         echo "WARN: ${RCLONE_DIR} is NOT writable! OAuth token refresh (Google Drive/OneDrive/Dropbox) requires a read-write (:rw) local mount."
     else
-        chown "${PUID}:${PGID}" "${RCLONE_DIR}" 2>/dev/null || echo "WARN: chown on ${RCLONE_DIR} skipped (filesystem ACLs active)"
-        chmod 0700 "${RCLONE_DIR}" 2>/dev/null || echo "WARN: chmod 0700 on ${RCLONE_DIR} skipped (filesystem ACLs active)"
+        safe_dir_perms "${RCLONE_DIR}" 0700
     fi
 fi
 
-# --- 3. Guard against Windows SMB UTF-8 BOM / CRLF in rclone.conf ---
-if [ -f "${RCLONE_CONFIG}" ]; then
+# --- 3. Guard against Windows SMB UTF-8 BOM / CRLF in rclone.conf (no symlinks) ---
+if [ -L "${RCLONE_CONFIG}" ]; then
+    echo "ERROR: Refusing to modify symlink ${RCLONE_CONFIG} as root." >&2
+    exit 1
+elif [ -f "${RCLONE_CONFIG}" ]; then
     if [ -w "${RCLONE_CONFIG}" ]; then
         if head -c 3 "${RCLONE_CONFIG}" | grep -q $'\xef\xbb\xbf'; then
             echo "WARN: Stripping UTF-8 BOM from ${RCLONE_CONFIG}"
@@ -60,16 +112,22 @@ if [ -f "${RCLONE_CONFIG}" ]; then
             echo "WARN: Normalizing CRLF line endings to LF in ${RCLONE_CONFIG}"
             sed -i 's/\r$//' "${RCLONE_CONFIG}" || echo "WARN: failed to normalize CRLF in ${RCLONE_CONFIG}"
         fi
-        chown "${PUID}:${PGID}" "${RCLONE_CONFIG}" 2>/dev/null || true
+        chown -h "${PUID}:${PGID}" "${RCLONE_CONFIG}" 2>/dev/null || true
         chmod 0600 "${RCLONE_CONFIG}" 2>/dev/null || echo "WARN: chmod 0600 on ${RCLONE_CONFIG} skipped (filesystem ACLs active)"
     else
         echo "WARN: ${RCLONE_CONFIG} is read-only; OAuth token refresh and CRLF/BOM normalization skipped."
     fi
 fi
 
-# --- 4. Ensure bisync.env exists with sane container defaults ---
+# --- 4. Ensure bisync.env exists with strict 0600 mode (no TOCTOU window, no symlinks) ---
+if [ -L "${ENV_FILE}" ]; then
+    echo "ERROR: Refusing to use symlink ${ENV_FILE}." >&2
+    exit 1
+fi
 if [ ! -f "${ENV_FILE}" ] && [ -w "${HUB_DIR}" ]; then
-    cat >"${ENV_FILE}" <<EOF
+    (
+        umask 077
+        cat >"${ENV_FILE}" <<EOF
 RC_URL=http://${RC_HOST}:${RC_PORT}
 RC_USER=${RC_USER}
 RC_PASS=${RC_PASS:-}
@@ -77,8 +135,8 @@ DASHBOARD_HOST=${DASHBOARD_HOST}
 DASHBOARD_PORT=${DASHBOARD_PORT}
 MCP_PORT=${MCP_PORT}
 EOF
-    chown "${PUID}:${PGID}" "${ENV_FILE}" 2>/dev/null || true
-    chmod 0600 "${ENV_FILE}" 2>/dev/null || true
+    )
+    chown -h "${PUID}:${PGID}" "${ENV_FILE}" 2>/dev/null || true
 fi
 
 # --- 5. Determine command arguments ---
@@ -130,15 +188,26 @@ shutdown() {
 
 trap shutdown TERM INT
 
+RCLONE_RC_PASS="${RC_PASS}" \
 gosu "${PUID}:${PGID}" /usr/local/bin/rclone rcd \
     --rc-addr "${RC_HOST}:${RC_PORT}" \
     --rc-user "${RC_USER}" \
-    --rc-pass "${RC_PASS}" \
     --config "${RCLONE_CONFIG}" \
     --rc-no-auth=false \
     --rc-serve=false \
     --log-level "${RCLONE_LOG_LEVEL:-NOTICE}" &
 RCD_PID=$!
+
+# Escape backslashes and double quotes for curl -K config syntax (avoids credentials in /proc/<pid>/cmdline)
+curl_escape() {
+    local s="$1"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    printf '%s' "${s}"
+}
+
+CURL_RC_USER="$(curl_escape "${RC_USER}")"
+CURL_RC_PASS="$(curl_escape "${RC_PASS}")"
 
 # Wait up to 15s for rclone rcd loopback listener
 for _ in $(seq 1 30); do
@@ -146,7 +215,7 @@ for _ in $(seq 1 30); do
         echo "ERROR: rclone rcd exited unexpectedly during startup." >&2
         exit 1
     fi
-    if curl -fsS -u "${RC_USER}:${RC_PASS}" -X POST "http://${RC_HOST}:${RC_PORT}/rc/noop" >/dev/null 2>&1; then
+    if printf 'user = "%s:%s"\n' "${CURL_RC_USER}" "${CURL_RC_PASS}" | curl -fsS -K - -X POST "http://${RC_HOST}:${RC_PORT}/rc/noop" >/dev/null 2>&1; then
         break
     fi
     sleep 0.5

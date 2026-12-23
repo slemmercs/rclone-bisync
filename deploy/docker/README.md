@@ -90,7 +90,9 @@ openssl req -x509 -nodes -days 825 -newkey rsa:2048 \
   -addext "subjectAltName=DNS:bisync.local,DNS:localhost,IP:127.0.0.1"
 ```
 
-### 2. Create `traefik/dynamic.yml`
+### 2. Create `traefik/dynamic.yml` (`chmod 0600`)
+
+`docker-compose.traefik.yml` does **not** mount `/var/run/docker.sock` and does **not** put `DASHBOARD_API_KEY` in container labels. Routing, TLS, Basic Auth, and upstream `X-API-Key` injection all live in a private `dynamic.yml` file:
 
 ```yaml
 tls:
@@ -102,6 +104,39 @@ tls:
       defaultCertificate:
         certFile: /certs/bisync.crt
         keyFile: /certs/bisync.key
+
+http:
+  routers:
+    bisync:
+      rule: "Host(`bisync.local`)"
+      entryPoints:
+        - websecure
+      tls: {}
+      middlewares:
+        - bisync-auth
+        - bisync-apikey
+      service: bisync
+  middlewares:
+    bisync-auth:
+      basicAuth:
+        # Generate with: htpasswd -nB admin
+        users:
+          - "admin:$2y$05$replace-with-bcrypt-hash"
+    bisync-apikey:
+      headers:
+        customRequestHeaders:
+          X-API-Key: "replace-with-same-value-as-DASHBOARD_API_KEY"
+  services:
+    bisync:
+      loadBalancer:
+        servers:
+          - url: "http://bisync-hub:8080"
+```
+
+Lock down permissions:
+
+```bash
+chmod 0600 traefik/dynamic.yml traefik/certs/bisync.key
 ```
 
 ### 3. Configure `.env`
@@ -110,16 +145,15 @@ In addition to `RC_PASS`, set:
 
 ```env
 PUBLIC_HOST=bisync.local
-DASHBOARD_API_KEY=replace-with-openssl-rand-hex-32
-# Generate with: htpasswd -nB admin  (escape '$' as '$$' inside .env/Compose)
-TRAEFIK_BASIC_AUTH=admin:$$2y$$05$$replace-with-bcrypt-hash
+DASHBOARD_API_KEY=replace-with-same-value-as-in-dynamic-yml
 ```
 
 ### 4. How `X-API-Key` & Host Validation Work
 
 - **`DASHBOARD_API_KEY` header:** When `DASHBOARD_API_KEY` is set, `bisync-hub` requires **either** `X-API-Key: <key>` **or** `Authorization: Bearer <key>` on every `/api/*` request (verified in constant time).
 - **Direct loopback healthcheck exemption:** `GET /api/health` from `127.0.0.1` / `::1` **without** `X-Forwarded-For`, `X-Real-IP`, or `Forwarded` headers remains exempt so Docker's `HEALTHCHECK` passes without the key.
-- **Avoid double-auth prompts in browsers:** Because browsers cannot automatically attach `X-API-Key` to UI requests, `docker-compose.traefik.yml` terminates user authentication at Traefik (`basicauth` middleware — or swap in Authelia/Authentik `forwardauth`) and then injects `X-API-Key: ${DASHBOARD_API_KEY}` upstream via `headers.customrequestheaders.X-API-Key`.
+- **Avoid double-auth prompts in browsers:** Because browsers cannot automatically attach `X-API-Key` to UI requests, `traefik/dynamic.yml` terminates user authentication at Traefik (`basicAuth` middleware — or swap in Authelia/Authentik `forwardAuth`) and then injects `X-API-Key` upstream via `customRequestHeaders`.
+- **No Docker socket / no secret labels:** Traefik runs with zero `/var/run/docker.sock` access and `DASHBOARD_API_KEY` never appears in `docker inspect` container labels.
 - **Host / Origin allowlist:** `bisync-hub` allows `localhost`, `*.local`, `*.lan`, private RFC1918 IPs, and Tailscale `100.64.0.0/10` automatically. For any other reverse-proxy domain (e.g., `bisync.home.arpa` or `bisync.example.com`), set `PUBLIC_HOST` or comma-separated `ALLOWED_HOSTS` (supports `*.domain` wildcards).
 - **Do not** expose `bisync-hub` port `8080` directly on the host when Traefik is injecting `X-API-Key` behind Basic Auth; keep `bisync-hub` solely on the `bisync-proxy` Docker network.
 

@@ -2,10 +2,12 @@
 
 ARG GO_VERSION=1.26
 ARG RCLONE_VERSION=v1.76.1
+ARG RCLONE_SHA256_AMD64=76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31
+ARG RCLONE_SHA256_ARM64=3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698
 ARG APP_VERSION=dev
 
 # --- Stage 1: Static Go Build (embedded dashboard/frontend/dist) ---
-FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-trixie AS builder
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-trixie@sha256:b2c8c53becd3d01a624909c470eb30447fd04bbdd6785b24dfc6ec9842f73045 AS builder
 
 ARG TARGETOS
 ARG TARGETARCH
@@ -22,11 +24,13 @@ RUN CGO_ENABLED=0 GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH:-amd64}" \
     go build -trimpath -ldflags="-s -w -X main.Version=${APP_VERSION}" \
     -o /out/bisync-hub .
 
-# --- Stage 2: Fetch pinned rclone binary for target arch ---
-FROM --platform=$BUILDPLATFORM debian:trixie-slim AS rclone-fetcher
+# --- Stage 2: Fetch pinned & SHA-256 verified rclone binary for target arch ---
+FROM --platform=$BUILDPLATFORM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS rclone-fetcher
 
 ARG TARGETARCH
 ARG RCLONE_VERSION
+ARG RCLONE_SHA256_AMD64
+ARG RCLONE_SHA256_ARM64
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl unzip \
@@ -34,15 +38,21 @@ RUN apt-get update \
 
 RUN set -eux; \
     arch="${TARGETARCH:-amd64}"; \
+    case "${arch}" in \
+        amd64) expected_sha="${RCLONE_SHA256_AMD64}" ;; \
+        arm64) expected_sha="${RCLONE_SHA256_ARM64}" ;; \
+        *) echo "ERROR: Unsupported architecture: ${arch}" >&2; exit 1 ;; \
+    esac; \
     url="https://downloads.rclone.org/${RCLONE_VERSION}/rclone-${RCLONE_VERSION}-linux-${arch}.zip"; \
     curl -fsSL "${url}" -o /tmp/rclone.zip; \
+    echo "${expected_sha}  /tmp/rclone.zip" | sha256sum -c -; \
     unzip -q /tmp/rclone.zip -d /tmp; \
     mv "/tmp/rclone-${RCLONE_VERSION}-linux-${arch}/rclone" /out_rclone; \
     chmod 0755 /out_rclone; \
     rm -rf /tmp/rclone.zip "/tmp/rclone-${RCLONE_VERSION}-linux-${arch}"
 
 # --- Stage 3: Minimal unprivileged runtime (no fuse3) ---
-FROM debian:trixie-slim
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 ARG APP_VERSION
 LABEL org.opencontainers.image.title="Bisync Hub" \
