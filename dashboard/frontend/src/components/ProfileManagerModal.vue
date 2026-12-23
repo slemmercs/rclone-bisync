@@ -10,10 +10,11 @@ import ProfileListTab from './profiles/ProfileListTab.vue'
 import ProfileFormTab from './profiles/ProfileFormTab.vue'
 import ProfileHistoryTab from './profiles/ProfileHistoryTab.vue'
 import ProfileCloneDialog from './profiles/ProfileCloneDialog.vue'
+import ProfileOnboardingStepper from './profiles/ProfileOnboardingStepper.vue'
 
 const props = defineProps<{
   visible: boolean
-  initialTab?: 'list' | 'create' | 'edit' | 'history'
+  initialTab?: 'list' | 'create' | 'edit' | 'history' | 'onboarding'
   initialProfile?: Profile | null
 }>()
 const emit = defineEmits<{ (e: 'update:visible', val: boolean): void; (e: 'open-remote-wizard'): void }>()
@@ -22,7 +23,7 @@ const profilesStore = useProfilesStore()
 const remotesStore = useRemotesStore()
 const profiles = computed(() => profilesStore.profiles)
 
-const activeTab = ref<'list' | 'create' | 'edit' | 'history'>('list')
+const activeTab = ref<'list' | 'create' | 'edit' | 'history' | 'onboarding'>('list')
 const editingProfile = ref<Partial<Profile>>({})
 const formError = ref<string | null>(null)
 
@@ -145,6 +146,12 @@ function openClone(p: Profile) {
   showCloneDialog.value = true
 }
 
+function openOnboarding(p: Profile) {
+  editingProfile.value = p
+  formError.value = null
+  activeTab.value = 'onboarding'
+}
+
 function confirmDelete(p: Profile) {
   profileToDelete.value = p
   showDeleteModal.value = true
@@ -198,9 +205,18 @@ async function handleSaveProfile(p: Partial<Profile>, excludeInput: string) {
   }
 
   try {
-    if (activeTab.value === 'create') await profilesStore.createProfile(p as Profile)
-    else if (p.id) await profilesStore.updateProfile(p.id, p as Profile)
-    activeTab.value = 'list'
+    if (activeTab.value === 'create') {
+      const created = await profilesStore.createProfile(p as Profile)
+      if (created?.id) {
+        editingProfile.value = created
+        activeTab.value = 'onboarding'
+      } else {
+        activeTab.value = 'list'
+      }
+    } else if (p.id) {
+      await profilesStore.updateProfile(p.id, p as Profile)
+      activeTab.value = 'list'
+    }
   } catch (e: any) {
     formError.value = e.message || 'Failed to save'
   }
@@ -244,6 +260,12 @@ async function handleSaveProfile(p: Partial<Profile>, excludeInput: string) {
         >
           <i class="pi pi-history text-xs"></i><span>Version History</span>
         </button>
+        <button
+          v-if="activeTab === 'onboarding'"
+          class="px-3 py-1 rounded-lg text-xs font-semibold bg-electric-blue text-white flex items-center gap-1.5"
+        >
+          <i class="pi pi-compass text-xs"></i><span>Guided Setup</span>
+        </button>
       </div>
 
       <button
@@ -264,6 +286,7 @@ async function handleSaveProfile(p: Partial<Profile>, excludeInput: string) {
       v-if="activeTab === 'list'"
       :profiles="profiles"
       @sync="profilesStore.triggerSync()"
+      @setup="openOnboarding"
       @history="openHistory"
       @clone="openClone"
       @edit="openEdit"
@@ -281,7 +304,15 @@ async function handleSaveProfile(p: Partial<Profile>, excludeInput: string) {
       @rollback="rollbackToVersion"
     />
 
-    <!-- TAB 3: CREATE / EDIT PROFILE FORM -->
+    <!-- TAB 3: GUIDED ONBOARDING -->
+    <ProfileOnboardingStepper
+      v-else-if="activeTab === 'onboarding'"
+      :profile="editingProfile"
+      @back="activeTab = 'list'"
+      @done="activeTab = 'list'"
+    />
+
+    <!-- TAB 4: CREATE / EDIT PROFILE FORM -->
     <ProfileFormTab
       v-else
       :is-create="activeTab === 'create'"

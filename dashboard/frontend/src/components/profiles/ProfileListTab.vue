@@ -9,6 +9,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'sync', p: Profile): void
+  (e: 'setup', p: Profile): void
   (e: 'history', p: Profile): void
   (e: 'clone', p: Profile): void
   (e: 'edit', p: Profile): void
@@ -147,6 +148,14 @@ const profilePipelines = computed(() => {
           title="Trigger profile synchronization"
         >
           <i class="pi pi-play text-[10px]"></i><span>Sync</span>
+        </button>
+        <button
+          type="button"
+          @click="emit('setup', p)"
+          class="px-2.5 py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 rounded-lg text-xs font-mono border border-amber-500/30 cursor-pointer transition"
+          title="Run guided setup & canary onboarding"
+        >
+          Setup
         </button>
         <button
           type="button"

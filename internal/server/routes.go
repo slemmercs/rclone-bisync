@@ -71,6 +71,9 @@ func (s *Server) routes() {
 	s.Mux.HandleFunc("POST /api/profiles/{id}/filters/simulate", s.handleProfileFilterSimulate)
 	s.Mux.HandleFunc("POST /api/filters/simulate", s.handleFilterSimulate)
 	s.Mux.HandleFunc("POST /api/profiles/{id}/resync/preview", s.handleProfileResyncPreview)
+	s.Mux.HandleFunc("GET /api/profiles/{id}/onboarding/preflight", s.handleProfileOnboardingPreflight)
+	s.Mux.HandleFunc("POST /api/profiles/{id}/onboarding/mkdir", s.handleProfileOnboardingMkdir)
+	s.Mux.HandleFunc("POST /api/profiles/{id}/onboarding/seed-canaries", s.handleProfileOnboardingSeedCanaries)
 	// Sync Queue Manager Endpoints
 	s.Mux.HandleFunc("GET /api/queue", s.handleGetQueue)
 	s.Mux.HandleFunc("POST /api/queue/pause", s.handlePauseQueue)
