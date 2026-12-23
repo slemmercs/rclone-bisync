@@ -23,7 +23,7 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
   - **Verification**: YAML syntax validation + `./scripts/check.sh`
 
 ### Track B: `#137` Unified Asynchronous Transfer & Job Dock
-- [ ] Task 5: Phase 0 — Pinned rclone RC spike (`_async`, `_group`, `core/stats`, `job/stop`, `DryRun`)
+- [x] Task 5: Phase 0 — Pinned rclone RC spike (`_async`, `_group`, `core/stats`, `job/stop`, `DryRun`)
   - **Scope**: `docs/roadmap/transfer-rc-spike.md`
   - **Verification**: Documented request/response shapes against pinned rclone version
 
@@ -62,3 +62,4 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
 - 2026-12-23: Completed Task 2 (unprivileged multi-stage `Dockerfile` without `fuse3` + NAS-safe `entrypoint.sh`).
 - 2026-12-23: Completed Task 3 (reference Compose stack, `.env.example`, and NAS/notification `README.md`).
 - 2026-12-23: Completed Task 4 (multi-arch GHCR Buildx + Trivy CI workflow in `.github/workflows/docker.yml`; `./scripts/check.sh` 8/8 passed).
+- 2026-12-23: Completed Task 5 (`docs/roadmap/transfer-rc-spike.md` verified live against pinned `rclone v1.76.1` `rcd`).
