@@ -70,7 +70,7 @@ type TransferPreviewCounts struct {
 
 // TransferDryRunPreview is returned to callers after executing a dry-run preview.
 type TransferDryRunPreview struct {
-	Token           string                `json:"token"`
+	Token           string                `json:"ticket_id"`
 	ExpiresAt       time.Time             `json:"expires_at"`
 	Operation       TransferOperation     `json:"operation"`
 	SrcFs           string                `json:"src_fs"`
@@ -115,7 +115,7 @@ type TransferRequest struct {
 	SrcRemote    string            `json:"src_remote,omitempty"`
 	DstRemote    string            `json:"dst_remote,omitempty"`
 	ExcludeRules []string          `json:"exclude_rules,omitempty"`
-	ConfirmToken string            `json:"confirm_token,omitempty"`
+	ConfirmToken string            `json:"ticket_id,omitempty"`
 	Actor        string            `json:"actor,omitempty"`
 }
 

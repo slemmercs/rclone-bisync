@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
+	"github.com/slemmercs/rclone-bisync/internal/core/pathguard"
 )
 
 // EngineOptionsClient defines the dynamic engine configuration interface for the scheduler.
@@ -85,6 +86,22 @@ func WithMaxQueueWait(d time.Duration) SchedulerOption {
 		if d > 0 {
 			s.maxQueueWait = d
 		}
+	}
+}
+
+// WithPathLockManager configures a shared PathLockManager so profile syncs serialize
+// against overlapping local async transfers (equal, ancestor, or descendant paths).
+func WithPathLockManager(m *pathguard.PathLockManager) SchedulerOption {
+	return func(s *Scheduler) {
+		s.pathLocks = m
+	}
+}
+
+// WithStateChangeHook registers a callback invoked after a profile transitions status
+// (e.g. RUNNING, HEALTHY, SYNC_FAILED, PAUSED) so deferred transfers can wake or fail fast.
+func WithStateChangeHook(fn func(profileID, status string)) SchedulerOption {
+	return func(s *Scheduler) {
+		s.onStateChange = fn
 	}
 }
 

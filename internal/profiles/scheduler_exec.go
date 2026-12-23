@@ -40,6 +40,28 @@ func (s *Scheduler) executeJob(ctx context.Context, item *QueueItem) error {
 	state := prof.State
 	state.Status = StatusRunning
 	_ = s.store.UpdateState(item.ProfileID, state)
+	s.emitStateChange(item.ProfileID, string(state.Status))
+
+	var releasePathLock func()
+	if s.pathLocks != nil && prof.LocalPath != "" {
+		rel, lockErr := s.pathLocks.Acquire(ctx, prof.LocalPath)
+		if lockErr != nil {
+			now := time.Now().UTC()
+			state.ConsecutiveFailures++
+			state.LastError = lockErr.Error()
+			state.LastSync = &now
+			if prof.Safety.FailureThreshold > 0 && state.ConsecutiveFailures >= prof.Safety.FailureThreshold {
+				state.Status = StatusPaused
+			} else {
+				state.Status = StatusSyncFailed
+			}
+			_ = s.store.UpdateState(item.ProfileID, state)
+			s.emitStateChange(item.ProfileID, string(state.Status))
+			return lockErr
+		}
+		releasePathLock = rel
+		defer releasePathLock()
+	}
 
 	startTime := time.Now().UTC()
 	var execErr error
@@ -79,5 +101,15 @@ func (s *Scheduler) executeJob(ctx context.Context, item *QueueItem) error {
 	}
 
 	_ = s.store.UpdateState(item.ProfileID, state)
+	s.emitStateChange(item.ProfileID, string(state.Status))
 	return execErr
+}
+
+func (s *Scheduler) emitStateChange(profileID, status string) {
+	s.mu.RLock()
+	fn := s.onStateChange
+	s.mu.RUnlock()
+	if fn != nil {
+		fn(profileID, status)
+	}
 }

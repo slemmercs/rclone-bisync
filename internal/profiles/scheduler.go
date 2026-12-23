@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
+	"github.com/slemmercs/rclone-bisync/internal/core/pathguard"
 )
 
 var (
@@ -53,6 +54,8 @@ type Scheduler struct {
 	activeJobs      map[string]*QueueItem
 	queue           []*QueueItem
 	notifyCh        chan struct{}
+	pathLocks       *pathguard.PathLockManager
+	onStateChange   func(profileID, status string)
 }
 
 // NewScheduler creates a Scheduler instance with optional engine configuration parameters.

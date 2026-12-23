@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
+	"github.com/slemmercs/rclone-bisync/internal/core/pathguard"
 	"github.com/slemmercs/rclone-bisync/internal/profiles"
 	"github.com/slemmercs/rclone-bisync/internal/services"
 )
@@ -42,6 +43,19 @@ func (c *Container) initProfilesSubsystem(cfg *config.Config) {
 		}
 		return ""
 	}))
+	if c.PathLocks == nil {
+		c.PathLocks = pathguard.NewPathLockManager()
+	}
+	schedOpts = append(schedOpts,
+		profiles.WithPathLockManager(c.PathLocks),
+		profiles.WithStateChangeHook(func(_ string, _ string) {
+			if c.TransferOrchestrator != nil {
+				go func() {
+					_ = c.TransferOrchestrator.CheckDeferredJobs(context.Background())
+				}()
+			}
+		}),
+	)
 	c.ProfileScheduler = profiles.NewScheduler(profStore, c.ProfileExecutor, schedOpts...)
 	c.ProfileService = profiles.NewService(profStore, c.Client, c.ProfileScheduler)
 	if c.TicketManager != nil {

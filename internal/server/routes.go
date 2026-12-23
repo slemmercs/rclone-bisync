@@ -101,6 +101,13 @@ func (s *Server) routes() {
 	s.Mux.HandleFunc("POST /api/core/bwlimit", s.handleSetBandwidthLimit)
 	s.Mux.HandleFunc("GET /api/core/stats", s.handleGetCoreStats)
 
+	// Unified Async Transfer Engine Endpoints (#137)
+	s.Mux.HandleFunc("POST /api/transfers/dry-run", s.handleTransferDryRun)
+	s.Mux.HandleFunc("POST /api/transfers", s.handleCreateTransfer)
+	s.Mux.HandleFunc("GET /api/transfers", s.handleListTransfers)
+	s.Mux.HandleFunc("GET /api/transfers/{id}", s.handleGetTransfer)
+	s.Mux.HandleFunc("POST /api/transfers/{id}/cancel", s.handleCancelTransfer)
+
 	// Static assets & SPA
 	if s.FrontendFS != nil {
 		staticSubFS, err := fs.Sub(s.FrontendFS, "dashboard/frontend")

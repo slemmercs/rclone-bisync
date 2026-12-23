@@ -515,7 +515,12 @@ func (o *Orchestrator) profileByID(id string) (ProfileSnapshot, bool) {
 }
 
 func isFaultState(state string) bool {
-	return state == "REVIEW_REQUIRED" || state == "REQUIRES_RESYNC" || state == "FAULT"
+	switch state {
+	case "REVIEW_REQUIRED", "REQUIRES_RESYNC", "FAULT", "SYNC_FAILED", "PAUSED":
+		return true
+	default:
+		return false
+	}
 }
 
 func (o *Orchestrator) recordAudit(action audit.Action, actor string, details map[string]any) {
