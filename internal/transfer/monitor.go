@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
@@ -21,6 +22,9 @@ func (o *Orchestrator) Close() error {
 		o.lifeCancel()
 	}
 	o.wg.Wait()
+	if o.store == nil {
+		return nil
+	}
 	return o.store.Close()
 }
 
@@ -34,16 +38,26 @@ func (o *Orchestrator) stopRCJob(parent context.Context, rcJobID int) error {
 	return err
 }
 
+const (
+	maxTransientMonitorErrors = 60
+	maxMonitorBackoff         = 5 * time.Second
+)
+
 func (o *Orchestrator) monitorJob(ctx context.Context, jobID string, rcJobID int, rcGroup, rcExecuteID string) {
 	defer o.wg.Done()
 	defer o.releaseResources(jobID)
-	ticker := time.NewTicker(o.pollInterval)
-	defer ticker.Stop()
+	wait := o.pollInterval
+	if wait <= 0 {
+		wait = 500 * time.Millisecond
+	}
+	consecutiveErrs := 0
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 			st, err := o.rc.GetJobStatus(ctx, rcJobID)
 			if err != nil {
 				if errors.Is(err, ErrRCJobNotFound) {
@@ -52,7 +66,24 @@ func (o *Orchestrator) monitorJob(ctx context.Context, jobID string, rcJobID int
 					}
 					return
 				}
+				consecutiveErrs++
+				if consecutiveErrs >= maxTransientMonitorErrors {
+					if job, getErr := o.store.GetJob(context.Background(), jobID); getErr == nil && !job.Status.IsTerminal() {
+						o.failJob(context.Background(), job, "daemon_unreachable", "rclone daemon unreachable while monitoring transfer job")
+					}
+					return
+				}
+				wait *= 2
+				if wait > maxMonitorBackoff {
+					wait = maxMonitorBackoff
+				}
+				timer.Reset(wait)
 				continue
+			}
+			consecutiveErrs = 0
+			wait = o.pollInterval
+			if wait <= 0 {
+				wait = 500 * time.Millisecond
 			}
 			if rcExecuteID != "" && st.ExecuteID != "" && rcExecuteID != st.ExecuteID {
 				if job, getErr := o.store.GetJob(context.Background(), jobID); getErr == nil && !job.Status.IsTerminal() {
@@ -92,6 +123,7 @@ func (o *Orchestrator) monitorJob(ctx context.Context, jobID string, rcJobID int
 				return
 			}
 			_ = o.store.UpdateJob(context.Background(), job)
+			timer.Reset(wait)
 		}
 	}
 }
@@ -171,6 +203,59 @@ func (o *Orchestrator) recordAudit(action audit.Action, actor string, details ma
 	if o.auditFn != nil {
 		o.auditFn(action, actor, details)
 	}
+}
+
+func (o *Orchestrator) Cancel(ctx context.Context, jobID string) (*models.TransferJob, error) {
+	job, err := o.store.GetJob(ctx, jobID)
+	if err != nil {
+		return nil, err
+	}
+	if job.Status.IsTerminal() {
+		return job, nil
+	}
+	o.mu.Lock()
+	cancelFn := o.cancels[jobID]
+	delete(o.cancels, jobID)
+	rel := o.heldRel[jobID]
+	delete(o.heldRel, jobID)
+	o.mu.Unlock()
+	if cancelFn != nil {
+		cancelFn()
+	}
+	if job.RCJobID > 0 {
+		if err := o.stopRCJob(ctx, job.RCJobID); err != nil {
+			return job, fmt.Errorf("stop rclone job %d: %w", job.RCJobID, err)
+		}
+	}
+	if rel != nil {
+		rel()
+	}
+	now := o.nowFn().UTC()
+	job.Status = models.TransferStatusCancelled
+	job.CompletedAt = &now
+	job.UpdatedAt = now
+	if err := o.store.UpdateJob(ctx, job); err != nil {
+		if errors.Is(err, ErrJobNotFound) {
+			if latest, getErr := o.store.GetJob(ctx, jobID); getErr == nil && latest.Status.IsTerminal() {
+				return latest, nil
+			}
+		}
+		return nil, err
+	}
+	o.recordAudit(audit.ActionTransferCancelled, job.Actor, map[string]any{"job_id": job.ID, "operation": job.Operation})
+	return job, nil
+}
+
+func (o *Orchestrator) GetJob(ctx context.Context, jobID string) (*models.TransferJob, error) {
+	return o.store.GetJob(ctx, jobID)
+}
+
+func (o *Orchestrator) ListJobs(ctx context.Context, statuses []models.TransferStatus, limit int) ([]models.TransferJob, error) {
+	return o.store.ListJobs(ctx, statuses, limit)
+}
+
+func (o *Orchestrator) PruneTerminal(ctx context.Context) (int64, error) {
+	return o.store.PruneTerminal(ctx, o.jobRetention, o.nowFn().UTC())
 }
 
 func newJobID(prefix string) (string, error) {

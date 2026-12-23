@@ -123,6 +123,12 @@ func (o *Orchestrator) DryRun(ctx context.Context, req models.TransferRequest) (
 	if err != nil {
 		return nil, err
 	}
+	finished := false
+	defer func() {
+		if !finished {
+			_ = o.stopRCJob(ctx, start.JobID)
+		}
+	}()
 	pollCtx, cancel := context.WithTimeout(ctx, o.dryRunTimeout)
 	defer cancel()
 	ticker := time.NewTicker(o.pollInterval)
@@ -131,12 +137,12 @@ func (o *Orchestrator) DryRun(ctx context.Context, req models.TransferRequest) (
 		st, err := o.rc.GetJobStatus(pollCtx, start.JobID)
 		if err != nil {
 			if pollCtx.Err() != nil {
-				_ = o.stopRCJob(ctx, start.JobID)
 				return nil, pollCtx.Err()
 			}
 			return nil, err
 		}
 		if st.Finished {
+			finished = true
 			if !st.Success {
 				if st.Error == "" {
 					st.Error = "dry-run failed"
@@ -147,7 +153,6 @@ func (o *Orchestrator) DryRun(ctx context.Context, req models.TransferRequest) (
 		}
 		select {
 		case <-pollCtx.Done():
-			_ = o.stopRCJob(ctx, start.JobID)
 			return nil, pollCtx.Err()
 		case <-ticker.C:
 		}
@@ -238,6 +243,7 @@ func (o *Orchestrator) CheckDeferredJobs(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var errs []error
 	now := o.nowFn().UTC()
 	for i := range jobs {
 		job := jobs[i]
@@ -265,9 +271,11 @@ func (o *Orchestrator) CheckDeferredJobs(ctx context.Context) error {
 			SrcRemote: job.SrcRemote, DstRemote: job.DstRemote,
 			ExcludeRules: job.ExcludeRules, Actor: job.Actor,
 		}
-		_ = o.launchJob(ctx, &job, req)
+		if err := o.launchJob(ctx, &job, req); err != nil {
+			errs = append(errs, fmt.Errorf("launch deferred job %s: %w", job.ID, err))
+		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func (o *Orchestrator) Reconcile(ctx context.Context) error {
@@ -294,54 +302,6 @@ func (o *Orchestrator) Reconcile(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-func (o *Orchestrator) Cancel(ctx context.Context, jobID string) (*models.TransferJob, error) {
-	job, err := o.store.GetJob(ctx, jobID)
-	if err != nil {
-		return nil, err
-	}
-	if job.Status.IsTerminal() {
-		return job, nil
-	}
-	o.mu.Lock()
-	cancelFn := o.cancels[jobID]
-	delete(o.cancels, jobID)
-	rel := o.heldRel[jobID]
-	delete(o.heldRel, jobID)
-	o.mu.Unlock()
-	if cancelFn != nil {
-		cancelFn()
-	}
-	if job.RCJobID > 0 {
-		if err := o.stopRCJob(ctx, job.RCJobID); err != nil {
-			return job, fmt.Errorf("stop rclone job %d: %w", job.RCJobID, err)
-		}
-	}
-	if rel != nil {
-		rel()
-	}
-	now := o.nowFn().UTC()
-	job.Status = models.TransferStatusCancelled
-	job.CompletedAt = &now
-	job.UpdatedAt = now
-	if err := o.store.UpdateJob(ctx, job); err != nil {
-		return nil, err
-	}
-	o.recordAudit(audit.ActionTransferCancelled, job.Actor, map[string]any{"job_id": job.ID, "operation": job.Operation})
-	return job, nil
-}
-
-func (o *Orchestrator) GetJob(ctx context.Context, jobID string) (*models.TransferJob, error) {
-	return o.store.GetJob(ctx, jobID)
-}
-
-func (o *Orchestrator) ListJobs(ctx context.Context, statuses []models.TransferStatus, limit int) ([]models.TransferJob, error) {
-	return o.store.ListJobs(ctx, statuses, limit)
-}
-
-func (o *Orchestrator) PruneTerminal(ctx context.Context) (int64, error) {
-	return o.store.PruneTerminal(ctx, o.jobRetention, o.nowFn().UTC())
 }
 
 func (o *Orchestrator) launchJob(ctx context.Context, job *models.TransferJob, req models.TransferRequest) error {
@@ -374,6 +334,7 @@ func (o *Orchestrator) launchJob(ctx context.Context, job *models.TransferJob, r
 	if err := o.store.UpdateJob(context.WithoutCancel(ctx), job); err != nil {
 		_ = o.stopRCJob(ctx, start.JobID)
 		rel()
+		o.failJob(context.WithoutCancel(ctx), job, "store_update_failed", err.Error())
 		return err
 	}
 	o.recordAudit(audit.ActionTransferStarted, job.Actor, map[string]any{

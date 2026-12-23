@@ -4,6 +4,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/models"
@@ -73,6 +77,39 @@ func scanJob(row rowScanner) (*models.TransferJob, error) {
 	job.CompletedAt = completedAt
 	job.DeferralDeadline = deferralDeadline
 	return &job, nil
+}
+
+func prepareDBFile(cleanPath string) error {
+	if _, err := os.Stat(cleanPath); err == nil {
+		if err := os.Chmod(cleanPath, 0o600); err != nil {
+			return fmt.Errorf("chmod transfer db %s: %w", cleanPath, err)
+		}
+		return nil
+	} else if os.IsNotExist(err) {
+		f, err := os.OpenFile(cleanPath, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- cleanPath is operator-configured transfer SQLite database path
+		if err != nil {
+			return fmt.Errorf("create transfer db %s: %w", cleanPath, err)
+		}
+		_ = f.Close()
+	}
+	return nil
+}
+
+func buildSQLiteDSN(dbPath string) (string, error) {
+	absPath, err := filepath.Abs(dbPath)
+	if err != nil {
+		return "", fmt.Errorf("abs path %q: %w", dbPath, err)
+	}
+	slashPath := filepath.ToSlash(absPath)
+	if !strings.HasPrefix(slashPath, "/") {
+		slashPath = "/" + slashPath
+	}
+	q := url.Values{}
+	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "journal_mode(WAL)")
+	q.Add("_pragma", "synchronous(FULL)")
+	q.Add("_txlock", "immediate")
+	return (&url.URL{Scheme: "file", Path: slashPath, RawQuery: q.Encode()}).String(), nil
 }
 
 func formatNullableTime(t *time.Time) sql.NullString {

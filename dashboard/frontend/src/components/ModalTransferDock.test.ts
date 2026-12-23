@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import ModalTransferDock from './ModalTransferDock.vue'
 import { useTransfersStore } from '../stores/transfers'
+import { useProfilesStore } from '../stores/profiles'
 import { api } from '../api/client'
 
 vi.mock('../api/client', () => ({
@@ -97,5 +98,45 @@ describe('ModalTransferDock.vue', () => {
 
     resolveCancel({ id: 'xfer-cancel-me', status: 'cancelled' })
     await Promise.resolve()
+  })
+
+  it('resolves blocking_profile_id to friendly profile name with raw ID fallback', () => {
+    const store = useTransfersStore()
+    const profilesStore = useProfilesStore()
+    profilesStore.profiles = [{ id: 'prof_sandbox', name: 'Sandbox Primary Sync' } as any]
+    store.isDockOpen = true
+    store.jobs = [
+      {
+        id: 'xfer-blocked-known',
+        operation: 'copy',
+        status: 'waiting_for_sync',
+        blocking_profile_id: 'prof_sandbox',
+        src_fs: 'src:',
+        dst_fs: 'dst:',
+        rc_group: 'grp-3',
+        stats: { transfers: 0, total_transfers: 0 } as any,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      {
+        id: 'xfer-blocked-unknown',
+        operation: 'copy',
+        status: 'waiting_for_sync',
+        blocking_profile_id: 'prof_deleted',
+        src_fs: 'src:',
+        dst_fs: 'dst:',
+        rc_group: 'grp-4',
+        stats: { transfers: 0, total_transfers: 0 } as any,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ]
+
+    const wrapper = mount(ModalTransferDock, {
+      global: { stubs: { Dialog: DialogStub } },
+    })
+
+    expect(wrapper.text()).toContain('blocked by Sandbox Primary Sync')
+    expect(wrapper.text()).toContain('blocked by prof_deleted')
   })
 })

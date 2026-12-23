@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,12 +51,8 @@ func OpenStore(dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("create transfer db dir %s: %w", dir, err)
 	}
 	cleanPath := filepath.Clean(dbPath)
-	if _, err := os.Stat(cleanPath); err == nil {
-		_ = os.Chmod(cleanPath, 0o600)
-	} else if os.IsNotExist(err) {
-		if f, err := os.OpenFile(cleanPath, os.O_CREATE|os.O_RDWR, 0o600); err == nil { // #nosec G304 -- cleanPath is operator-configured transfer SQLite database path
-			_ = f.Close()
-		}
+	if err := prepareDBFile(cleanPath); err != nil {
+		return nil, err
 	}
 	dsn, err := buildSQLiteDSN(cleanPath)
 	if err != nil {
@@ -88,23 +83,6 @@ func (s *Store) Close() error {
 		return nil
 	}
 	return s.db.Close()
-}
-
-func buildSQLiteDSN(dbPath string) (string, error) {
-	absPath, err := filepath.Abs(dbPath)
-	if err != nil {
-		return "", fmt.Errorf("abs path %q: %w", dbPath, err)
-	}
-	slashPath := filepath.ToSlash(absPath)
-	if !strings.HasPrefix(slashPath, "/") {
-		slashPath = "/" + slashPath
-	}
-	q := url.Values{}
-	q.Add("_pragma", "busy_timeout(5000)")
-	q.Add("_pragma", "journal_mode(WAL)")
-	q.Add("_pragma", "synchronous(FULL)")
-	q.Add("_txlock", "immediate")
-	return (&url.URL{Scheme: "file", Path: slashPath, RawQuery: q.Encode()}).String(), nil
 }
 
 func (s *Store) migrate(ctx context.Context) error {

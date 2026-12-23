@@ -142,16 +142,70 @@ describe('useTransfersStore', () => {
     expect(store.isPreviewModalOpen).toBe(false)
   })
 
-  it('starts and stops polling cleanly', () => {
+  it('starts and stops polling cleanly', async () => {
     vi.useFakeTimers()
     vi.mocked(api.get).mockResolvedValue({ jobs: [] })
     const store = useTransfersStore()
     store.startPolling(1000)
     expect(api.get).toHaveBeenCalledTimes(1)
-    vi.advanceTimersByTime(3000)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.get).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(2000)
     expect(api.get).toHaveBeenCalledTimes(4)
     store.stopPolling()
-    vi.advanceTimersByTime(3000)
+    await vi.advanceTimersByTimeAsync(3000)
     expect(api.get).toHaveBeenCalledTimes(4)
+  })
+
+  it('skips overlapping poll ticks while a fetch is in flight', async () => {
+    vi.useFakeTimers()
+    let resolveFirst!: (val: any) => void
+    vi.mocked(api.get).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveFirst = resolve })
+    )
+    const store = useTransfersStore()
+    store.startPolling(1000)
+    expect(api.get).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(api.get).toHaveBeenCalledTimes(1)
+    resolveFirst({ jobs: [] })
+    await Promise.resolve()
+    store.stopPolling()
+  })
+
+  it.each([401, 403])('stops polling on %i response', async (status) => {
+    vi.useFakeTimers()
+    vi.mocked(api.get).mockRejectedValue({ status, message: `HTTP ${status}` })
+    const store = useTransfersStore()
+    store.startPolling(1000)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(api.get).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(api.get).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects duplicate concurrent confirmDryRun submissions', async () => {
+    let resolvePost!: (val: any) => void
+    vi.mocked(api.post).mockImplementationOnce(
+      () => new Promise((resolve) => { resolvePost = resolve })
+    )
+    vi.mocked(api.get).mockResolvedValue({ jobs: [] })
+    const store = useTransfersStore()
+    store.pendingRequest = { operation: 'sync', src_fs: '/a', dst_fs: 'remote:b' }
+    store.dryRunPreview = {
+      ticket_id: 'tok-1',
+      expires_at: '2026-12-23T00:00:00Z',
+      operation: 'sync',
+      src_fs: '/a',
+      dst_fs: 'remote:b',
+      counts: { total_bytes: 0, total_transfers: 0, deletes: 0, deleted_dirs: 0, renames: 0, server_side_moves: 0, listed: 0 },
+      stats: { bytes: 0, total_bytes: 0, transfers: 0, total_transfers: 0, checks: 0, total_checks: 0, deletes: 0, deleted_dirs: 0, listed: 0, renames: 0, server_side_copies: 0, server_side_moves: 0, server_side_move_bytes: 0, errors: 0, fatal_error: false, retry_error: false, speed: 0 },
+    }
+    const first = store.confirmDryRun()
+    await expect(store.confirmDryRun()).rejects.toThrow(/already in progress/i)
+    expect(api.post).toHaveBeenCalledTimes(1)
+    resolvePost({ id: 'xfer-1', status: 'running' })
+    await first
   })
 })

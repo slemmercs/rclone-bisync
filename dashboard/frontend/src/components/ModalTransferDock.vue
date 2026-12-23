@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import Dialog from 'primevue/dialog'
 import { useTransfersStore } from '../stores/transfers'
+import { useProfilesStore } from '../stores/profiles'
 import { isTerminalStatus, type TransferStatus } from '../types/transfer'
 
 const store = useTransfersStore()
+const profilesStore = useProfilesStore()
+
+function profileDisplayName(profileId: string): string {
+  const match = profilesStore.profiles.find((p) => p.id === profileId)
+  return match?.name || profileId
+}
 
 function statusBadgeClass(status: TransferStatus): string {
   switch (status) {
@@ -85,7 +92,7 @@ async function handleCancel(id: string) {
                 {{ job.status }}
               </span>
               <span v-if="job.blocking_profile_id && job.status === 'waiting_for_sync'" class="text-[10px] text-amber-300">
-                blocked by {{ job.blocking_profile_id }}
+                blocked by {{ profileDisplayName(job.blocking_profile_id) }}
               </span>
             </div>
             <div class="font-mono text-[11px] text-slate-300 truncate">

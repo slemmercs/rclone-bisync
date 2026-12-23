@@ -430,6 +430,8 @@ onUnmounted(() => {
         class="flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-semibold transition-colors animate-pulse cursor-pointer"
         :class="safetyAlertDetails.badgeClass"
         :title="safetyAlertDetails.title"
+        :aria-haspopup="safetyAlerts.length > 1 ? 'menu' : undefined"
+        :aria-expanded="safetyAlerts.length > 1 ? safetyMenuOpen : undefined"
       >
         <i :class="safetyAlertDetails.icon"></i>
         <span class="max-w-[200px] truncate">{{ safetyAlertDetails.label }}</span>

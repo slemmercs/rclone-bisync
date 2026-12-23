@@ -113,4 +113,29 @@ describe('useReviewStore (FINDING-FE-08)', () => {
     expect(reviewStore.session).toBeNull()
     expect(fsmStore.currentState).toBe('IDLE')
   })
+
+  it('ignores stale out-of-order fetchActiveReview responses', async () => {
+    const reviewStore = useReviewStore()
+    let resolveFirst!: (val: any) => void
+    let resolveSecond!: (val: any) => void
+
+    vi.spyOn(api, 'get')
+      .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r }))
+      .mockImplementationOnce(() => new Promise((r) => { resolveSecond = r }))
+
+    const first = reviewStore.fetchActiveReview('prof_sandbox')
+    const second = reviewStore.fetchActiveReview('prof_backup')
+
+    resolveSecond({ active: false, session: null })
+    await second
+    expect(reviewStore.session).toBeNull()
+
+    resolveFirst({
+      active: true,
+      session: { id: 'stale-sess', profile_id: 'prof_sandbox', status: 'REVIEWING' },
+    })
+    await first
+
+    expect(reviewStore.session).toBeNull()
+  })
 })

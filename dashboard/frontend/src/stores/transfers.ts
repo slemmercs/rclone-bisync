@@ -46,6 +46,9 @@ export const useTransfersStore = defineStore('transfers', () => {
     } catch (e: any) {
       if (seq !== fetchSeq) return
       error.value = e?.message || 'Failed to fetch transfers'
+      if (e?.status === 401 || e?.status === 403) {
+        stopPolling()
+      }
     } finally {
       if (seq === fetchSeq) {
         loading.value = false
@@ -74,6 +77,9 @@ export const useTransfersStore = defineStore('transfers', () => {
   }
 
   async function confirmDryRun(): Promise<TransferJob> {
+    if (submitting.value) {
+      throw new Error('Transfer submission already in progress')
+    }
     if (!pendingRequest.value || !dryRunPreview.value?.ticket_id) {
       throw new Error('No dry-run preview available to confirm')
     }
@@ -87,6 +93,9 @@ export const useTransfersStore = defineStore('transfers', () => {
   }
 
   async function submitJob(req: TransferRequest): Promise<TransferJob> {
+    if (submitting.value) {
+      throw new Error('Transfer submission already in progress')
+    }
     submitting.value = true
     error.value = null
     try {
@@ -141,6 +150,8 @@ export const useTransfersStore = defineStore('transfers', () => {
     stopPolling()
     void fetchJobs()
     pollTimer = setInterval(() => {
+      if (loading.value) return
+      if (typeof document !== 'undefined' && document.hidden) return
       void fetchJobs()
     }, intervalMs)
   }

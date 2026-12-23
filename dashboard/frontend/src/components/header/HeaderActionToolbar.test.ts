@@ -97,10 +97,13 @@ describe('HeaderActionToolbar safety review CTA', () => {
 
     const triggerBtn = wrapper.findAll('button').find((b) => b.text().includes('Safety Reviews (2)'))
     expect(triggerBtn).toBeDefined()
+    expect(triggerBtn!.attributes('aria-haspopup')).toBe('menu')
+    expect(triggerBtn!.attributes('aria-expanded')).toBe('false')
 
     // First click opens dropdown rather than immediately opening the modal
     await triggerBtn!.trigger('click')
     expect(openSpy).not.toHaveBeenCalled()
+    expect(triggerBtn!.attributes('aria-expanded')).toBe('true')
     expect(wrapper.text()).toContain('Pending Safety Reviews')
 
     const deletionsItem = wrapper.findAll('button').find((b) => b.text().includes('Mass Deletions'))

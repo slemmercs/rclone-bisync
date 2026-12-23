@@ -12,6 +12,7 @@ export const useReviewStore = defineStore('review', () => {
   const loading = ref<boolean>(false)
   const applying = ref<boolean>(false)
   const error = ref<string | null>(null)
+  let fetchSeq = 0
 
   const hasActiveReview = computed<boolean>(() => {
     return !!session.value && session.value.status === 'REVIEWING'
@@ -33,6 +34,7 @@ export const useReviewStore = defineStore('review', () => {
   })
 
   async function fetchActiveReview(profileId?: string) {
+    const seq = ++fetchSeq
     loading.value = true
     error.value = null
     const fsmStore = useFSMStore()
@@ -42,6 +44,7 @@ export const useReviewStore = defineStore('review', () => {
         ? `/api/review/session?profile_id=${encodeURIComponent(targetProfileId)}`
         : '/api/review/session'
       const data = await api.get<any>(url)
+      if (seq !== fetchSeq) return
       if (data && data.active && data.session) {
         session.value = data.session
         const sessionProfileId = data.session.profile_id || ''
@@ -57,11 +60,14 @@ export const useReviewStore = defineStore('review', () => {
         }
       }
     } catch (e: any) {
+      if (seq !== fetchSeq) return
       error.value = e.message || 'Error fetching review session'
       // FINDING-FE-08: Retain existing in-memory session on transient network error
       // to preserve operator triage state. Only clear session when server explicitly returns active: false.
     } finally {
-      loading.value = false
+      if (seq === fetchSeq) {
+        loading.value = false
+      }
     }
   }
 
