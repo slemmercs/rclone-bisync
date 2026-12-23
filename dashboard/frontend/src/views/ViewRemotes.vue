@@ -12,6 +12,8 @@ import ModalAuthAudit from '../components/ModalAuthAudit.vue'
 import ModalHasherManager from '../components/ModalHasherManager.vue'
 import ModalCryptWrap from '../components/ModalCryptWrap.vue'
 import ModalRemoteDelete from '../components/ModalRemoteDelete.vue'
+import ModalRemoteCleanup from '../components/remotes/ModalRemoteCleanup.vue'
+import { api } from '../api/client'
 
 const remotesStore = useRemotesStore()
 const profilesStore = useProfilesStore()
@@ -220,6 +222,32 @@ function onRemoteDeleted() {
   deleteDescendants.value = []
 }
 
+const showCleanupModal = ref(false)
+const remoteToCleanup = ref<any | null>(null)
+const cleaningRemote = ref<string | null>(null)
+const cleanupError = ref<string | null>(null)
+
+function openCleanupModal(name: string) {
+  remoteToCleanup.value = remotes.value.find((r: any) => r.name === name) || { name }
+  cleanupError.value = null
+  showCleanupModal.value = true
+}
+
+async function confirmCleanup(name: string) {
+  cleaningRemote.value = name
+  cleanupError.value = null
+  try {
+    await api.post(`/api/remotes/${encodeURIComponent(name)}/cleanup`)
+    showCleanupModal.value = false
+    remoteToCleanup.value = null
+    await remotesStore.fetchRemotes(true)
+  } catch (e: any) {
+    cleanupError.value = e?.message || 'Failed to empty remote trash.'
+  } finally {
+    cleaningRemote.value = null
+  }
+}
+
 onMounted(() => {
   remotesStore.fetchRemotes()
   if (profilesStore.profiles.length === 0) {
@@ -354,7 +382,9 @@ onMounted(() => {
             :remote="remote"
             :children-by-parent="childrenByParent"
             :active-remote-name="activeRemoteName"
+            :cleaning="cleaningRemote === remote.name"
             @delete="confirmDelete"
+            @cleanup="openCleanupModal"
           />
         </div>
       </div>
@@ -380,7 +410,9 @@ onMounted(() => {
             :remote="remote"
             :children-by-parent="childrenByParent"
             :active-remote-name="activeRemoteName"
+            :cleaning="cleaningRemote === remote.name"
             @delete="confirmDelete"
+            @cleanup="openCleanupModal"
           />
         </div>
       </div>
@@ -398,6 +430,13 @@ onMounted(() => {
       :remote="remoteToDelete"
       :descendants="deleteDescendants"
       @deleted="onRemoteDeleted"
+    />
+    <ModalRemoteCleanup
+      v-model:visible="showCleanupModal"
+      :remote="remoteToCleanup"
+      :loading="cleaningRemote !== null"
+      :error="cleanupError"
+      @confirm="confirmCleanup"
     />
   </div>
 </template>

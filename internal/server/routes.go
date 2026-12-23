@@ -34,6 +34,7 @@ func (s *Server) routes() {
 	s.Mux.HandleFunc("POST /api/remotes/{name}/reconnect/cancel", s.handleRemoteReconnectCancel)
 	s.Mux.HandleFunc("POST /api/remotes/{name}/credentials", s.handleRemoteCredentials)
 	s.Mux.HandleFunc("POST /api/remotes/{name}/validate", s.handleRemoteValidate)
+	s.Mux.HandleFunc("POST /api/remotes/{name}/cleanup", s.handleRemoteCleanup)
 	s.Mux.HandleFunc("POST /api/browse", s.handleBrowse)
 	s.Mux.HandleFunc("POST /api/browse/canary", s.handleProvisionCanary)
 	s.Mux.HandleFunc("POST /api/browse/copy", s.handleCopyItem)
@@ -55,6 +56,10 @@ func (s *Server) routes() {
 	s.Mux.HandleFunc("GET /api/audit/verify", s.handleAuditVerify)
 	s.Mux.HandleFunc("GET /api/audit/export", s.handleAuditExport)
 	s.Mux.HandleFunc("POST /api/audit/reset", s.handleAuditReset)
+
+	// Encrypted Backup & Restore Endpoints (#145)
+	s.Mux.HandleFunc("POST /api/backup/export", s.handleBackupExport)
+	s.Mux.HandleFunc("POST /api/backup/restore", s.handleBackupRestore)
 
 	// Profile Manager Endpoints
 	s.Mux.HandleFunc("GET /api/profiles", s.handleListProfiles)

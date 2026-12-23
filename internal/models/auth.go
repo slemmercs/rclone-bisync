@@ -66,6 +66,17 @@ type ValidateResponse struct {
 	Error  string `json:"error,omitempty"`
 }
 
+// RemoteCleanupResponse is the API payload returned after emptying a remote's trash.
+type RemoteCleanupResponse struct {
+	Status             string `json:"status"`
+	Remote             string `json:"remote"`
+	OK                 bool   `json:"ok"`
+	TrashedBytesBefore int64  `json:"trashed_bytes_before,omitempty"`
+	TrashedBytesAfter  int64  `json:"trashed_bytes_after,omitempty"`
+	Message            string `json:"message,omitempty"`
+	Error              string `json:"error,omitempty"`
+}
+
 // OAuthAuditEvent records lifecycle events in the OAuth manager.
 type OAuthAuditEvent struct {
 	Event     string `json:"event"`

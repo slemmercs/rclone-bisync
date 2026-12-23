@@ -1443,6 +1443,19 @@ export interface RemoteAuthInfo {
 }
 
 /**
+ * RemoteCleanupResponse is the API payload returned after emptying a remote's trash.
+ */
+export interface RemoteCleanupResponse {
+  status: string
+  remote: string
+  ok: boolean
+  trashed_bytes_before?: number
+  trashed_bytes_after?: number
+  message?: string
+  error?: string
+}
+
+/**
  * RemoteDirEntry represents an entry in a remote storage directory listing.
  */
 export interface RemoteDirEntry {

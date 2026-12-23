@@ -1,44 +1,22 @@
-# Implementation Plan: Wave 2 — Core UX & Safety
+# Implementation Plan: Wave 3 — Guarded Trash Cleanup & Encrypted Backup/Restore
 
 ## Proposed Changes
 
-Implement Wave 2 on branch `feat/wave-2-core-ux-safety` (branched from `origin/main` @ `e0088b1`), with one commit per issue and a single PR at the end:
+Implemented on branch `feat/wave-3-ux-portability-modes` (branched from `feat/wave-2-core-ux-safety` @ `8d4f90d`):
 
-1. **`#136` — Session-Level Scope Lock / Cross-Remote Toggle** *(Completed: `e997c9a`)*
-   - Non-persistent `sessionCrossRemoteUnlocked` ref in `useExplorerPanes.ts`, lock/unlock toggle in `ExplorerToolbar.vue`, amber warning banner in `ViewExplorer.vue`.
-2. **`#192` — Generic HTTP Webhook & Apprise-Compatible Notifier** *(Completed: `1a45cc1`)*
-   - Apprise API preset and JSON-escaped `text/template` custom webhook engine in `internal/core/notifier/webhook.go`.
-   - Secret masking, config validation, `POST /api/notifications/test`, runner dispatch hooks, and `SettingsAlertsTab.vue` UI.
-3. **`#138` — Guided Profile Onboarding & Canary Auto-Initializer Stepper**
-   - Pre-flight, mkdir, and dual-endpoint canary seeding endpoints in `internal/server/handlers_onboarding.go` reusing `CanaryService`, `RcloneClient`, and existing `POST /api/profiles/{id}/resync/preview`.
-   - Cohesive `ProfileOnboardingStepper.vue` integrated into `ProfileManagerModal.vue` (shown automatically after creating a profile, and accessible from the profile list via a Setup button).
-4. **`#102` (Part A Only) — Read-Only Remote Quota Visualization**
-   - Capability check (`operations/fsinfo`) before `operations/about` with 5-min TTL cache (30–60s for errors), stale-while-revalidate, bounded concurrency, and singleflight coalescing.
-   - Read-only capacity bar, conditional trash badge, `Quota: Unmetered` state, and subtle error indicator in `RemoteCard.vue` / `ViewRemotes.vue`.
-5. **`#191` (Full) — Automated MCP Protocol Compliance & Sandbox Smoke Test**
-   - `internal/mcp/protocol_test.go` covering `initialize`, `tools/list` schemas, malformed JSON-RPC, path jails, confirmation ticket gates, secret redaction, and SSE transport hardening.
-   - `cmd/mcpsmoke/main.go` and `scripts/run-sandbox.sh --smoke-mcp`.
-
-### Affected Components & Packages
-
-- `internal/server/handlers_onboarding.go`, `internal/server/handlers_onboarding_test.go`, `internal/server/routes.go`
-- `dashboard/frontend/src/components/profiles/ProfileOnboardingStepper.vue`, `ProfileOnboardingStepper.test.ts`, `ProfileManagerModal.vue`, `ProfileListTab.vue`
-- `internal/services/telemetry_remotes.go`, `internal/core/client/remotes.go`, `dashboard/frontend/src/components/remotes/RemoteCard.vue` (`#102` Part A)
-- `internal/mcp/protocol_test.go`, `cmd/mcpsmoke/main.go`, `scripts/run-sandbox.sh` (`#191`)
-
-### Technical Strategy & Data Flow
-
-- Reuse `ProfileService.Get(id)`, `CanaryService.CanaryExists`, `CanaryService.CreateCanary`, `RcloneClient.ListDirectory`, `RcloneClient.Mkdir`, and existing `POST /api/profiles/{id}/resync/preview`.
-- Expand `~` cleanly for local paths and enforce `os.OpenRoot` / `IsLocalPathJailed` confinement for local existence/canary checks.
-- Keep Go backend files under ~400–500 LOC.
-
-### Safety & Error Handling
-
-- Local directory creation and canary seeding respect path confinement and never overwrite existing `RCLONE_TEST` files.
-- Errors are returned as structured `models.ErrorResponse` payloads with appropriate HTTP status codes (`400`, `404`, `503`).
-- `POST /api/profiles/{id}/resync/preview` remains dry-run only; baseline approval stays gated in the review workflow.
+1. **`#102` (Part B) — Guarded Empty Trash Controls (`POST /api/remotes/{name}/cleanup`)** [DONE `ccd4da5`]
+   - Kept per owner decision (2026-12-23).
+2. **`#142` — Dual-Context Mental Model** [DEFERRED]
+   - Deferred per `#issuecomment-7989866767` (revisit only if `#135` introduces a second engine mode).
+3. **`#135` — One-Way Sync & Cloud-to-Cloud Modes** [DEFERRED]
+   - Deferred per `#issuecomment-7989867105` (post-`#137`, start with `one_way_copy`).
+4. **`#145` — Simplified Encrypted Backup/Restore** [DONE `e9a4769`]
+   - Single-file `BHUB1` encrypted archive (`tar.gz` + SHA-256 manifest, `Argon2id` + `AES-256-GCM`) covering `profiles.json`, `bisync.env`, `rc-secrets.env`, and `audit.db`.
+   - Security review fixes from `#issuecomment-7691168514`: manifest strictly inside ciphertext, canonical header as GCM AAD, >= 12-char passphrase, strict tar allowlist, `0600` pre-restore safety snapshot, atomic `.tmp.<pid>` + `os.Rename`, CLI reads passphrase from `--passphrase-file` / env / stdin only.
+   - HTTP API `POST /api/backup/export` & `POST /api/backup/restore` + `SettingsBackupTab.vue` under Global Fleet Settings.
 
 ## Verification Plan
 
-- Task 3 (`#138`): `go test -count=1 ./internal/server/... -run TestOnboarding && cd dashboard/frontend && npx vitest run src/components/profiles/ProfileOnboardingStepper.test.ts`
-- Final Wave 2 verification: `go test -count=1 -race ./internal/...`, `cd dashboard/frontend && npm test && npm run build`, `./scripts/run-sandbox.sh --smoke-mcp`, and `./scripts/check.sh`.
+- Task 1 (`#102` Part B): Passed (`ccd4da5`).
+- Task 2 (`#145`): Passed (`e9a4769`).
+- Final Wave 3 verification: `cd dashboard/frontend && npm run build && npm test && ./scripts/check.sh`

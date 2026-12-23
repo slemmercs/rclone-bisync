@@ -98,6 +98,9 @@
 
         <!-- TAB 8: BANDWIDTH & LIMITS -->
         <SettingsBandwidthTab v-else-if="activeTab === 'bandwidth'" />
+
+        <!-- TAB 9: BACKUP & RESTORE -->
+        <SettingsBackupTab v-else-if="activeTab === 'backup'" />
       </main>
     </div>
 
@@ -135,9 +138,10 @@ import SettingsTelemetryTab from './settings/SettingsTelemetryTab.vue'
 import SettingsAlertsTab from './settings/SettingsAlertsTab.vue'
 import SettingsEncryptionTab from './settings/SettingsEncryptionTab.vue'
 import SettingsBandwidthTab from './settings/SettingsBandwidthTab.vue'
+import SettingsBackupTab from './settings/SettingsBackupTab.vue'
 
 const settingsStore = useSettingsStore()
-const activeTab = ref<'defaults' | 'flags' | 'engine' | 'bandwidth' | 'logging' | 'telemetry' | 'notifications' | 'encryption'>('defaults')
+const activeTab = ref<'defaults' | 'flags' | 'engine' | 'bandwidth' | 'logging' | 'telemetry' | 'notifications' | 'encryption' | 'backup'>('defaults')
 const saveError = ref<string | null>(null)
 
 const formDefaults = ref({ ...settingsStore.globalDefaults })
@@ -178,7 +182,7 @@ watch(() => settingsStore.featureSettings, val => { formFeatures.value = { ...va
 watch(() => settingsStore.notificationSettings, val => { formNotifications.value = { ...val } }, { deep: true })
 watch(() => settingsStore.globalSettingsTab, tab => { activeTab.value = tab as any })
 
-const tabs: Array<{ id: 'defaults' | 'flags' | 'engine' | 'bandwidth' | 'logging' | 'telemetry' | 'notifications' | 'encryption'; label: string; icon: string }> = [
+const tabs: Array<{ id: 'defaults' | 'flags' | 'engine' | 'bandwidth' | 'logging' | 'telemetry' | 'notifications' | 'encryption' | 'backup'; label: string; icon: string }> = [
   { id: 'defaults', label: 'Defaults', icon: 'pi pi-sliders-h' },
   { id: 'flags', label: 'Fleet Flags', icon: 'pi pi-server' },
   { id: 'engine', label: 'Engine & Polling', icon: 'pi pi-clock' },
@@ -187,6 +191,7 @@ const tabs: Array<{ id: 'defaults' | 'flags' | 'engine' | 'bandwidth' | 'logging
   { id: 'telemetry', label: 'Telemetry & Features', icon: 'pi pi-chart-bar' },
   { id: 'notifications', label: 'Alert Webhooks', icon: 'pi pi-bell' },
   { id: 'encryption', label: 'Encryption', icon: 'pi pi-lock' },
+  { id: 'backup', label: 'Backup & Restore', icon: 'pi pi-download' },
 ]
 
 async function handleSave() {

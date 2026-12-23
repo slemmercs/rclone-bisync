@@ -137,6 +137,28 @@ func main() {
 			runMigrateEnv(*envPath, *templatePath, *dryRun)
 			return
 
+		case "backup":
+			bkpCmd := flag.NewFlagSet("backup", flag.ExitOnError)
+			outPath := bkpCmd.String("output", "bisync-backup.bhub", "Output encrypted backup file path")
+			passFile := bkpCmd.String("passphrase-file", "", "Path to file containing backup passphrase (>=12 chars)")
+			bkpEnv := bkpCmd.String("env-file", "", "Path to custom bisync.env")
+			_ = bkpCmd.Parse(os.Args[2:])
+
+			runBackup(*outPath, *passFile, *bkpEnv)
+			return
+
+		case "restore":
+			rstCmd := flag.NewFlagSet("restore", flag.ExitOnError)
+			inPath := rstCmd.String("input", "", "Path to encrypted backup file (.bhub)")
+			passFile := rstCmd.String("passphrase-file", "", "Path to file containing backup passphrase")
+			rstEnv := rstCmd.String("env-file", "", "Path to custom bisync.env")
+			_ = rstCmd.Parse(os.Args[2:])
+			if *inPath == "" {
+				log.Fatalf("restore requires --input <path>")
+			}
+			runRestore(*inPath, *passFile, *rstEnv)
+			return
+
 		}
 	}
 
@@ -355,36 +377,5 @@ func runAudit(action string, envFile string, force bool) {
 	}
 	if err := audit.RunCLIWithOutput(os.Stdout, action, cfg.AuditDBPath, cfg.LocalPath, force); err != nil {
 		log.Fatalf("Audit command failed: %v", err)
-	}
-}
-
-func runMigrateEnv(deployedPath, templatePath string, dryRun bool) {
-	fmt.Printf("🔍 Scanning %s against template %s (dry-run: %t)...\n", deployedPath, templatePath, dryRun)
-	res, err := config.MigrateEnvFile(deployedPath, templatePath, dryRun)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "❌ Migration failed: %v\n", err)
-		os.Exit(1)
-	}
-
-	if res.AlreadyUpToDate {
-		fmt.Println("✅ Environment file is already up to date with all canonical keys.")
-		return
-	}
-
-	if res.DryRun {
-		fmt.Printf("⚠️ Found %d missing canonical key(s):\n", res.AddedCount)
-		for _, k := range res.MissingKeys {
-			fmt.Printf("  + %s\n", k)
-		}
-		fmt.Println("💡 Run without --dry-run to apply updates non-destructively.")
-		return
-	}
-
-	fmt.Printf("✅ Successfully migrated %s! Added %d missing key(s).\n", res.DeployedPath, res.AddedCount)
-	if res.BackupPath != "" {
-		fmt.Printf("📦 Timestamped backup saved: %s\n", res.BackupPath)
-	}
-	for _, k := range res.MissingKeys {
-		fmt.Printf("  + %s\n", k)
 	}
 }

@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/config"
@@ -83,6 +84,22 @@ func (s *SyncService) IsSyncing() bool {
 		return false
 	}
 	return lock.IsLocked(s.Config.LockFile)
+}
+
+// IsRemoteSyncActive reports whether the currently locked sync targets the given remote name.
+func (s *SyncService) IsRemoteSyncActive(cleanName string) bool {
+	if !s.IsSyncing() || s.Config == nil {
+		return false
+	}
+	target := strings.TrimRight(strings.TrimSpace(cleanName), ":")
+	if target == "" {
+		return false
+	}
+	cfgRemote := strings.TrimRight(strings.TrimSpace(s.Config.RemotePath), ":")
+	if idx := strings.Index(cfgRemote, ":"); idx >= 0 {
+		cfgRemote = cfgRemote[:idx]
+	}
+	return cfgRemote != "" && cfgRemote == target
 }
 
 // GetDaemonHealth retrieves daemon health with caching.

@@ -9,15 +9,18 @@ interface Props {
   remote: Record<string, any>
   childrenByParent?: Record<string, any[]>
   activeRemoteName?: string | null
+  cleaning?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   childrenByParent: () => ({}),
-  activeRemoteName: null
+  activeRemoteName: null,
+  cleaning: false
 })
 
 const emit = defineEmits<{
   (e: 'delete', name: string): void
+  (e: 'cleanup', name: string): void
 }>()
 
 const remotesStore = useRemotesStore()
@@ -203,9 +206,22 @@ function getAuthBadge(status?: string): { text: string; dot: string; textClass: 
             <span class="text-slate-500 block uppercase">Free Space</span>
             <span class="text-emerald-400">{{ formatBytes(remote.about.free) }}</span>
           </div>
-          <div v-if="remote.about.trashed > 0" data-testid="remote-trash-badge">
-            <span class="text-slate-500 block uppercase">Trash Bin</span>
-            <span class="text-amber-400">{{ formatBytes(remote.about.trashed) }}</span>
+          <div v-if="remote.about.trashed > 0" data-testid="remote-trash-badge" class="flex items-start justify-between gap-2">
+            <div>
+              <span class="text-slate-500 block uppercase">Trash Bin</span>
+              <span class="text-amber-400">{{ formatBytes(remote.about.trashed) }}</span>
+            </div>
+            <button
+              v-if="remote.can_cleanup !== false"
+              type="button"
+              :disabled="cleaning"
+              data-testid="remote-cleanup-btn"
+              @click="emit('cleanup', remote.name)"
+              class="px-2 py-0.5 mt-0.5 text-[10px] font-bold rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 transition-colors cursor-pointer disabled:opacity-50"
+              title="Permanently empty remote trash bin"
+            >
+              {{ cleaning ? 'Emptying...' : 'Empty Trash' }}
+            </button>
           </div>
         </div>
       </div>
