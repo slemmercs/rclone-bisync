@@ -147,7 +147,9 @@ func run(sseURL, apiKey string, timeout time.Duration) error {
 	}
 	var initResp struct {
 		Result struct {
-			ServerInfo struct{ Name string `json:"name"` } `json:"serverInfo"`
+			ServerInfo struct {
+				Name string `json:"name"`
+			} `json:"serverInfo"`
 		} `json:"result"`
 	}
 	if err := json.Unmarshal([]byte(initEv.data), &initResp); err != nil {
@@ -170,7 +172,9 @@ func run(sseURL, apiKey string, timeout time.Duration) error {
 	}
 	var toolsResp struct {
 		Result struct {
-			Tools []struct{ Name string `json:"name"` } `json:"tools"`
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
 		} `json:"result"`
 	}
 	if err := json.Unmarshal([]byte(toolsEv.data), &toolsResp); err != nil {
@@ -189,7 +193,9 @@ func run(sseURL, apiKey string, timeout time.Duration) error {
 	}
 	var resResp struct {
 		Result struct {
-			Resources []struct{ URI string `json:"uri"` } `json:"resources"`
+			Resources []struct {
+				URI string `json:"uri"`
+			} `json:"resources"`
 		} `json:"result"`
 	}
 	if err := json.Unmarshal([]byte(resEv.data), &resResp); err != nil {

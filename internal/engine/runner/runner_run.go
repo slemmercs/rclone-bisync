@@ -111,8 +111,9 @@ func (r *SyncRunner) dispatchStage(
 					ProfileName: profName,
 					RunID:       runID,
 				}
+				wCtx := context.WithoutCancel(ctx)
 				go func() {
-					if werr := notifierRef.SendWebhookEvent(context.Background(), evt); werr != nil && loggerRef != nil {
+					if werr := notifierRef.SendWebhookEvent(wCtx, evt); werr != nil && loggerRef != nil {
 						loggerRef.Warn(fmt.Sprintf("[%s] %v", profID, werr))
 					}
 				}()

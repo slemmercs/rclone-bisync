@@ -25,12 +25,13 @@ Implement Wave 2 (`#136` → `#192` → `#138` → `#102` Part A → `#191` full
   - **Scope**: `internal/mcp/protocol_test.go`, `cmd/mcpsmoke/main.go`, `scripts/run-sandbox.sh`
   - **Verification**: `go test -count=1 -v ./internal/mcp/... -run TestMCPProtocol && ./scripts/run-sandbox.sh --smoke-mcp` (Passed: `server=bisync-hub tools=28 resources=2`)
 
-- [ ] Task 6: Final Wave 2 Build, Pre-Flight Check & PR
-  - **Scope**: `dashboard/frontend/dist/`, git push, single Wave 2 PR
-  - **Verification**: `go test -count=1 -race ./internal/... && cd dashboard/frontend && npm test && npm run build && ./scripts/check.sh`
+- [x] Task 6: Final Wave 2 Build, Pre-Flight Check & PR
+  - **Scope**: `dashboard/frontend/dist/`, `dashboard/frontend/src/types/models.gen.ts`, gosec/gofmt fixes, git push, single Wave 2 PR
+  - **Verification**: `go test -count=1 -race ./internal/... && cd dashboard/frontend && npm test && npm run build && ./scripts/check.sh` (Passed 8/8)
 
 ## Status Updates
 
+- 2026-12-23: Completed Task 6. Rebuilt `dashboard/frontend/dist/`, regenerated `models.gen.ts`, fixed `gofmt` + 2 `gosec` findings (`G703`, `G118`), passed `go test -race`, Vitest (24/24 files, 127 tests), Vite build, and `./scripts/check.sh` (8/8). Pushing and opening Wave 2 PR.
 - 2026-12-23: Completed Task 5 (`#191`). Added `internal/mcp/protocol_test.go`, `cmd/mcpsmoke/main.go`, and `scripts/run-sandbox.sh --smoke-mcp`; verified live SSE smoke test (`tools=28 resources=2`). Next: Task 6 (Final Build, Pre-Flight Check & PR).
 - 2026-12-23: Completed Task 4 (`#102` Part A). Added capability-gated, TTL-cached, singleflight quota lookups with bounded concurrency and updated `RemoteCard.vue` read-only quota states + tests. Next: Task 5 (`#191`).
 - 2026-12-23: Completed Task 3 (`#138`). Added onboarding preflight/mkdir/seed-canaries handlers, `ProfileOnboardingStepper.vue`, modal wiring, Go tests, and Vitest tests. Next: Task 4 (`#102` Part A).

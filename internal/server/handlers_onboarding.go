@@ -59,7 +59,7 @@ func (s *Server) buildOnboardingPreflight(r *http.Request, prof *profiles.Profil
 
 	if absLocal, err := expandOnboardingLocalPath(prof.LocalPath); err != nil {
 		resp.LocalError = err.Error()
-	} else if fi, err := os.Stat(absLocal); err == nil && fi.IsDir() {
+	} else if fi, err := os.Stat(absLocal); err == nil && fi.IsDir() { // #nosec G703 -- absLocal is expanded and jail-validated by expandOnboardingLocalPath
 		resp.LocalExists = true
 		if s.CanaryService != nil {
 			resp.LocalCanary = s.CanaryService.CanaryExists(r.Context(), "local", "", absLocal)
