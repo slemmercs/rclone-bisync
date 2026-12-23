@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/slemmercs/rclone-bisync/internal/core/classifier"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
+	"github.com/slemmercs/rclone-bisync/internal/core/notifier"
 	"github.com/slemmercs/rclone-bisync/internal/core/state"
 	"github.com/slemmercs/rclone-bisync/internal/engine"
 	"github.com/slemmercs/rclone-bisync/internal/engine/review"
@@ -106,6 +108,34 @@ func (r *SyncRunner) handleSyncFailure(
 			urgency = "critical"
 		}
 		_ = r.Notifier.SendDesktop(r.notificationTitle(fmt.Sprintf("Sync Failure - %s", errType)), errMsg, urgency)
+		if r.Notifier.HasWebhook() {
+			notifierRef := r.Notifier
+			loggerRef := r.Logger
+			profID, profName := r.profileIdentity()
+			eventName := "sync_failed"
+			severity := "failure"
+			if errType == "TOO_MANY_DELETES" {
+				eventName = "too_many_deletes"
+				severity = "warning"
+			} else if errType == "CONFLICT" {
+				eventName = "review_required"
+				severity = "warning"
+			}
+			evt := notifier.WebhookEvent{
+				Event:       eventName,
+				Severity:    severity,
+				Title:       r.notificationTitle(fmt.Sprintf("Sync Failure - %s", errType)),
+				Message:     errMsg,
+				ProfileID:   profID,
+				ProfileName: profName,
+				RunID:       runID,
+			}
+			go func() {
+				if err := notifierRef.SendWebhookEvent(context.Background(), evt); err != nil && loggerRef != nil {
+					loggerRef.Warn(fmt.Sprintf("[%s] %v", profID, err))
+				}
+			}()
+		}
 		notificationState.LastErrorType = errType
 		notificationState.LastErrorTimestamp = float64(time.Now().Unix())
 		if r.Config != nil {

@@ -543,6 +543,12 @@ export interface ConfigNotificationSettings {
   error_repeat_hours?: number
   webhook_url: string
   webhook_timeout_sec?: number
+  webhook_mode?: 'apprise' | 'custom' | string
+  webhook_urls?: string
+  webhook_tag?: string
+  webhook_format?: 'text' | 'markdown' | 'html' | string
+  webhook_headers?: string
+  webhook_template?: string
   watchdog_ping_url: string
   watchdog_timeout_sec?: number
 }

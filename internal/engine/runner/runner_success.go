@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
+	"github.com/slemmercs/rclone-bisync/internal/core/notifier"
 	"github.com/slemmercs/rclone-bisync/internal/core/state"
 	"github.com/slemmercs/rclone-bisync/internal/engine"
 	"github.com/slemmercs/rclone-bisync/internal/models"
@@ -93,6 +94,29 @@ func (r *SyncRunner) handleSyncSuccess(
 
 	if !noNotify && r.Notifier != nil {
 		_ = r.Notifier.SendDesktop(r.notificationTitle("Rclone Bisync Successful"), fmt.Sprintf("Synced %d files in %.1fs", monitorRes.FilesSynced, duration), "normal")
+	}
+
+	if !dryRun && !noNotify && r.Notifier != nil && r.Notifier.HasWebhook() {
+		notifierRef := r.Notifier
+		loggerRef := r.Logger
+		title := r.notificationTitle("Rclone Bisync Successful")
+		msg := fmt.Sprintf("Synced %d files in %.1fs", monitorRes.FilesSynced, duration)
+		stats := fmt.Sprintf("files=%d duration=%.1fs", monitorRes.FilesSynced, duration)
+		evt := notifier.WebhookEvent{
+			Event:       "sync_completed",
+			Severity:    "success",
+			Title:       title,
+			Message:     msg,
+			ProfileID:   profID,
+			ProfileName: profName,
+			RunID:       runID,
+			Stats:       stats,
+		}
+		go func() {
+			if err := notifierRef.SendWebhookEvent(context.Background(), evt); err != nil && loggerRef != nil {
+				loggerRef.Warn(fmt.Sprintf("[%s] %v", profID, err))
+			}
+		}()
 	}
 
 	if !dryRun && !noNotify && r.Notifier != nil && r.Notifier.WatchdogPingURL != "" {

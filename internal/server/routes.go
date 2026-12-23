@@ -86,6 +86,7 @@ func (s *Server) routes() {
 	s.Mux.HandleFunc("POST /api/config/encryption/set", s.handleSetConfigEncryption)
 	s.Mux.HandleFunc("POST /api/config/encryption/remove", s.handleRemoveConfigEncryption)
 	s.Mux.HandleFunc("POST /api/config/encryption/save-passphrase", s.handleSaveDaemonPassphrase)
+	s.Mux.HandleFunc("POST /api/notifications/test", s.handleTestNotification)
 
 	// Core Daemon Controls Endpoints
 	s.Mux.HandleFunc("GET /api/core/bwlimit", s.handleGetBandwidthLimit)

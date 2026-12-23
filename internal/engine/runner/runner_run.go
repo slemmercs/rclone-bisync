@@ -7,6 +7,7 @@ import (
 
 	"github.com/slemmercs/rclone-bisync/internal/core/classifier"
 	"github.com/slemmercs/rclone-bisync/internal/core/compiler"
+	"github.com/slemmercs/rclone-bisync/internal/core/notifier"
 	"github.com/slemmercs/rclone-bisync/internal/core/state"
 	"github.com/slemmercs/rclone-bisync/internal/engine"
 	"github.com/slemmercs/rclone-bisync/internal/models"
@@ -97,6 +98,25 @@ func (r *SyncRunner) dispatchStage(
 		r.recordAbort(runID, origin, fmt.Sprintf("Sync aborted: %v", err), "CANARY_GUARD", "error", startTime)
 		if !noNotify && r.Notifier != nil {
 			_ = r.Notifier.SendDesktop(r.notificationTitle("Sync Aborted - Canary Safety Guard"), err.Error(), "critical")
+			if r.Notifier.HasWebhook() {
+				notifierRef := r.Notifier
+				loggerRef := r.Logger
+				profID, profName := r.profileIdentity()
+				evt := notifier.WebhookEvent{
+					Event:       "canary_missing",
+					Severity:    "failure",
+					Title:       r.notificationTitle("Sync Aborted - Canary Safety Guard"),
+					Message:     err.Error(),
+					ProfileID:   profID,
+					ProfileName: profName,
+					RunID:       runID,
+				}
+				go func() {
+					if werr := notifierRef.SendWebhookEvent(context.Background(), evt); werr != nil && loggerRef != nil {
+						loggerRef.Warn(fmt.Sprintf("[%s] %v", profID, werr))
+					}
+				}()
+			}
 		}
 		return 0, fmt.Errorf("configuration/canary check failed: %w", err)
 	}

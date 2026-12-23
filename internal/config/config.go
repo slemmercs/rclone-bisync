@@ -82,6 +82,12 @@ type Config struct {
 	DashboardAPIKey    string
 	WebhookURL         string
 	WebhookTimeoutSec  int
+	WebhookMode        string
+	WebhookURLs        string
+	WebhookTag         string
+	WebhookFormat      string
+	WebhookHeaders     string
+	WebhookTemplate    string
 	WatchdogPingURL    string
 	WatchdogTimeoutSec int
 
@@ -288,7 +294,13 @@ func LoadConfig(searchDirs ...string) (*Config, error) {
 		MCPPort:            getEnvInt("MCP_PORT", 8081),
 		DashboardAPIKey:    getEnv("DASHBOARD_API_KEY", ""),
 		WebhookURL:         os.Getenv("WEBHOOK_URL"),
-		WebhookTimeoutSec:  getEnvInt("WEBHOOK_TIMEOUT", 5),
+		WebhookTimeoutSec:  getEnvInt("WEBHOOK_TIMEOUT", 10),
+		WebhookMode:        getEnv("WEBHOOK_MODE", "apprise"),
+		WebhookURLs:        os.Getenv("WEBHOOK_URLS"),
+		WebhookTag:         os.Getenv("WEBHOOK_TAG"),
+		WebhookFormat:      getEnv("WEBHOOK_FORMAT", "text"),
+		WebhookHeaders:     os.Getenv("WEBHOOK_HEADERS"),
+		WebhookTemplate:    os.Getenv("WEBHOOK_TEMPLATE"),
 		WatchdogPingURL:    os.Getenv("WATCHDOG_PING_URL"),
 		WatchdogTimeoutSec: getEnvInt("WATCHDOG_TIMEOUT", 5),
 
