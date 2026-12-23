@@ -194,7 +194,7 @@ RC_PASS=$RC_PASS
 RC_PORT=$RC_PORT
 RCLONE_CONFIG=$CONFIG_DIR/rclone.conf
 EOF
-    cat <<EOF > "$SANDBOX_DIR/bisync.env"
+    cat <<EOF > "$CONFIG_DIR/bisync.env"
 BASE_DIR=$SANDBOX_DIR
 RC_HOST=127.0.0.1
 RC_PORT=$RC_PORT
@@ -390,7 +390,7 @@ RCLONE_CONFIG=$CONFIG_DIR/rclone.conf
 EOF
 
 # 6. Generate bisync runtime environment
-cat <<EOF > "$SANDBOX_DIR/bisync.env"
+cat <<EOF > "$CONFIG_DIR/bisync.env"
 LOCAL_PATH=$SANDBOX_DIR/local
 REMOTE_PATH=testremote:
 BASE_DIR=$SANDBOX_DIR
@@ -528,8 +528,8 @@ EOF
 
 # 10. Seed and cryptographically verify the SQLite audit ledger
 echo "🔐 Seeding and verifying cryptographic audit ledger in: $CONFIG_DIR/audit.db..."
-"$BIN_PATH" audit seed --env-file "$SANDBOX_DIR/bisync.env"
-"$BIN_PATH" audit verify --env-file "$SANDBOX_DIR/bisync.env"
+"$BIN_PATH" audit seed --env-file "$CONFIG_DIR/bisync.env"
+"$BIN_PATH" audit verify --env-file "$CONFIG_DIR/bisync.env"
 
 # 10b. Initialize baseline bisync cache for prof_backup so live sync executes cleanly
 rclone bisync "$SANDBOX_DIR/local/projects" "backup_remote:" \
@@ -597,7 +597,7 @@ echo "🌐 Starting Bisync Hub dashboard on port $DASHBOARD_PORT (MCP on $MCP_PO
     --port "$DASHBOARD_PORT" \
     --mcp-host 127.0.0.1 \
     --mcp-port "$MCP_PORT" \
-    --env-file "$SANDBOX_DIR/bisync.env" &
+    --env-file "$CONFIG_DIR/bisync.env" &
 DASH_PID=$!
 
 if [[ "$SMOKE_MCP" == "true" ]]; then
