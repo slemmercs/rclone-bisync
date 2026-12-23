@@ -126,6 +126,9 @@ func Export(opts BackupOptions, passphrase string) ([]byte, Manifest, error) {
 	if err != nil {
 		return nil, Manifest{}, fmt.Errorf("marshal header: %w", err)
 	}
+	if len(headerBytes) > MaxHeaderBytes {
+		return nil, Manifest{}, fmt.Errorf("header exceeds max size (%d bytes)", MaxHeaderBytes)
+	}
 
 	aead, err := newAEAD(passphrase, salt, header.Time, header.MemoryKiB, header.Threads)
 	if err != nil {
@@ -136,7 +139,7 @@ func Export(opts BackupOptions, passphrase string) ([]byte, Manifest, error) {
 	var out bytes.Buffer
 	out.WriteString(MagicPrefix)
 	var lenBuf [4]byte
-	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(headerBytes)))
+	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(headerBytes))) // #nosec G115 -- bounded by MaxHeaderBytes (64 KiB) above
 	out.Write(lenBuf[:])
 	out.Write(headerBytes)
 	out.Write(ciphertext)

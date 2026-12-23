@@ -84,7 +84,7 @@ func Restore(archive []byte, passphrase string, opts BackupOptions) (RestoreResu
 		}
 		for name := range files {
 			if dest := targets[name]; dest != "" {
-				if existing, rerr := os.ReadFile(dest); rerr == nil {
+				if existing, rerr := os.ReadFile(filepath.Clean(dest)); rerr == nil { // #nosec G304 -- dest resolved from host config and allowlisted AllowedBackupFiles
 					if werr := writeFileAtomic(filepath.Join(snapshotDir, name), existing, 0600); werr != nil {
 						return RestoreResult{}, fmt.Errorf("snapshot %s: %w", name, werr)
 					}

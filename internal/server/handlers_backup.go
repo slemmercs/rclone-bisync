@@ -123,5 +123,5 @@ func (s *Server) recordBackupAudit(action audit.Action, details map[string]any) 
 	if s.AuditService == nil {
 		return
 	}
-	s.AuditService.RecordEvent("dashboard", action, "system:backup", details)
+	_, _ = s.AuditService.RecordEvent("dashboard", action, "system:backup", details)
 }

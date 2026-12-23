@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
@@ -15,7 +16,7 @@ import (
 // Never accepts a plaintext --passphrase CLI flag to prevent shell history and process-list leaks.
 func readBackupPassphrase(passphraseFile string) (string, error) {
 	if passphraseFile != "" {
-		raw, err := os.ReadFile(passphraseFile)
+		raw, err := os.ReadFile(filepath.Clean(passphraseFile)) // #nosec G304 -- explicit operator-supplied CLI passphrase file
 		if err != nil {
 			return "", fmt.Errorf("read passphrase file: %w", err)
 		}
@@ -70,7 +71,7 @@ func runRestore(inputPath, passphraseFile, envFile string) {
 	if err != nil {
 		log.Fatalf("Restore failed: %v", err)
 	}
-	archive, err := os.ReadFile(inputPath)
+	archive, err := os.ReadFile(filepath.Clean(inputPath)) // #nosec G304 -- explicit operator-supplied CLI backup archive path
 	if err != nil {
 		log.Fatalf("Failed to read backup file %s: %v", inputPath, err)
 	}
@@ -89,5 +90,36 @@ func runRestore(inputPath, passphraseFile, envFile string) {
 	fmt.Printf("Restored %d files: %v\n", len(res.RestoredFiles), res.RestoredFiles)
 	if res.SnapshotDir != "" {
 		fmt.Printf("Pre-restore safety snapshot saved at %s (mode 0600)\n", res.SnapshotDir)
+	}
+}
+
+func runMigrateEnv(deployedPath, templatePath string, dryRun bool) {
+	fmt.Printf("🔍 Scanning %s against template %s (dry-run: %t)...\n", deployedPath, templatePath, dryRun)
+	res, err := config.MigrateEnvFile(deployedPath, templatePath, dryRun)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "❌ Migration failed: %v\n", err)
+		os.Exit(1)
+	}
+
+	if res.AlreadyUpToDate {
+		fmt.Println("✅ Environment file is already up to date with all canonical keys.")
+		return
+	}
+
+	if res.DryRun {
+		fmt.Printf("⚠️ Found %d missing canonical key(s):\n", res.AddedCount)
+		for _, k := range res.MissingKeys {
+			fmt.Printf("  + %s\n", k)
+		}
+		fmt.Println("💡 Run without --dry-run to apply updates non-destructively.")
+		return
+	}
+
+	fmt.Printf("✅ Successfully migrated %s! Added %d missing key(s).\n", res.DeployedPath, res.AddedCount)
+	if res.BackupPath != "" {
+		fmt.Printf("📦 Timestamped backup saved: %s\n", res.BackupPath)
+	}
+	for _, k := range res.MissingKeys {
+		fmt.Printf("  + %s\n", k)
 	}
 }

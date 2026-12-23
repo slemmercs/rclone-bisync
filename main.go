@@ -379,34 +379,3 @@ func runAudit(action string, envFile string, force bool) {
 		log.Fatalf("Audit command failed: %v", err)
 	}
 }
-
-func runMigrateEnv(deployedPath, templatePath string, dryRun bool) {
-	fmt.Printf("🔍 Scanning %s against template %s (dry-run: %t)...\n", deployedPath, templatePath, dryRun)
-	res, err := config.MigrateEnvFile(deployedPath, templatePath, dryRun)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "❌ Migration failed: %v\n", err)
-		os.Exit(1)
-	}
-
-	if res.AlreadyUpToDate {
-		fmt.Println("✅ Environment file is already up to date with all canonical keys.")
-		return
-	}
-
-	if res.DryRun {
-		fmt.Printf("⚠️ Found %d missing canonical key(s):\n", res.AddedCount)
-		for _, k := range res.MissingKeys {
-			fmt.Printf("  + %s\n", k)
-		}
-		fmt.Println("💡 Run without --dry-run to apply updates non-destructively.")
-		return
-	}
-
-	fmt.Printf("✅ Successfully migrated %s! Added %d missing key(s).\n", res.DeployedPath, res.AddedCount)
-	if res.BackupPath != "" {
-		fmt.Printf("📦 Timestamped backup saved: %s\n", res.BackupPath)
-	}
-	for _, k := range res.MissingKeys {
-		fmt.Printf("  + %s\n", k)
-	}
-}

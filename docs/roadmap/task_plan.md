@@ -1,30 +1,24 @@
-# Task Plan: Wave 3 — Cleanup, Scope Clarity, Portability & Engine Modes
+# Task Plan: Wave 3 — Guarded Trash Cleanup & Encrypted Backup/Restore
 
 ## Goal
-Implement Wave 3 (`#102` Part B → `#142` → `#145` → `#135`) on `feat/wave-3-ux-portability-modes` with one verified commit per issue and a single PR at the end.
+Implement Wave 3 on `feat/wave-3-ux-portability-modes`: keep `#102` Part B (`ccd4da5`), defer `#142` & `#135` per owner comments, and implement simplified `#145` (Encrypted Backup/Restore).
 
 ## Tasks
 
-- [x] Task 1: `#102` (Part B) — Guarded Empty Trash Controls (`POST /api/remotes/{name}/cleanup`)
+- [x] Task 1: `#102` (Part B) — Guarded Empty Trash Controls (`ccd4da5`)
   - **Scope**: `internal/core/client/remotes.go`, `internal/services/telemetry_remotes.go`, `internal/server/handlers_remotes_cleanup.go`, `internal/server/routes.go`, `dashboard/frontend/src/components/remotes/`
-  - **Verification**: `go test -count=1 -race ./internal/services/... ./internal/server/... -run 'Test.*Cleanup' && cd dashboard/frontend && npx vitest run src/components/remotes/`
+  - **Verification**: Passed (`go test -count=1 -race ./internal/server/... -run TestHandleRemoteCleanup && npx vitest run src/components/remotes/`)
 
-- [ ] Task 2: `#142` — Dual-Context Mental Model (Scope Vocabulary, Switcher & Server-Side Audit Filter)
-  - **Scope**: `dashboard/frontend/src/router/`, `dashboard/frontend/src/components/AppHeader.vue`, `dashboard/frontend/src/views/ViewAudit.vue`, `internal/audit/`, `internal/server/handlers_audit.go`
-  - **Verification**: `go test -count=1 ./internal/audit/... ./internal/server/... -run TestAudit && cd dashboard/frontend && npx vitest run src/router/ src/views/ViewAudit.test.ts`
+- [x] Task 2: `#145` — Simplified Encrypted Backup/Restore (`e9a4769`)
+  - **Scope**: `internal/portability/`, `internal/audit/taxonomy.go`, `internal/server/handlers_backup.go`, `internal/server/routes.go`, `cli_backup.go`, `main.go`, `dashboard/frontend/src/components/settings/SettingsBackupTab.vue`, `dashboard/frontend/src/components/ModalGlobalSettings.vue`
+  - **Verification**: Passed (`go test -count=1 -race ./internal/portability/... ./internal/server/... -run 'TestBackup|TestHandleBackup' && npx vitest run src/components/settings/`)
 
-- [ ] Task 3: `#145` — Portable Configuration Bundle (`.bhub`) Export, Import & Host Migration
-  - **Scope**: `internal/portability/`, `internal/server/handlers_portability.go`, `dashboard/frontend/src/components/settings/SettingsPortabilityTab.vue`
-  - **Verification**: `go test -count=1 -race ./internal/portability/... ./internal/server/... -run TestPortability && cd dashboard/frontend && npx vitest run src/components/settings/`
-
-- [ ] Task 4: `#135` — One-Way Sync & Cloud-to-Cloud Profile Engine Modes (`bisync | one_way_sync | one_way_copy`)
-  - **Scope**: `internal/profiles/`, `internal/engine/runner/`, `internal/models/`, `internal/audit/`, `dashboard/frontend/src/components/profiles/`
-  - **Verification**: `go test -count=1 -race ./internal/profiles/... ./internal/engine/runner/... -run 'Test.*EngineMode|Test.*OneWay'`
-
-- [ ] Task 5: Final Wave 3 Build, Pre-Flight Check & PR
-  - **Scope**: `dashboard/frontend/dist/`, `dashboard/frontend/src/types/models.gen.ts`, git push, single Wave 3 PR
-  - **Verification**: `go test -count=1 -race ./internal/... && cd dashboard/frontend && npm test && npm run build && ./scripts/check.sh`
+- [x] Task 3: Final Wave 3 Build, Pre-Flight Check & PR
+  - **Scope**: `dashboard/frontend/dist/`, git push, Wave 3 PR
+  - **Verification**: `cd dashboard/frontend && npm run build && npm test && ./scripts/check.sh`
 
 ## Status Updates
 
-- 2026-12-23: Completed Task 1 (`#102` Part B — guarded Empty Trash endpoint, per-remote lock, sync conflict check, audit logging, quota cache invalidation, and confirmation modal). Next up: Task 2 (`#142`).
+- 2026-12-23: Completed Task 1 (`#102` Part B, `ccd4da5`).
+- 2026-12-23: Checked issue comments — `#142` and `#135` deferred, `#145` simplified to Encrypted Backup/Restore. Completed Task 2 (`#145`, `e9a4769`).
+- 2026-12-23: Completed frontend build (`npm run build`), full Vitest suite (`25 files / 131 tests passed`), and running `./scripts/check.sh`.

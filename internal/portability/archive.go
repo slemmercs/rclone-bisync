@@ -32,7 +32,7 @@ func buildTarGz(opts BackupOptions, createdAt string) ([]byte, Manifest, error) 
 		if !ok || srcPath == "" {
 			continue
 		}
-		data, err := os.ReadFile(srcPath)
+		data, err := os.ReadFile(filepath.Clean(srcPath)) // #nosec G304 -- srcPath comes from host config or allowlisted AllowedBackupFiles
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				continue
@@ -189,11 +189,12 @@ func extractAndVerifyTarGz(data []byte) (map[string][]byte, Manifest, error) {
 }
 
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	tmpPath := fmt.Sprintf("%s.tmp.%d", path, os.Getpid())
-	if err := os.WriteFile(tmpPath, data, perm); err != nil {
+	cleanPath := filepath.Clean(path)
+	tmpPath := fmt.Sprintf("%s.tmp.%d", cleanPath, os.Getpid())
+	if err := os.WriteFile(tmpPath, data, perm); err != nil { // #nosec G703 -- path resolved from host config and allowlisted AllowedBackupFiles
 		return err
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := os.Rename(tmpPath, cleanPath); err != nil {
 		_ = os.Remove(tmpPath)
 		return err
 	}
