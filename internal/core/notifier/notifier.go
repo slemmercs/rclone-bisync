@@ -4,22 +4,27 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/core/security"
 )
 
-// Dispatcher handles desktop notifications and optional webhooks.
+// Dispatcher handles desktop notifications, optional webhooks, and watchdog pings.
 type Dispatcher struct {
 	AppName                   string
 	WebhookURL                string
 	WebhookTimeoutSec         int
+	WatchdogPingURL           string
+	WatchdogTimeoutSec        int
 	EnabledSmartNotifications bool
 	ErrorRepeatHours          float64
 	IconPath                  string
@@ -174,5 +179,71 @@ func (d *Dispatcher) SendWebhook(eventType string, data map[string]interface{}) 
 		return fmt.Errorf("webhook responded with non-2xx status: %d", resp.StatusCode)
 	}
 
+	return nil
+}
+
+// SetWatchdog configures the dead-man's-switch heartbeat ping endpoint and timeout.
+func (d *Dispatcher) SetWatchdog(pingURL string, timeoutSec int) {
+	if d == nil {
+		return
+	}
+	d.WatchdogPingURL = strings.TrimSpace(pingURL)
+	if timeoutSec > 0 {
+		d.WatchdogTimeoutSec = timeoutSec
+	} else {
+		d.WatchdogTimeoutSec = 5
+	}
+}
+
+// SendWatchdogPing sends an HTTP GET heartbeat to the configured watchdog URL.
+// Errors are intentionally sanitized so secret URL paths/tokens are never leaked to logs.
+func (d *Dispatcher) SendWatchdogPing(ctx context.Context) error {
+	if d == nil {
+		return nil
+	}
+	target := strings.TrimSpace(d.WatchdogPingURL)
+	if target == "" {
+		return nil
+	}
+
+	u, err := url.Parse(target)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("watchdog ping failed: invalid URL scheme or host")
+	}
+
+	timeoutSec := d.WatchdogTimeoutSec
+	if timeoutSec <= 0 {
+		timeoutSec = 5
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	pingCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(pingCtx, http.MethodGet, target, nil)
+	if err != nil {
+		return fmt.Errorf("watchdog ping failed: unable to build request")
+	}
+	if d.AppName != "" {
+		req.Header.Set("User-Agent", d.AppName)
+	}
+
+	client := &http.Client{Timeout: time.Duration(timeoutSec) * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(pingCtx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("watchdog ping timed out after %ds", timeoutSec)
+		}
+		return fmt.Errorf("watchdog ping failed: network error")
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("watchdog responded with non-2xx status: %d", resp.StatusCode)
+	}
 	return nil
 }
