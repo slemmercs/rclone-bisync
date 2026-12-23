@@ -167,6 +167,75 @@ Then open `https://bisync.local` (accept the self-signed certificate warning, or
 
 ---
 
+## Zero-UI Provisioning (Seed Config Without Using the Dashboard)
+
+You can get a fresh container up and running with your existing profiles and settings in **three ways**:
+
+### Option 1: Direct Bind-Mount (Simplest)
+
+Place your existing files directly into the mounted host folders before starting:
+
+```text
+./config/
+├── rclone/
+│   └── rclone.conf          # your remotes (always mount :rw for OAuth token refresh)
+└── bisync-hub/
+    ├── bisync.env           # global settings (entrypoint keeps it if already present)
+    ├── profiles.json        # all sync profiles & schedules
+    ├── rc-secrets.env       # optional RC secrets
+    └── audit.db             # optional audit history
+```
+
+Then start normally:
+
+```bash
+docker compose up -d
+```
+
+### Option 2: One-Shot CLI `restore` from an Encrypted `.bhub` Backup
+
+If you exported an encrypted `.bhub` bundle from **Settings → Backup**, restore it once before starting the daemon. The passphrase is read from `--passphrase-file`, `BISYNC_BACKUP_PASSPHRASE`, or stdin (never as a plaintext CLI flag):
+
+```bash
+# 1. Restore into ./config/bisync-hub
+docker compose run --rm \
+  -v "$(pwd)/my-backup.bhub:/tmp/backup.bhub:ro" \
+  -v "$(pwd)/passphrase.txt:/tmp/pass.txt:ro" \
+  bisync-hub restore \
+    --input /tmp/backup.bhub \
+    --passphrase-file /tmp/pass.txt \
+    --env-file /config/bisync-hub/bisync.env
+
+# 2. Place your rclone.conf (not stored inside .bhub)
+cp /path/to/rclone.conf ./config/rclone/rclone.conf
+
+# 3. Start normally
+docker compose up -d
+```
+
+### Option 3: Auto-Bootstrap on First Boot (`docker-compose.yml`)
+
+Set `BISYNC_BOOTSTRAP_BACKUP` and `BISYNC_BOOTSTRAP_PASSPHRASE_FILE` so `entrypoint.sh` automatically runs `bisync-hub restore` as `PUID:PGID` on first boot. Once `/config/bisync-hub/profiles.json` exists, subsequent restarts automatically skip the restore:
+
+```yaml
+services:
+  bisync-hub:
+    environment:
+      # ...existing env...
+      BISYNC_BOOTSTRAP_BACKUP: /bootstrap/my-backup.bhub
+      BISYNC_BOOTSTRAP_PASSPHRASE_FILE: /bootstrap/passphrase.txt
+    volumes:
+      - ./config/rclone:/config/rclone:rw
+      - ./config/bisync-hub:/config/bisync-hub:rw
+      - ./data:/data:rw
+      - ./my-backup.bhub:/bootstrap/my-backup.bhub:ro
+      - ./passphrase.txt:/bootstrap/passphrase.txt:ro
+```
+
+> **Note:** Encrypted `.bhub` backups include `profiles.json`, `bisync.env`, `rc-secrets.env`, and `audit.db`. They do **not** include `rclone.conf`, so always provide `./config/rclone/rclone.conf` separately on a `:rw` mount.
+
+---
+
 ## Graceful Shutdown
 
 `stop_grace_period: 60s` allows the entrypoint to send `SIGTERM` to `bisync-hub` first (releasing POSIX advisory locks and flushing SQLite WAL cleanly) before stopping the embedded `rclone rcd` daemon.

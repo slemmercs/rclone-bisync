@@ -23,6 +23,11 @@ services:
       # (loopback GET /api/health probes remain exempt for container healthchecks).
       DASHBOARD_API_KEY: "${DASHBOARD_API_KEY:-}"
 
+      # Optional: one-shot auto-bootstrap from an encrypted .bhub backup on first boot
+      # (skipped automatically once /config/bisync-hub/profiles.json exists).
+      BISYNC_BOOTSTRAP_BACKUP: "${BISYNC_BOOTSTRAP_BACKUP:-}"
+      BISYNC_BOOTSTRAP_PASSPHRASE_FILE: "${BISYNC_BOOTSTRAP_PASSPHRASE_FILE:-}"
+
       # Dashboard listener (bind to host loopback by default via ports below).
       DASHBOARD_HOST: "0.0.0.0"
       DASHBOARD_PORT: "8080"

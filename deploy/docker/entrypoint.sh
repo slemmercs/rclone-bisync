@@ -119,7 +119,41 @@ elif [ -f "${RCLONE_CONFIG}" ]; then
     fi
 fi
 
-# --- 4. Ensure bisync.env exists with strict 0600 mode (no TOCTOU window, no symlinks) ---
+# --- 4. Optional one-shot auto-bootstrap from encrypted .bhub backup (only when profiles.json is missing) ---
+BOOTSTRAP_BACKUP="${BISYNC_BOOTSTRAP_BACKUP:-}"
+BOOTSTRAP_PASS_FILE="${BISYNC_BOOTSTRAP_PASSPHRASE_FILE:-}"
+PROFILES_FILE="${PROFILES_FILE:-${HUB_DIR}/profiles.json}"
+
+if [ -n "${BOOTSTRAP_BACKUP}" ]; then
+    if [ -L "${BOOTSTRAP_BACKUP}" ]; then
+        echo "ERROR: Refusing to read symlink BISYNC_BOOTSTRAP_BACKUP=${BOOTSTRAP_BACKUP}." >&2
+        exit 1
+    fi
+    if [ ! -f "${PROFILES_FILE}" ]; then
+        if [ ! -f "${BOOTSTRAP_BACKUP}" ]; then
+            echo "ERROR: BISYNC_BOOTSTRAP_BACKUP file not found: ${BOOTSTRAP_BACKUP}" >&2
+            exit 1
+        fi
+        RESTORE_ARGS=(restore --input "${BOOTSTRAP_BACKUP}" --env-file "${ENV_FILE}")
+        if [ -n "${BOOTSTRAP_PASS_FILE}" ]; then
+            if [ -L "${BOOTSTRAP_PASS_FILE}" ] || [ ! -f "${BOOTSTRAP_PASS_FILE}" ]; then
+                echo "ERROR: Invalid BISYNC_BOOTSTRAP_PASSPHRASE_FILE: ${BOOTSTRAP_PASS_FILE}" >&2
+                exit 1
+            fi
+            RESTORE_ARGS+=(--passphrase-file "${BOOTSTRAP_PASS_FILE}")
+        elif [ -z "${BISYNC_BACKUP_PASSPHRASE:-}" ]; then
+            echo "ERROR: Set BISYNC_BOOTSTRAP_PASSPHRASE_FILE or BISYNC_BACKUP_PASSPHRASE to decrypt ${BOOTSTRAP_BACKUP}." >&2
+            exit 1
+        fi
+        echo "INFO: First boot detected (${PROFILES_FILE} missing); restoring encrypted backup from ${BOOTSTRAP_BACKUP}..."
+        gosu "${PUID}:${PGID}" /usr/local/bin/bisync-hub "${RESTORE_ARGS[@]}"
+        echo "INFO: Auto-bootstrap restore complete."
+    else
+        echo "INFO: ${PROFILES_FILE} already exists; skipping BISYNC_BOOTSTRAP_BACKUP."
+    fi
+fi
+
+# --- 5. Ensure bisync.env exists with strict 0600 mode (no TOCTOU window, no symlinks) ---
 if [ -L "${ENV_FILE}" ]; then
     echo "ERROR: Refusing to use symlink ${ENV_FILE}." >&2
     exit 1
