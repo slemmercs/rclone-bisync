@@ -116,7 +116,7 @@ fi
 BIN_PATH="$REPO_ROOT/bin/rclone-bisync"
 echo "🔨 Compiling latest rclone-bisync binary..."
 mkdir -p "$REPO_ROOT/bin"
-(cd "$REPO_ROOT" && go build -o "$BIN_PATH" main.go)
+(cd "$REPO_ROOT" && go build -o "$BIN_PATH" .)
 
 # 3. Provision isolated directory structure
 mkdir -p "$SANDBOX_DIR/local/subfolder"

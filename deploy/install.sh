@@ -398,7 +398,7 @@ fi
 # Build the native Go single binary if Go is available, or copy pre-built bin/rclone-bisync
 if command -v go >/dev/null 2>&1; then
     log_info "Compiling native single-binary rclone-bisync (embedding dashboard/frontend/dist)..."
-    (cd "$REPO_ROOT" && sudo -u "$REAL_USER" go build -o "$RCLONE_DIR/bin/rclone-bisync" main.go)
+    (cd "$REPO_ROOT" && sudo -u "$REAL_USER" go build -o "$RCLONE_DIR/bin/rclone-bisync" .)
 elif [ -f "$REPO_ROOT/bin/rclone-bisync" ]; then
     log_info "Installing pre-compiled rclone-bisync binary..."
     cp "$REPO_ROOT/bin/rclone-bisync" "$RCLONE_DIR/bin/rclone-bisync"
