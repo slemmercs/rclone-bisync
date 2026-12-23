@@ -39,7 +39,7 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
   - **Scope**: `internal/profiles/scheduler_*.go`, `internal/server/handlers_transfer.go`, `internal/server/routes.go`
   - **Verification**: `go test -count=1 -race ./internal/profiles/... ./internal/server/...`
 
-- [ ] Task 9: Phase 1B — Dry-run-gated `move` operation + consistency notes & tests
+- [x] Task 9: Phase 1B — Dry-run-gated `move` operation + consistency notes & tests
   - **Scope**: `internal/transfer/rc_ops.go`, `internal/transfer/dryrun.go`, `internal/transfer/*_test.go`
   - **Verification**: `go test -count=1 -race ./internal/transfer/...`
 
@@ -66,3 +66,4 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
 - 2026-12-23: Completed Task 6 (`internal/core/pathguard/` — `overlap.go`, `lock.go`, `pathguard_test.go`; `-race` passed, 86.1% coverage).
 - 2026-12-23: Completed Task 7 (`internal/models/transfer.go`, `internal/audit/taxonomy.go`, `internal/transfer/` — `transfers.db` store, `rc_ops.go`, `dryrun.go`, `orchestrator.go`; `-race` passed).
 - 2026-12-23: Completed Task 8 (wired `PathLockManager` + `WithStateChangeHook` into `profiles.Scheduler`, aligned `ticket_id` JSON tag with `security.RedactSecrets`, and added `/api/transfers*` REST handlers; `-race` passed across `pathguard`, `transfer`, `profiles`, `server`).
+- 2026-12-23: Completed Task 9 (enabled Phase 1B `sync/move` and `operations/movefile` with mandatory dry-run barrier including `TransferOpMoveFile`; `-race` passed, 71.0% coverage).

@@ -32,7 +32,7 @@ func (s TransferStatus) IsTerminal() bool {
 
 // RequiresDryRun reports whether the operation must pass a dry-run confirmation barrier.
 func (op TransferOperation) RequiresDryRun() bool {
-	return op == TransferOpSync || op == TransferOpMove
+	return op == TransferOpSync || op == TransferOpMove || op == TransferOpMoveFile
 }
 
 // TransferJobStats holds normalized counters returned by rclone core/stats for a transfer group.

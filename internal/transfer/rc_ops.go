@@ -197,10 +197,14 @@ func rcEndpointForOp(op models.TransferOperation) (string, error) {
 		return "sync/copy", nil
 	case models.TransferOpSync:
 		return "sync/sync", nil
+	case models.TransferOpMove:
+		return "sync/move", nil
 	case models.TransferOpCopyFile:
 		return "operations/copyfile", nil
+	case models.TransferOpMoveFile:
+		return "operations/movefile", nil
 	default:
-		return "", fmt.Errorf("unsupported transfer operation %q in phase 1A", op)
+		return "", fmt.Errorf("unsupported transfer operation %q", op)
 	}
 }
 
