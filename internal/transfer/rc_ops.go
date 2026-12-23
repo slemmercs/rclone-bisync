@@ -84,7 +84,7 @@ func (h *HTTPTransferRC) StartAsync(ctx context.Context, op models.TransferOpera
 		payload["dstRemote"] = req.DstRemote
 	}
 	if len(req.ExcludeRules) > 0 {
-		payload["_filter"] = map[string]any{"ExcludeRule": req.ExcludeRules}
+		payload["_filter"] = map[string]any{"ExcludeRule": NormalizeExcludeRules(req.ExcludeRules)}
 	}
 	if dryRun {
 		payload["_config"] = map[string]any{"DryRun": true}

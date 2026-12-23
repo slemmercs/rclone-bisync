@@ -104,16 +104,27 @@ if [ -L "${RCLONE_CONFIG}" ]; then
     exit 1
 elif [ -f "${RCLONE_CONFIG}" ]; then
     if [ -w "${RCLONE_CONFIG}" ]; then
-        if head -c 3 "${RCLONE_CONFIG}" | grep -q $'\xef\xbb\xbf'; then
-            echo "WARN: Stripping UTF-8 BOM from ${RCLONE_CONFIG}"
-            sed -i '1s/^\xEF\xBB\xBF//' "${RCLONE_CONFIG}" || echo "WARN: failed to strip UTF-8 BOM from ${RCLONE_CONFIG}"
-        fi
-        if grep -q $'\r$' "${RCLONE_CONFIG}"; then
-            echo "WARN: Normalizing CRLF line endings to LF in ${RCLONE_CONFIG}"
-            sed -i 's/\r$//' "${RCLONE_CONFIG}" || echo "WARN: failed to normalize CRLF in ${RCLONE_CONFIG}"
-        fi
         chown -h "${PUID}:${PGID}" "${RCLONE_CONFIG}" 2>/dev/null || true
         chmod 0600 "${RCLONE_CONFIG}" 2>/dev/null || echo "WARN: chmod 0600 on ${RCLONE_CONFIG} skipped (filesystem ACLs active)"
+        # Drop privileges before rewriting to avoid privileged symlink TOCTOU races.
+        gosu "${PUID}:${PGID}" bash -c '
+            set -euo pipefail
+            cfg="$1"
+            [ -L "$cfg" ] && exit 1
+            needs_bom=0
+            needs_crlf=0
+            if head -c 3 "$cfg" | grep -q $'\''\xef\xbb\xbf'\''; then needs_bom=1; fi
+            if grep -q $'\''\r$'\'' "$cfg"; then needs_crlf=1; fi
+            if [ "$needs_bom" -eq 1 ] || [ "$needs_crlf" -eq 1 ]; then
+                echo "WARN: Normalizing UTF-8 BOM/CRLF in $cfg"
+                tmp="$(mktemp "$(dirname "$cfg")/.rclone.conf.XXXXXX")"
+                trap '\''rm -f "$tmp"'\'' EXIT
+                sed '\''1s/^\xEF\xBB\xBF//; s/\r$//'\'' "$cfg" > "$tmp"
+                chmod 0600 "$tmp" 2>/dev/null || true
+                mv -f "$tmp" "$cfg"
+                trap - EXIT
+            fi
+        ' _ "${RCLONE_CONFIG}" || echo "WARN: failed to normalize BOM/CRLF in ${RCLONE_CONFIG}"
     else
         echo "WARN: ${RCLONE_CONFIG} is read-only; OAuth token refresh and CRLF/BOM normalization skipped."
     fi

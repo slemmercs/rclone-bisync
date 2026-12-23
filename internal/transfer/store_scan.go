@@ -55,11 +55,23 @@ func scanJob(row rowScanner) (*models.TransferJob, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse updated_at for job %s: %w", job.ID, err)
 	}
+	startedAt, err := parseNullableTime(startedStr)
+	if err != nil {
+		return nil, fmt.Errorf("parse started_at for job %s: %w", job.ID, err)
+	}
+	completedAt, err := parseNullableTime(doneStr)
+	if err != nil {
+		return nil, fmt.Errorf("parse completed_at for job %s: %w", job.ID, err)
+	}
+	deferralDeadline, err := parseNullableTime(deferStr)
+	if err != nil {
+		return nil, fmt.Errorf("parse deferral_deadline for job %s: %w", job.ID, err)
+	}
 	job.CreatedAt = createdAt
 	job.UpdatedAt = updatedAt
-	job.StartedAt = parseNullableTime(startedStr)
-	job.CompletedAt = parseNullableTime(doneStr)
-	job.DeferralDeadline = parseNullableTime(deferStr)
+	job.StartedAt = startedAt
+	job.CompletedAt = completedAt
+	job.DeferralDeadline = deferralDeadline
 	return &job, nil
 }
 
@@ -70,13 +82,13 @@ func formatNullableTime(t *time.Time) sql.NullString {
 	return sql.NullString{String: t.UTC().Format(time.RFC3339Nano), Valid: true}
 }
 
-func parseNullableTime(ns sql.NullString) *time.Time {
+func parseNullableTime(ns sql.NullString) (*time.Time, error) {
 	if !ns.Valid || ns.String == "" {
-		return nil
+		return nil, nil
 	}
 	t, err := time.Parse(time.RFC3339Nano, ns.String)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	return &t
+	return &t, nil
 }

@@ -139,3 +139,57 @@ func TestOrchestrator_DryRunStopsOrphanRCJobOnContextCancel(t *testing.T) {
 		t.Fatal("expected orphaned RC job 77 to be stopped after DryRun context cancellation")
 	}
 }
+
+func TestValidateRequest_SecurityBoundaries(t *testing.T) {
+	cases := []struct {
+		name string
+		req  models.TransferRequest
+	}{
+		{
+			name: "canary src_remote movefile",
+			req:  models.TransferRequest{Operation: models.TransferOpMoveFile, SrcFs: "a:", DstFs: "b:", SrcRemote: "sub/RCLONE_TEST", DstRemote: "moved"},
+		},
+		{
+			name: "canary dst_remote copyfile",
+			req:  models.TransferRequest{Operation: models.TransferOpCopyFile, SrcFs: "a:", DstFs: "b:", SrcRemote: "file.txt", DstRemote: "RCLONE_TEST"},
+		},
+		{
+			name: "connection string src_fs",
+			req:  models.TransferRequest{Operation: models.TransferOpCopy, SrcFs: ":local:/etc", DstFs: "b:"},
+		},
+		{
+			name: "connection string dst_fs",
+			req:  models.TransferRequest{Operation: models.TransferOpCopy, SrcFs: "a:", DstFs: ":s3,endpoint=http://169.254.169.254:x"},
+		},
+		{
+			name: "control plane file in src_remote",
+			req:  models.TransferRequest{Operation: models.TransferOpCopyFile, SrcFs: "/config", DstFs: "b:", SrcRemote: "rclone.conf", DstRemote: "leak.conf"},
+		},
+		{
+			name: "control plane file in src_fs",
+			req:  models.TransferRequest{Operation: models.TransferOpCopy, SrcFs: "/config/bisync.env", DstFs: "b:"},
+		},
+		{
+			name: "backslash traversal in src_remote",
+			req:  models.TransferRequest{Operation: models.TransferOpCopyFile, SrcFs: "a:", DstFs: "b:", SrcRemote: `..\secret`, DstRemote: "out"},
+		},
+		{
+			name: "leading hyphen in src_remote",
+			req:  models.TransferRequest{Operation: models.TransferOpCopyFile, SrcFs: "a:", DstFs: "b:", SrcRemote: "-flag", DstRemote: "out"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := ValidateRequest(tc.req); err == nil {
+				t.Fatalf("expected ValidateRequest to reject %s, got nil", tc.name)
+			}
+		})
+	}
+}
+
+func TestNormalizeExcludeRules_TrimsWhitespace(t *testing.T) {
+	got := NormalizeExcludeRules([]string{"  *.tmp  ", "*.log\t"})
+	if len(got) != 2 || got[0] != "*.tmp" || got[1] != "*.log" {
+		t.Fatalf("unexpected normalized excludes: %#v", got)
+	}
+}

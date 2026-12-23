@@ -145,4 +145,11 @@ func TestStoreScan_PropagatesCorruptJSONAndTimestampErrors(t *testing.T) {
 	if _, err := store.GetJob(ctx, badTimeJob.ID); err == nil {
 		t.Fatal("expected error parsing invalid created_at timestamp, got nil")
 	}
+
+	if _, err := store.db.ExecContext(ctx, `UPDATE transfer_jobs SET created_at = ?, deferral_deadline = ? WHERE id = ?`, now.Format(time.RFC3339Nano), "bad-deadline", badTimeJob.ID); err != nil {
+		t.Fatalf("corrupt deferral_deadline: %v", err)
+	}
+	if _, err := store.GetJob(ctx, badTimeJob.ID); err == nil {
+		t.Fatal("expected error parsing invalid deferral_deadline timestamp, got nil")
+	}
 }

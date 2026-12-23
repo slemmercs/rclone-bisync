@@ -131,3 +131,37 @@ func TestTransferHandlers_LimitQueryValidation(t *testing.T) {
 		t.Fatalf("limit=999 expected 200 OK (clamped to 500), got %d (%s)", rec.Code, rec.Body.String())
 	}
 }
+
+func TestTransferHandlers_OverridesUntrustedActor(t *testing.T) {
+	store, err := transfer.OpenStore(filepath.Join(t.TempDir(), "transfers.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	srv := NewServer(&config.Config{}, nil, nil)
+	srv.TransferOrchestrator = transfer.NewOrchestrator(transfer.Config{
+		Store:        store,
+		RC:           &stubTransferRC{},
+		PollInterval: 5 * time.Millisecond,
+	})
+
+	body, _ := json.Marshal(models.TransferRequest{
+		Operation: models.TransferOpCopy,
+		SrcFs:     "a:",
+		DstFs:     "b:",
+		Actor:     "spoofed-admin",
+	})
+	rec := httptest.NewRecorder()
+	srv.Mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/transfers", bytes.NewReader(body)))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	var job models.TransferJob
+	if err := json.NewDecoder(rec.Body).Decode(&job); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if job.Actor != "dashboard-api" {
+		t.Fatalf("expected server-derived actor 'dashboard-api', got %q", job.Actor)
+	}
+}

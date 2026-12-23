@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path"
 	"sort"
 	"strings"
 	"time"
@@ -17,25 +18,82 @@ import (
 // DefaultDryRunTokenTTL is the lifetime of a single-use dry-run confirmation token.
 const DefaultDryRunTokenTTL = 15 * time.Minute
 
+var sensitiveControlFiles = map[string]bool{
+	"rclone.conf":    true,
+	"bisync.env":     true,
+	"rc-secrets.env": true,
+	"audit.db":       true,
+	"transfers.db":   true,
+}
+
+// NormalizeExcludeRules returns a new slice with trimmed exclude rules.
+func NormalizeExcludeRules(rules []string) []string {
+	if len(rules) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(rules))
+	for _, rule := range rules {
+		out = append(out, strings.TrimSpace(rule))
+	}
+	return out
+}
+
+func validateFsSpec(label, raw string) error {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return fmt.Errorf("src_fs and dst_fs are required")
+	}
+	if strings.ContainsAny(s, "\r\n\x00") {
+		return fmt.Errorf("%s must not contain control characters", label)
+	}
+	if strings.HasPrefix(s, "-") {
+		return fmt.Errorf("leading hyphens are forbidden in fs identifiers")
+	}
+	// Reject rclone on-the-fly connection strings (e.g. ":local:/etc", ":s3,endpoint=...:").
+	if strings.HasPrefix(s, ":") {
+		return fmt.Errorf("connection-string syntax is forbidden in %s", label)
+	}
+	base := strings.ToLower(path.Base(strings.ReplaceAll(strings.TrimRight(s, "/\\"), "\\", "/")))
+	if sensitiveControlFiles[base] {
+		return fmt.Errorf("%s must not reference sensitive control-plane file %q", label, base)
+	}
+	return nil
+}
+
+func validateRemoteTarget(label, fsSpec, remote string) error {
+	trimmed := strings.TrimSpace(remote)
+	if err := client.ValidateDestructivePath(fsSpec, trimmed); err != nil {
+		return fmt.Errorf("invalid %s: %w", label, err)
+	}
+	base := path.Base(strings.Trim(trimmed, "/"))
+	if base == "RCLONE_TEST" {
+		return fmt.Errorf("%s must not target canary file RCLONE_TEST", label)
+	}
+	if sensitiveControlFiles[strings.ToLower(base)] {
+		return fmt.Errorf("%s must not target sensitive control-plane file %q", label, base)
+	}
+	return nil
+}
+
 // ValidateRequest validates operation, filesystem specs, remote paths, and exclude rules.
 func ValidateRequest(req models.TransferRequest) error {
 	if _, err := rcEndpointForOp(req.Operation); err != nil {
 		return err
 	}
+	if err := validateFsSpec("src_fs", req.SrcFs); err != nil {
+		return err
+	}
+	if err := validateFsSpec("dst_fs", req.DstFs); err != nil {
+		return err
+	}
 	src := strings.TrimSpace(req.SrcFs)
 	dst := strings.TrimSpace(req.DstFs)
-	if src == "" || dst == "" {
-		return fmt.Errorf("src_fs and dst_fs are required")
-	}
-	if strings.HasPrefix(src, "-") || strings.HasPrefix(dst, "-") {
-		return fmt.Errorf("leading hyphens are forbidden in fs identifiers")
-	}
 	if req.Operation == models.TransferOpCopyFile || req.Operation == models.TransferOpMoveFile {
-		if err := client.ValidateDestructivePath(src, strings.TrimSpace(req.SrcRemote)); err != nil {
-			return fmt.Errorf("invalid src_remote: %w", err)
+		if err := validateRemoteTarget("src_remote", src, req.SrcRemote); err != nil {
+			return err
 		}
-		if err := client.ValidateDestructivePath(dst, strings.TrimSpace(req.DstRemote)); err != nil {
-			return fmt.Errorf("invalid dst_remote: %w", err)
+		if err := validateRemoteTarget("dst_remote", dst, req.DstRemote); err != nil {
+			return err
 		}
 	}
 	for _, rule := range req.ExcludeRules {
@@ -50,9 +108,9 @@ func ValidateRequest(req models.TransferRequest) error {
 // operation, normalized source/destination specs, and sorted exclude rules.
 func RequestFingerprint(req models.TransferRequest) string {
 	excludes := make([]string, 0, len(req.ExcludeRules))
-	for _, rule := range req.ExcludeRules {
-		if trimmed := strings.TrimSpace(rule); trimmed != "" {
-			excludes = append(excludes, trimmed)
+	for _, rule := range NormalizeExcludeRules(req.ExcludeRules) {
+		if rule != "" {
+			excludes = append(excludes, rule)
 		}
 	}
 	sort.Strings(excludes)

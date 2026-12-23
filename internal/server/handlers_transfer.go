@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/slemmercs/rclone-bisync/internal/core/logger"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 	"github.com/slemmercs/rclone-bisync/internal/transfer"
 )
@@ -21,9 +22,10 @@ func (s *Server) handleTransferDryRun(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		return
 	}
+	req.Actor = "dashboard-api"
 	preview, err := s.TransferOrchestrator.DryRun(r.Context(), req)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": logger.RedactString(err.Error())})
 		return
 	}
 	writeJSON(w, http.StatusOK, preview)
@@ -39,13 +41,14 @@ func (s *Server) handleCreateTransfer(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		return
 	}
+	req.Actor = "dashboard-api"
 	job, err := s.TransferOrchestrator.Submit(r.Context(), req)
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, transfer.ErrDryRunRequired) || errors.Is(err, transfer.ErrTokenInvalidOrExpired) {
 			status = http.StatusPreconditionRequired
 		}
-		writeJSON(w, status, map[string]string{"error": err.Error()})
+		writeJSON(w, status, map[string]string{"error": logger.RedactString(err.Error())})
 		return
 	}
 	writeJSON(w, http.StatusAccepted, job)
@@ -78,7 +81,7 @@ func (s *Server) handleListTransfers(w http.ResponseWriter, r *http.Request) {
 	}
 	jobs, err := s.TransferOrchestrator.ListJobs(r.Context(), statuses, limit)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to list transfer jobs"})
 		return
 	}
 	writeJSON(w, http.StatusOK, models.TransferListResponse{Jobs: jobs, Total: len(jobs)})
@@ -96,7 +99,7 @@ func (s *Server) handleGetTransfer(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load transfer job"})
 		return
 	}
 	writeJSON(w, http.StatusOK, job)
@@ -114,7 +117,7 @@ func (s *Server) handleCancelTransfer(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to cancel transfer job"})
 		return
 	}
 	writeJSON(w, http.StatusOK, job)
