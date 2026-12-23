@@ -29,6 +29,7 @@ const (
 	ActionGenesisCheckpoint Action = "GENESIS_CHECKPOINT"
 	ActionRemoteCreated     Action = "REMOTE_CREATED"
 	ActionRemoteDeleted     Action = "REMOTE_DELETED"
+	ActionRemoteCleanedUp   Action = "REMOTE_CLEANED_UP"
 
 	// Profile Lifecycle
 	ActionProfileCreated    Action = "PROFILE_CREATED"

@@ -102,6 +102,24 @@ func (c *RcloneClient) GetRemoteFsInfo(ctx context.Context, remote string) map[s
 	return res
 }
 
+// CleanupRemote calls /operations/cleanup for the root of the specified remote ("<name>:").
+// It strictly strips trailing colons and rejects any path component to prevent scoped abuse.
+func (c *RcloneClient) CleanupRemote(ctx context.Context, remote string) error {
+	cleanName := strings.TrimRight(strings.TrimSpace(remote), ":")
+	if cleanName == "" || strings.ContainsAny(cleanName, "/\\:") {
+		return fmt.Errorf("invalid remote name for cleanup: %q", remote)
+	}
+	fs := cleanName + ":"
+	resp, body, err := c.post(ctx, "operations/cleanup", map[string]string{"fs": fs}, 60*time.Second)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return ExtractRCError("operations/cleanup", resp.StatusCode, body)
+	}
+	return nil
+}
+
 // GetRemoteAuthConfig queries /config/get and extracts sanitized auth metadata without leaking secrets.
 func (c *RcloneClient) GetRemoteAuthConfig(ctx context.Context, remoteName string) (map[string]interface{}, error) {
 	cleanName := strings.TrimRight(remoteName, ":")

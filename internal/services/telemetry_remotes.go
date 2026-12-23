@@ -125,10 +125,14 @@ func (t *TelemetryService) GetRemotesSummaryCached(ctx context.Context, forceRef
 		}
 
 		canPublicLink := false
+		canCleanup := false
 		if fsinfo != nil {
 			if feat, ok := fsinfo["Features"].(map[string]interface{}); ok {
 				if pl, ok := feat["PublicLink"].(bool); ok {
 					canPublicLink = pl
+				}
+				if cu, ok := feat["CleanUp"].(bool); ok {
+					canCleanup = cu
 				}
 			}
 		} else {
@@ -160,6 +164,7 @@ func (t *TelemetryService) GetRemotesSummaryCached(ctx context.Context, forceRef
 			"quota_stale":      p.quota.Stale,
 			"supports_about":   p.quota.AboutReady,
 			"can_public_link":  canPublicLink,
+			"can_cleanup":      canCleanup,
 		}
 		if p.quota.Error != "" {
 			item["quota_error"] = p.quota.Error

@@ -67,6 +67,18 @@ func (t *TelemetryService) ensureQuotaMapsLocked() {
 	}
 }
 
+// InvalidateQuota removes any cached quota entry for the given remote name so the next lookup refreshes it.
+func (t *TelemetryService) InvalidateQuota(cleanName string) {
+	if t == nil {
+		return
+	}
+	t.lockMu.Lock()
+	defer t.lockMu.Unlock()
+	if t.quotaCache != nil {
+		delete(t.quotaCache, cleanName)
+	}
+}
+
 // fetchRemoteQuota performs a capability-gated, TTL-cached, singleflight-coalesced quota lookup.
 func (t *TelemetryService) fetchRemoteQuota(ctx context.Context, cleanName string, fsinfo map[string]interface{}, forceRefresh bool) QuotaCacheEntry {
 	now := time.Now()
