@@ -687,7 +687,7 @@
   },"98": {
     "doc": "Roadmap",
     "title": "Project Roadmap",
-    "content": "Bisync Hub is built through test-driven micro-iterations (&gt;80% test coverage target) to turn rclone bisync into a safe, observable, zero-dependency synchronization control plane. | Status | Focus Area | Key Deliverables | . | In Progress | Homelab Edge Security &amp; OTel | Trusted reverse proxy headers, forward-auth support, and OpenTelemetry (OTLP) metrics/traces. | . | Up Next | Remote Mount &amp; Storage Pooling | Self-healing FUSE/WinFsp mount lifecycle manager and stacked multi-cloud storage (union + chunker + crypt). | . | Exploring | Distributed &amp; Zero-Knowledge Sync | Multi-node peer state coordination and end-to-end encrypted fleet telemetry. | . | Shipped | Core v1.0 Foundation (beta.1–beta.27) | FSM queue orchestrator, 4-analyzer conflict engine, cryptographic audit ledger, native MCP server, and embedded Vue 3 cockpit. | . ",
+    "content": "Bisync Hub is built through test-driven micro-iterations (&gt;80% test coverage target) to turn rclone bisync into a safe, observable, zero-dependency synchronization control plane. | Status | Focus Area | Key Deliverables | . | In Progress | Onboarding, Alerts &amp; Reliability | Watchdog dead-man’s-switch pings (#204), CI headless Chrome smoke test (#206), guided canary onboarding (#138), Apprise/webhook alerts (#192), and read-only quota bars (#102). | . | Up Next | Async Transfers &amp; Homelab Ops | Official multi-arch Docker/GHCR stack (#99), encrypted backup/restore archive (#145), and unified async RC transfer &amp; job dock with shared pathguard (#137). | . | Deferred | Edge Auth, OTel &amp; One-Way Modes | Full X-Forwarded-* normalization, AUTH_MODE gateways, and OTel/OTLP (ADR-020); scheduled one_way_copy backup mode (#135). | . | Shipped | Core v1.0 Foundation (beta.1–beta.27) | FSM queue orchestrator, 4-analyzer conflict engine, cryptographic audit ledger, TRUSTED_PROXIES actor attribution, native MCP server, and embedded Vue 3 cockpit. | . ",
     "url": "/rclone-bisync/roadmap.html#project-roadmap",
     
     "relUrl": "/roadmap.html#project-roadmap"
@@ -700,18 +700,18 @@
     "relUrl": "/roadmap.html#-near-term-strategic-priorities"
   },"100": {
     "doc": "Roadmap",
-    "title": "1. Homelab Reverse Proxy Hardening &amp; OpenTelemetry (OTel)",
-    "content": "Harden production homelab deployments exposed behind reverse proxies while adding industry-standard observability: . | Proxy-Aware Networking: Configurable trusted CIDR subnets with normalization for X-Forwarded-For, X-Real-IP, and X-Forwarded-Proto. | Edge Authentication: Built-in HTTP Basic Auth and forward-auth middleware compatibility for Traefik, Caddy, and Nginx. | Native OTel / OTLP Export: Expose sync duration histograms, transferred byte counters, lock wait times, and daemon health metrics to Prometheus, Grafana, or Jaeger. | . ",
-    "url": "/rclone-bisync/roadmap.html#1-homelab-reverse-proxy-hardening--opentelemetry-otel",
+    "title": "1. Homelab Reliability, Onboarding &amp; Alerting",
+    "content": "Remove silent-failure traps and streamline first-run Linux setup without enterprise bloat: . | Watchdog &amp; Outbound Alerts: Wire WATCHDOG_PING_URL dead-man’s-switch pings (#204) and add generic HTTP webhook / Apprise-compatible notifications (#192). | Guided First Run: Automated directory pre-flight, 1-click RCLONE_TEST canary seeding, and dry-run baseline approval (#138). | Visibility &amp; Safety Nets: Read-only storage quota bars (#102 Part A), CI headless Chrome smoke testing (#206), and MCP protocol/confirmation-gate suite (#191). | . ",
+    "url": "/rclone-bisync/roadmap.html#1-homelab-reliability-onboarding--alerting",
     
-    "relUrl": "/roadmap.html#1-homelab-reverse-proxy-hardening--opentelemetry-otel"
+    "relUrl": "/roadmap.html#1-homelab-reliability-onboarding--alerting"
   },"101": {
     "doc": "Roadmap",
-    "title": "2. Remote Mount Lifecycle Manager &amp; Pooled Storage (internal/mount)",
-    "content": "Transform fragile OS mounts into self-healing virtual storage endpoints: . | Lifecycle Daemon (Stage A): Pure-Go supervisor managing rclone mount processes on Linux (FUSE) and Windows (WinFsp) with automated health probes and clean unmount handling. | Pooled Storage Engine (Stage B): Provision stacked multi-cloud topologies (union + chunker + crypt) directly via the Rclone RC API. | Design Reference: Remote Mount Manager Design Specification | . ",
-    "url": "/rclone-bisync/roadmap.html#2-remote-mount-lifecycle-manager--pooled-storage-internalmount",
+    "title": "2. Async Transfers, Packaging &amp; Portability",
+    "content": ". | Unified Async Transfer &amp; Job Dock (#137): Run ad-hoc Explorer copy/move/sync operations via _async Rclone RC jobs with persisted job state and shared bidirectional pathguard checks. | Official Container Stack (#99) &amp; Encrypted Backups (#145): Multi-arch Docker/GHCR stack (PUID/PGID) and single-file encrypted backup/restore archives (Argon2id + AES-256-GCM + SHA-256 manifest). | . Note on VFS Mounts &amp; Local Watchers: Standalone FUSE VFS mount management (#140) and fsnotify watching (#139) were intentionally closed as not planned to keep Bisync Hub focused on rock-solid, predictable rclone bisync workflows. ",
+    "url": "/rclone-bisync/roadmap.html#2-async-transfers-packaging--portability",
     
-    "relUrl": "/roadmap.html#2-remote-mount-lifecycle-manager--pooled-storage-internalmount"
+    "relUrl": "/roadmap.html#2-async-transfers-packaging--portability"
   },"102": {
     "doc": "Roadmap",
     "title": "🔮 Future Vision &amp; Research",
