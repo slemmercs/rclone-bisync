@@ -49,9 +49,16 @@ func (s *Server) handleTestNotification(w http.ResponseWriter, r *http.Request) 
 		Template:      cur.WebhookTemplate,
 	}
 
-	// Allow testing unsaved form overrides while preserving masked stored secrets.
-	if v := strings.TrimSpace(req.WebhookURL); v != "" && v != "********" {
-		wcfg.URL = v
+	// Never send test requests to an unsaved arbitrary URL (prevents SSRF).
+	// Allow testing non-URL overrides (mode, format, tag, template) while preserving stored secrets.
+	if v := strings.TrimSpace(req.WebhookURL); v != "" && v != "********" && v != strings.TrimSpace(cur.WebhookURL) {
+		writeJSON(w, http.StatusBadRequest, models.NotificationTestResponse{
+			Status:  "error",
+			OK:      false,
+			Mode:    wcfg.Mode,
+			Message: "Save webhook URL settings before sending a test notification",
+		})
+		return
 	}
 	if req.WebhookTimeoutSec > 0 {
 		wcfg.TimeoutSec = req.WebhookTimeoutSec
