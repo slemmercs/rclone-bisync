@@ -333,3 +333,53 @@ func TestHTTPTransferRC_ProtocolShapes(t *testing.T) {
 		t.Fatalf("GetGroupStats unexpected: %+v, err=%v", st, err)
 	}
 }
+
+func TestOrchestrator_SignalDeferredCheck_CoalescedAndCloseSafe(t *testing.T) {
+	localRoot := filepath.Join(t.TempDir(), "sync")
+	profiles := &fakeProfiles{snaps: []ProfileSnapshot{
+		{ID: "p1", Name: "Docs", LocalPath: localRoot, State: "RUNNING"},
+	}}
+	rc := newFakeRC("exec-1")
+	orch, _, _ := setupOrchestrator(t, rc, profiles)
+
+	job, err := orch.Submit(context.Background(), models.TransferRequest{
+		Operation: models.TransferOpCopy, SrcFs: filepath.Join(localRoot, "sub"), DstFs: "gdrive:backup",
+	})
+	if err != nil {
+		t.Fatalf("Submit deferred: %v", err)
+	}
+	if job.Status != models.TransferStatusWaitingForSync {
+		t.Fatalf("expected waiting_for_sync, got %+v", job)
+	}
+
+	profiles.mu.Lock()
+	profiles.snaps[0].State = "FAULT"
+	profiles.mu.Unlock()
+
+	for i := 0; i < 10; i++ {
+		orch.SignalDeferredCheck()
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		updated, err := orch.GetJob(context.Background(), job.ID)
+		if err == nil && updated.Status == models.TransferStatusFailed {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	updated, err := orch.GetJob(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Status != models.TransferStatusFailed || updated.ErrorCode != "blocked_by_sync" {
+		t.Fatalf("expected failed blocked_by_sync after SignalDeferredCheck, got %+v", updated)
+	}
+
+	if err := orch.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	// Signaling after Close must be a safe no-op.
+	orch.SignalDeferredCheck()
+}

@@ -49,12 +49,15 @@ type Orchestrator struct {
 	dryRunTimeout     time.Duration
 	nowFn             func() time.Time
 
-	mu         sync.Mutex
-	cancels    map[string]context.CancelFunc
-	heldRel    map[string]func()
-	lifeCtx    context.Context
-	lifeCancel context.CancelFunc
-	wg         sync.WaitGroup
+	mu                  sync.Mutex
+	closed              bool
+	deferredCh          chan struct{}
+	deferredLoopRunning bool
+	cancels             map[string]context.CancelFunc
+	heldRel             map[string]func()
+	lifeCtx             context.Context
+	lifeCancel          context.CancelFunc
+	wg                  sync.WaitGroup
 }
 
 func NewOrchestrator(cfg Config) *Orchestrator {
@@ -95,6 +98,7 @@ func NewOrchestrator(cfg Config) *Orchestrator {
 		pollInterval:      cfg.PollInterval,
 		dryRunTimeout:     cfg.DryRunTimeout,
 		nowFn:             cfg.Now,
+		deferredCh:        make(chan struct{}, 1),
 		cancels:           make(map[string]context.CancelFunc),
 		heldRel:           make(map[string]func()),
 		lifeCtx:           lifeCtx,
@@ -276,6 +280,47 @@ func (o *Orchestrator) CheckDeferredJobs(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// SignalDeferredCheck triggers a coalesced, non-blocking check of deferred transfer jobs
+// on a lifecycle-managed goroutine that is cancelled and drained by Close.
+func (o *Orchestrator) SignalDeferredCheck() {
+	if o == nil {
+		return
+	}
+	o.mu.Lock()
+	if o.closed {
+		o.mu.Unlock()
+		return
+	}
+	if o.deferredCh == nil {
+		o.deferredCh = make(chan struct{}, 1)
+	}
+	if !o.deferredLoopRunning {
+		o.deferredLoopRunning = true
+		o.wg.Add(1)
+		go o.runDeferredLoop()
+	}
+	select {
+	case o.deferredCh <- struct{}{}:
+	default:
+	}
+	o.mu.Unlock()
+}
+
+func (o *Orchestrator) runDeferredLoop() {
+	defer o.wg.Done()
+	for {
+		select {
+		case <-o.lifeCtx.Done():
+			return
+		case <-o.deferredCh:
+			if o.lifeCtx.Err() != nil {
+				return
+			}
+			_ = o.CheckDeferredJobs(o.lifeCtx)
+		}
+	}
 }
 
 func (o *Orchestrator) Reconcile(ctx context.Context) error {

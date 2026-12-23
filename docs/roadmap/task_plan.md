@@ -15,7 +15,7 @@ Resolve P1–P3 findings from the software architecture review (config live-relo
   - **Scope**: `internal/app/container.go`, `internal/server/server.go`, `internal/app/container_test.go`
   - **Verification**: `go test -race -count=1 ./internal/app ./internal/server -run 'TestContainer|TestConfig'`
 
-- [ ] Task 3: Replace detached `CheckDeferredJobs` goroutine with lifecycle-managed trigger
+- [x] Task 3: Replace detached `CheckDeferredJobs` goroutine with lifecycle-managed trigger
   - **Scope**: `internal/transfer/orchestrator.go`, `internal/app/container_profiles.go`, `internal/transfer/transfer_test.go`
   - **Verification**: `go test -race -count=1 ./internal/transfer ./internal/app`
 
@@ -32,3 +32,4 @@ Resolve P1–P3 findings from the software architecture review (config live-relo
 - 2026-12-23: Created issue #215 and initialized plan from software architecture review.
 - 2026-12-23: Completed Task 1 (MCP CLI flag precedence + diagnostics `currentConfig()` reads); verified with `go test -race -count=1 . ./internal/server -run 'TestResolveMCPAddr|TestDiagnostics'`.
 - 2026-12-23: Completed Task 2 (`atomic.Pointer[config.Config]` in `Container`, deduplicated `propagateConfigLocked`, logged `NewContainer` errors); verified with `go test -race -count=1 ./internal/app ./internal/server -run 'TestContainer|TestConfig|TestPropagateConfigLocked'`.
+- 2026-12-23: Completed Task 3 (coalesced `SignalDeferredCheck` loop owned by `transfer.Orchestrator` and drained in `Close()`); verified with `go test -race -count=1 ./internal/transfer ./internal/app`.

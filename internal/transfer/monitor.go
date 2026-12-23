@@ -18,8 +18,12 @@ func (o *Orchestrator) Close() error {
 	if o == nil {
 		return nil
 	}
-	if o.lifeCancel != nil {
-		o.lifeCancel()
+	o.mu.Lock()
+	o.closed = true
+	lifeCancel := o.lifeCancel
+	o.mu.Unlock()
+	if lifeCancel != nil {
+		lifeCancel()
 	}
 	o.wg.Wait()
 	if o.store == nil {
