@@ -10,7 +10,7 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
   - **Scope**: `internal/core/notifier/headless.go`, `internal/core/notifier/notifier.go`, `internal/core/notifier/notifier_test.go`
   - **Verification**: `go test -count=1 -race ./internal/core/notifier/...`
 
-- [ ] Task 2: Unprivileged multi-stage `Dockerfile` & NAS-safe `entrypoint.sh`
+- [x] Task 2: Unprivileged multi-stage `Dockerfile` & NAS-safe `entrypoint.sh`
   - **Scope**: `deploy/docker/Dockerfile`, `deploy/docker/entrypoint.sh`
   - **Verification**: `bash -n deploy/docker/entrypoint.sh` (+ `shellcheck` / `docker build` if installed)
 
@@ -59,3 +59,4 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
 ## Status Updates
 - 2026-12-23: Initialized Wave 4 plan on `feat/wave-4-container-stack`.
 - 2026-12-23: Completed Task 1 (`IsHeadless()` auto-suppression in `internal/core/notifier/`).
+- 2026-12-23: Completed Task 2 (unprivileged multi-stage `Dockerfile` without `fuse3` + NAS-safe `entrypoint.sh`).
