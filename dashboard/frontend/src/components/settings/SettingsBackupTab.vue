@@ -29,7 +29,10 @@ async function handleExport() {
   try {
     const res = await fetch('/api/backup/export', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Dashboard-Request': '1',
+      },
       body: JSON.stringify({ passphrase: exportPass.value }),
     })
     if (!res.ok) {
