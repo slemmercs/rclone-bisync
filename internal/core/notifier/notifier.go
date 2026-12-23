@@ -88,7 +88,12 @@ func (d *Dispatcher) resolveIcon() string {
 }
 
 // SendDesktop triggers a desktop notification via notify-send.
+// In headless or containerized environments, desktop notifications are suppressed.
 func (d *Dispatcher) SendDesktop(title, message, urgency string) error {
+	if IsHeadless() {
+		return nil
+	}
+
 	notifyBin, err := exec.LookPath("notify-send")
 	if err != nil {
 		// notify-send not available in PATH

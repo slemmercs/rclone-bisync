@@ -1,24 +1,61 @@
-# Task Plan: Wave 3 — Guarded Trash Cleanup & Encrypted Backup/Restore
+# Task Plan: Wave 4 — Multi-Arch Container Stack & Unified Async Transfer Engine (#99, #137, #101)
 
 ## Goal
-Implement Wave 3 on `feat/wave-3-ux-portability-modes`: keep `#102` Part B (`ccd4da5`), defer `#142` & `#135` per owner comments, and implement simplified `#145` (Encrypted Backup/Restore).
+Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `fuse3`, with NAS ACL/OAuth hardening), then Track B (`#137` unified async transfer & job dock in Phases 0 → 1A → 1B → 2 → 3), and finally close `#101`.
 
 ## Tasks
 
-- [x] Task 1: `#102` (Part B) — Guarded Empty Trash Controls (`ccd4da5`)
-  - **Scope**: `internal/core/client/remotes.go`, `internal/services/telemetry_remotes.go`, `internal/server/handlers_remotes_cleanup.go`, `internal/server/routes.go`, `dashboard/frontend/src/components/remotes/`
-  - **Verification**: Passed (`go test -count=1 -race ./internal/server/... -run TestHandleRemoteCleanup && npx vitest run src/components/remotes/`)
+### Track A: `#99` Official Multi-Arch Container Stack
+- [x] Task 1: Headless desktop notification auto-suppression (`IsHeadless()`)
+  - **Scope**: `internal/core/notifier/headless.go`, `internal/core/notifier/notifier.go`, `internal/core/notifier/notifier_test.go`
+  - **Verification**: `go test -count=1 -race ./internal/core/notifier/...`
 
-- [x] Task 2: `#145` — Simplified Encrypted Backup/Restore (`e9a4769`)
-  - **Scope**: `internal/portability/`, `internal/audit/taxonomy.go`, `internal/server/handlers_backup.go`, `internal/server/routes.go`, `cli_backup.go`, `main.go`, `dashboard/frontend/src/components/settings/SettingsBackupTab.vue`, `dashboard/frontend/src/components/ModalGlobalSettings.vue`
-  - **Verification**: Passed (`go test -count=1 -race ./internal/portability/... ./internal/server/... -run 'TestBackup|TestHandleBackup' && npx vitest run src/components/settings/`)
+- [ ] Task 2: Unprivileged multi-stage `Dockerfile` & NAS-safe `entrypoint.sh`
+  - **Scope**: `deploy/docker/Dockerfile`, `deploy/docker/entrypoint.sh`
+  - **Verification**: `bash -n deploy/docker/entrypoint.sh` (+ `shellcheck` / `docker build` if installed)
 
-- [x] Task 3: Final Wave 3 Build, Pre-Flight Check & PR
-  - **Scope**: `dashboard/frontend/dist/`, git push, Wave 3 PR
-  - **Verification**: `cd dashboard/frontend && npm run build && npm test && ./scripts/check.sh`
+- [ ] Task 3: Reference Compose stack, `.env.example`, and NAS/Notification `README.md`
+  - **Scope**: `deploy/docker/docker-compose.yml`, `deploy/docker/.env.example`, `deploy/docker/README.md`
+  - **Verification**: `docker compose -f deploy/docker/docker-compose.yml config` (if installed) + doc review
+
+- [ ] Task 4: Multi-arch GHCR Buildx + Trivy CI workflow
+  - **Scope**: `.github/workflows/docker.yml`
+  - **Verification**: YAML syntax validation + `./scripts/check.sh`
+
+### Track B: `#137` Unified Asynchronous Transfer & Job Dock
+- [ ] Task 5: Phase 0 — Pinned rclone RC spike (`_async`, `_group`, `core/stats`, `job/stop`, `DryRun`)
+  - **Scope**: `docs/roadmap/transfer-rc-spike.md`
+  - **Verification**: Documented request/response shapes against pinned rclone version
+
+- [ ] Task 6: Phase 1A — Shared `pathguard` package & deterministic `PathLockManager`
+  - **Scope**: `internal/core/pathguard/`
+  - **Verification**: `go test -count=1 -race ./internal/core/pathguard/...`
+
+- [ ] Task 7: Phase 1A — `internal/transfer/` store (`transfers.db`), `rc_ops.go`, `dryrun.go`, `orchestrator.go` (`copy` + dry-run-gated `sync`)
+  - **Scope**: `internal/transfer/`, `internal/audit/taxonomy.go`, `internal/models/transfer.go`
+  - **Verification**: `go test -count=1 -race ./internal/transfer/... ./internal/audit/...`
+
+- [ ] Task 8: Phase 1A — Wire scheduler path locks, profile fault fail-fast on `waiting_for_sync`, and HTTP API handlers
+  - **Scope**: `internal/profiles/scheduler_*.go`, `internal/server/handlers_transfer.go`, `internal/server/routes.go`
+  - **Verification**: `go test -count=1 -race ./internal/profiles/... ./internal/server/...`
+
+- [ ] Task 9: Phase 1B — Dry-run-gated `move` operation + consistency notes & tests
+  - **Scope**: `internal/transfer/rc_ops.go`, `internal/transfer/dryrun.go`, `internal/transfer/*_test.go`
+  - **Verification**: `go test -count=1 -race ./internal/transfer/...`
+
+- [ ] Task 10: Phase 2 — Cockpit Transfer & Job Dock UI + Dry-Run Preview Modal
+  - **Scope**: `dashboard/frontend/src/stores/transfers.ts`, `dashboard/frontend/src/components/transfers/`, generated TS models, rebuilt `dist/`
+  - **Verification**: `cd dashboard/frontend && npm test && npm run build`
+
+- [ ] Task 11: Phase 3 — Upload staging unification & retire `ModalUploadDock.vue`
+  - **Scope**: `internal/transfer/`, `internal/services/upload_dock.go`, `dashboard/frontend/src/components/ModalUploadDock.vue`
+  - **Verification**: `cd dashboard/frontend && npm test && npm run build && ./scripts/check.sh`
+
+### Track C: Close `#101`
+- [ ] Task 12: Reconcile and close umbrella epic `#101`
+  - **Scope**: GitHub issue `#101`
+  - **Verification**: Confirmed closed on GitHub
 
 ## Status Updates
-
-- 2026-12-23: Completed Task 1 (`#102` Part B, `ccd4da5`).
-- 2026-12-23: Checked issue comments — `#142` and `#135` deferred, `#145` simplified to Encrypted Backup/Restore. Completed Task 2 (`#145`, `e9a4769`).
-- 2026-12-23: Completed frontend build (`npm run build`), full Vitest suite (`25 files / 131 tests passed`), and running `./scripts/check.sh`.
+- 2026-12-23: Initialized Wave 4 plan on `feat/wave-4-container-stack`.
+- 2026-12-23: Completed Task 1 (`IsHeadless()` auto-suppression in `internal/core/notifier/`).
