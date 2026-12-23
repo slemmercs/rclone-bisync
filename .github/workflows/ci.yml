@@ -230,3 +230,34 @@ jobs:
         run: |
           chmod +x scripts/check.sh
           ./scripts/check.sh build
+
+  e2e-smoke:
+    name: Cockpit SPA Smoke Test (chromedp)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      REQUIRE_CHROME: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+          check-latest: true
+          cache: true
+
+      - name: Ensure Chrome/Chromium is installed
+        run: |
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium
+          fi
+
+      - name: Run Cockpit SPA Headless Chrome Smoke Test
+        run: go test -count=1 -v ./tests/e2e/... -run TestCockpitSPA_HeadlessChromeSmoke

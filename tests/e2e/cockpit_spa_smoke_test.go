@@ -24,6 +24,9 @@ import (
 func TestCockpitSPA_HeadlessChromeSmoke(t *testing.T) {
 	chromePath := findChromeBinary()
 	if chromePath == "" {
+		if os.Getenv("REQUIRE_CHROME") == "1" {
+			t.Fatal("REQUIRE_CHROME=1 is set, but no Chrome/Chromium binary was found in PATH")
+		}
 		t.Skip("skipping SPA E2E test: Chrome/Chromium binary not found in PATH")
 	}
 
