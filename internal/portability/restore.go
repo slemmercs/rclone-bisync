@@ -37,7 +37,7 @@ func DecryptAndExtract(archive []byte, passphrase string) (map[string][]byte, Ma
 	if !strings.HasPrefix(header.FormatVersion, "1.") || header.KDF != "argon2id" {
 		return nil, Manifest{}, fmt.Errorf("unsupported format or KDF: %q / %q", header.FormatVersion, header.KDF)
 	}
-	if header.Time == 0 || header.MemoryKiB == 0 || header.MemoryKiB > 512*1024 || header.Threads == 0 {
+	if header.Time == 0 || header.MemoryKiB == 0 || header.MemoryKiB > 128*1024 || header.Threads == 0 {
 		return nil, Manifest{}, errors.New("invalid backup header: KDF parameters out of bounds")
 	}
 	salt, err := base64.StdEncoding.DecodeString(header.SaltB64)

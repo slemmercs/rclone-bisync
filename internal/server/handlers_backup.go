@@ -1,13 +1,16 @@
 package server
 
 import (
+	"context"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
+	"github.com/slemmercs/rclone-bisync/internal/config"
+	"github.com/slemmercs/rclone-bisync/internal/core/logger"
+	"github.com/slemmercs/rclone-bisync/internal/core/security"
 	"github.com/slemmercs/rclone-bisync/internal/portability"
 )
 
@@ -20,8 +23,7 @@ type backupRestoreRequest struct {
 	ArchiveB64 string `json:"archive_b64"`
 }
 
-func (s *Server) backupOptions() portability.BackupOptions {
-	cfg := s.Config
+func (s *Server) backupOptions(cfg *config.Config) portability.BackupOptions {
 	files := map[string]string{}
 	if cfg != nil {
 		if cfg.ProfilesFile != "" {
@@ -46,20 +48,28 @@ func (s *Server) backupOptions() portability.BackupOptions {
 
 // handleBackupExport streams a single encrypted .bhub backup archive containing config, secrets, and audit ledger.
 func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
-	if s.Config == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "server configuration unavailable"})
+	cfg := s.currentConfig()
+	if cfg == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "server configuration unavailable")
 		return
 	}
+	if !s.backupBusy.CompareAndSwap(false, true) {
+		writeJSONError(w, http.StatusTooManyRequests, "another backup operation is already in progress")
+		return
+	}
+	defer s.backupBusy.Store(false)
+
 	var req backupExportRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request payload"})
+	if err := decodeJSONBodyWithLimit(w, r, 4096, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid request payload")
 		return
 	}
 
-	archive, manifest, err := portability.Export(s.backupOptions(), req.Passphrase)
+	archive, manifest, err := portability.Export(s.backupOptions(cfg), req.Passphrase)
 	if err != nil {
-		s.recordBackupAudit(audit.ActionBackupExported, map[string]any{"result": "error", "error": err.Error()})
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		safeErr := logger.RedactString(err.Error())
+		s.recordBackupAudit(r.Context(), audit.ActionBackupExported, map[string]any{"result": "error", "error": safeErr})
+		writeJSONError(w, http.StatusBadRequest, safeErr)
 		return
 	}
 
@@ -67,7 +77,7 @@ func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 	for _, f := range manifest.Files {
 		fileNames = append(fileNames, f.Name)
 	}
-	s.recordBackupAudit(audit.ActionBackupExported, map[string]any{
+	s.recordBackupAudit(r.Context(), audit.ActionBackupExported, map[string]any{
 		"result":     "success",
 		"file_count": len(fileNames),
 		"files":      fileNames,
@@ -84,34 +94,42 @@ func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 
 // handleBackupRestore decrypts, verifies, snapshots existing files (0600), and atomically restores an archive.
 func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
-	if s.Config == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "server configuration unavailable"})
+	cfg := s.currentConfig()
+	if cfg == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "server configuration unavailable")
 		return
 	}
+	if !s.backupBusy.CompareAndSwap(false, true) {
+		writeJSONError(w, http.StatusTooManyRequests, "another backup operation is already in progress")
+		return
+	}
+	defer s.backupBusy.Store(false)
+
 	var req backupRestoreRequest
 	// Cap JSON body slightly above MaxArchiveBytes base64 overhead.
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, int64(portability.MaxArchiveBytes)*4/3+4096)).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid or oversized restore payload"})
+	if err := decodeJSONBodyWithLimit(w, r, int64(portability.MaxArchiveBytes)*4/3+4096, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid or oversized restore payload")
 		return
 	}
 	if req.ArchiveB64 == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "archive_b64 is required"})
+		writeJSONError(w, http.StatusBadRequest, "archive_b64 is required")
 		return
 	}
 	archiveBytes, err := base64.StdEncoding.DecodeString(req.ArchiveB64)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid base64 archive payload"})
+		writeJSONError(w, http.StatusBadRequest, "invalid base64 archive payload")
 		return
 	}
 
-	res, err := portability.Restore(archiveBytes, req.Passphrase, s.backupOptions())
+	res, err := portability.Restore(archiveBytes, req.Passphrase, s.backupOptions(cfg))
 	if err != nil {
-		s.recordBackupAudit(audit.ActionBackupRestored, map[string]any{"result": "error", "error": err.Error()})
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		safeErr := logger.RedactString(err.Error())
+		s.recordBackupAudit(r.Context(), audit.ActionBackupRestored, map[string]any{"result": "error", "error": safeErr})
+		writeJSONError(w, http.StatusBadRequest, safeErr)
 		return
 	}
 
-	s.recordBackupAudit(audit.ActionBackupRestored, map[string]any{
+	s.recordBackupAudit(r.Context(), audit.ActionBackupRestored, map[string]any{
 		"result":         "success",
 		"restored_files": res.RestoredFiles,
 		"snapshot_dir":   res.SnapshotDir,
@@ -119,9 +137,10 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-func (s *Server) recordBackupAudit(action audit.Action, details map[string]any) {
+func (s *Server) recordBackupAudit(ctx context.Context, action audit.Action, details map[string]any) {
 	if s.AuditService == nil {
 		return
 	}
-	_, _ = s.AuditService.RecordEvent("dashboard", action, "system:backup", details)
+	actor := security.ActorFromContext(ctx, "dashboard")
+	_, _ = s.AuditService.RecordEvent("system:backup", action, actor, details)
 }

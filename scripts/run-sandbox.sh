@@ -257,6 +257,7 @@ printf "DEDUPLICATION_CRYPTOGRAPHIC_HASH_EXACT_MATCH_2026\n" > "$SANDBOX_DIR/loc
 printf "Quarterly executive summary notes\n" > "$SANDBOX_DIR/local/documents/quarterly_summary.txt"
 touch "$SANDBOX_DIR/local/RCLONE_TEST"
 touch "$SANDBOX_DIR/local/projects/RCLONE_TEST"
+touch "$SANDBOX_DIR/backup_storage/RCLONE_TEST"
 
 # Remote storage seed
 printf "# Remote markdown file\nStored on sandbox remote storage.\n" > "$SANDBOX_DIR/remote_storage/remote_file.md"
@@ -458,7 +459,7 @@ cat <<EOF > "$CONFIG_DIR/profiles.json"
     "flags": {
       "max_delete": 20,
       "canary_validation": true,
-      "compare_mode": "checksum"
+      "compare_mode": "size,modtime,checksum"
     },
     "version": 1,
     "created_at": "2026-11-16T11:00:00Z",
@@ -531,12 +532,24 @@ echo "🔐 Seeding and verifying cryptographic audit ledger in: $CONFIG_DIR/audi
 "$BIN_PATH" audit seed --env-file "$CONFIG_DIR/bisync.env"
 "$BIN_PATH" audit verify --env-file "$CONFIG_DIR/bisync.env"
 
-# 10b. Initialize baseline bisync cache for prof_backup so live sync executes cleanly
-rclone bisync "$SANDBOX_DIR/local/projects" "backup_remote:" \
+# 10b. Initialize baseline bisync cache for prof_backup so live and dry-run syncs execute cleanly
+# NOTE: Match the dashboard/MCP Path1 (remote) -> Path2 (local) order and isolate workdir inside $SANDBOX_DIR.
+mkdir -p "$SANDBOX_DIR/cache/rclone/bisync"
+rclone bisync "backup_remote:" "$SANDBOX_DIR/local/projects" \
     --config "$CONFIG_DIR/rclone.conf" \
     --cache-dir "$SANDBOX_DIR/cache" \
+    --workdir "$SANDBOX_DIR/cache/rclone/bisync" \
+    --compare size,modtime,checksum \
     --resync \
-    --check-access >/dev/null 2>&1 || true
+    --check-access >/dev/null 2>&1 || echo "⚠️  Warning: baseline bisync resync for prof_backup failed"
+rclone bisync "backup_remote:" "$SANDBOX_DIR/local/projects" \
+    --config "$CONFIG_DIR/rclone.conf" \
+    --cache-dir "$SANDBOX_DIR/cache" \
+    --workdir "$SANDBOX_DIR/cache/rclone/bisync" \
+    --compare size,modtime,checksum \
+    --resync \
+    --dry-run \
+    --check-access >/dev/null 2>&1 || echo "⚠️  Warning: baseline dry-run bisync resync for prof_backup failed"
 
 # 11. Handle dry-run mode
 if [[ "$DRY_RUN" == "true" ]]; then
@@ -567,6 +580,7 @@ echo "🚀 Starting ephemeral Rclone RC daemon on port $RC_PORT (with live passp
         fi
         export RCLONE_CONFIG="$CONFIG_DIR/rclone.conf"
         export RCLONE_CACHE_DIR="$SANDBOX_DIR/cache"
+        export XDG_CACHE_HOME="$SANDBOX_DIR/cache"
         rclone rcd \
             --rc-serve \
             --rc-addr "127.0.0.1:$RC_PORT" \

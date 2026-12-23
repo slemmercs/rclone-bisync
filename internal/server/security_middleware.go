@@ -80,7 +80,7 @@ func isAllowedHost(r *http.Request) bool {
 	}
 	rawHost := r.Host
 	if rawHost == "" {
-		return r.RemoteAddr == ""
+		return allowExampleComInTests && r.RemoteAddr == ""
 	}
 	host := strings.TrimSpace(rawHost)
 	hostname, _, err := net.SplitHostPort(host)
@@ -178,10 +178,15 @@ func isAllowedOrigin(rawURL string) bool {
 
 // decodeJSONBody decodes JSON with a 1 MiB limit and disallows unknown/trailing fields.
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
+	return decodeJSONBodyWithLimit(w, r, maxJSONBodyBytes, dst)
+}
+
+// decodeJSONBodyWithLimit decodes JSON with an explicit byte limit and disallows unknown/trailing fields.
+func decodeJSONBodyWithLimit(w http.ResponseWriter, r *http.Request, maxBytes int64, dst any) error {
 	if r.Body == nil {
 		return fmt.Errorf("missing request body")
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {

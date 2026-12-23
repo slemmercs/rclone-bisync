@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
@@ -27,12 +28,9 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
-	req, err := parseConfigUpdate(r)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
-			Status: "error",
-			Error:  err.Error(),
-		})
+	var req models.UpdateConfigRequest
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("malformed request payload: %v", err))
 		return
 	}
 
@@ -60,10 +58,8 @@ func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(envUpdates) > 0 {
 		if err := config.UpdateEnvKeys(envPath, envUpdates); err != nil {
-			writeJSON(w, http.StatusInternalServerError, models.ErrorResponse{
-				Status: "error",
-				Error:  fmt.Sprintf("Failed to persist configuration to %s: %v", envPath, err),
-			})
+			slog.Error("failed to persist configuration", "path", envPath, "error", err)
+			writeJSONError(w, http.StatusInternalServerError, "Failed to persist configuration")
 			return
 		}
 	}

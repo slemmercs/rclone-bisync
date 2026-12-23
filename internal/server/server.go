@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/app"
@@ -26,6 +27,7 @@ import (
 type Server struct {
 	inflightMu              sync.RWMutex
 	configMu                sync.RWMutex
+	backupBusy              atomic.Bool
 	Container               *app.Container
 	Config                  *config.Config
 	SyncService             *services.SyncService
@@ -74,7 +76,11 @@ func (s *Server) FormatMajorMinorVersion() string {
 // NewServerWithContainer creates a Server instance bound to an initialized Container.
 func NewServerWithContainer(container *app.Container, frontendFS fs.FS) *Server {
 	if container == nil {
-		container, _ = app.NewContainer(&config.Config{})
+		var err error
+		container, err = app.NewContainer(&config.Config{})
+		if err != nil {
+			slog.Error("failed to initialize fallback container", "error", err)
+		}
 	}
 	s := &Server{
 		Container:               container,
@@ -120,7 +126,10 @@ func NewServer(cfg *config.Config, syncService *services.SyncService, frontendFS
 			opts = append(opts, app.WithClient(syncService.Client))
 		}
 	}
-	container, _ := app.NewContainer(cfg, opts...)
+	container, err := app.NewContainer(cfg, opts...)
+	if err != nil {
+		slog.Error("failed to initialize container", "error", err)
+	}
 	if container != nil && container.ProfileScheduler != nil {
 		_ = container.ProfileScheduler.Start(context.Background())
 	}
@@ -187,51 +196,23 @@ func (s *Server) propagateConfigLocked(next *config.Config) {
 		s.Container.UpdateConfig(next)
 		return
 	}
-	if s.SyncService != nil {
-		s.SyncService.Config = next
-	}
-	if s.TelemetryService != nil {
-		s.TelemetryService.Config = next
-	}
-	if s.CanaryService != nil {
-		s.CanaryService.Config = next
-	}
-	if s.DeletionService != nil {
-		s.DeletionService.Config = next
-	}
-	if s.ExplorerService != nil {
-		s.ExplorerService.Config = next
-	}
-	if s.ReviewService != nil {
-		s.ReviewService.Config = next
-	}
-	if s.CoreService != nil {
-		s.CoreService.Config = next
-	}
-	if s.ConfigEncryptionService != nil {
-		s.ConfigEncryptionService.Config = next
-	}
-	if s.AuthService != nil {
-		s.AuthService.Config = next
-	}
-	if s.RemoteWizardService != nil {
-		s.RemoteWizardService.Config = next
-	}
-	if s.DedupeService != nil {
-		s.DedupeService.Config = next
-	}
-	if s.HasherService != nil {
-		s.HasherService.Config = next
-	}
-	if s.CryptService != nil {
-		s.CryptService.Config = next
-	}
-	if s.IntegrityService != nil {
-		s.IntegrityService.Config = next
-	}
-	if s.FilterSimulatorService != nil {
-		s.FilterSimulatorService.Config = next
-	}
+	(&app.Container{
+		SyncService:             s.SyncService,
+		TelemetryService:        s.TelemetryService,
+		CanaryService:           s.CanaryService,
+		DeletionService:         s.DeletionService,
+		ExplorerService:         s.ExplorerService,
+		ReviewService:           s.ReviewService,
+		CoreService:             s.CoreService,
+		ConfigEncryptionService: s.ConfigEncryptionService,
+		AuthService:             s.AuthService,
+		RemoteWizardService:     s.RemoteWizardService,
+		DedupeService:           s.DedupeService,
+		HasherService:           s.HasherService,
+		CryptService:            s.CryptService,
+		IntegrityService:        s.IntegrityService,
+		FilterSimulatorService:  s.FilterSimulatorService,
+	}).UpdateConfig(next)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

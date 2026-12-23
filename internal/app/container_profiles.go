@@ -79,9 +79,7 @@ func (c *Container) initProfilesSubsystem(cfg *config.Config) {
 			orch := c.TransferOrchestrator
 			c.mu.Unlock()
 			if orch != nil {
-				go func() {
-					_ = orch.CheckDeferredJobs(context.Background())
-				}()
+				orch.SignalDeferredCheck()
 			}
 		}),
 	)

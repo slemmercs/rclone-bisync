@@ -378,3 +378,36 @@ func TestNewProfileExecutor_NilAndTildeExpansion(t *testing.T) {
 		t.Fatalf("expected tilde-expanded directory to be created at %s", expectedFolder)
 	}
 }
+
+func TestContainer_ConcurrentConfigReadWrite(t *testing.T) {
+	initial := &config.Config{BaseDir: t.TempDir()}
+	c, err := NewContainer(initial)
+	if err != nil {
+		t.Fatalf("failed to create container: %v", err)
+	}
+	defer c.Close()
+
+	if c.GetConfig() != initial {
+		t.Fatal("expected initial config from GetConfig()")
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(2)
+		go func(id int) {
+			defer wg.Done()
+			for j := 0; j < 50; j++ {
+				c.UpdateConfig(&config.Config{BaseDir: filepath.Join(initial.BaseDir, "run")})
+			}
+		}(i)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 50; j++ {
+				if cfg := c.GetConfig(); cfg == nil {
+					t.Error("expected non-nil config snapshot")
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}

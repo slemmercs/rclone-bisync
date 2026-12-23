@@ -149,3 +149,55 @@ func TestVersionDefault(t *testing.T) {
 		t.Fatal("expected Version to have a default value")
 	}
 }
+
+func TestResolveMCPAddr_Precedence(t *testing.T) {
+	tests := []struct {
+		name     string
+		flagHost string
+		flagPort int
+		cfgHost  string
+		cfgPort  int
+		wantHost string
+		wantPort int
+	}{
+		{
+			name:     "defaults when both unset",
+			wantHost: "127.0.0.1",
+			wantPort: 8081,
+		},
+		{
+			name:     "config applies when flags omitted",
+			cfgHost:  "0.0.0.0",
+			cfgPort:  9091,
+			wantHost: "0.0.0.0",
+			wantPort: 9091,
+		},
+		{
+			name:     "flags override config",
+			flagHost: "10.0.0.5",
+			flagPort: 8888,
+			cfgHost:  "0.0.0.0",
+			cfgPort:  9091,
+			wantHost: "10.0.0.5",
+			wantPort: 8888,
+		},
+		{
+			name:     "mixed host flag and config port",
+			flagHost: "10.0.0.5",
+			cfgHost:  "0.0.0.0",
+			cfgPort:  9091,
+			wantHost: "10.0.0.5",
+			wantPort: 9091,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			gotHost, gotPort := resolveMCPAddr(tc.flagHost, tc.flagPort, tc.cfgHost, tc.cfgPort)
+			if gotHost != tc.wantHost || gotPort != tc.wantPort {
+				t.Fatalf("resolveMCPAddr(%q, %d, %q, %d) = (%q, %d), want (%q, %d)",
+					tc.flagHost, tc.flagPort, tc.cfgHost, tc.cfgPort, gotHost, gotPort, tc.wantHost, tc.wantPort)
+			}
+		})
+	}
+}

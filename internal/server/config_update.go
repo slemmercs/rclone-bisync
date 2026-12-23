@@ -1,10 +1,7 @@
 package server
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"strconv"
 	"strings"
 
@@ -12,29 +9,6 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/models"
 	"github.com/slemmercs/rclone-bisync/internal/profiles"
 )
-
-func parseConfigUpdate(r *http.Request) (models.UpdateConfigRequest, error) {
-	var req models.UpdateConfigRequest
-	// Limit request payload to 1MB to prevent memory exhaustion attacks
-	r.Body = http.MaxBytesReader(nil, r.Body, 1<<20)
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil {
-		return req, fmt.Errorf("malformed request payload: %w", err)
-	}
-	// Check for extraneous trailing tokens after the JSON object
-	if dec.More() {
-		return req, fmt.Errorf("malformed request payload: unexpected trailing content")
-	}
-	var trailingToken json.Token
-	if err := dec.Decode(&trailingToken); err != io.EOF {
-		if err != nil {
-			return req, fmt.Errorf("malformed request payload: %w", err)
-		}
-		return req, fmt.Errorf("malformed request payload: unexpected trailing tokens")
-	}
-	return req, nil
-}
 
 func applyGlobalDefaultsPatch(cfg *config.Config, p *models.GlobalDefaultsPatch, envUpdates map[string]string) error {
 	if p == nil || cfg == nil {
