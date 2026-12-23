@@ -31,7 +31,7 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
   - **Scope**: `internal/core/pathguard/`
   - **Verification**: `go test -count=1 -race ./internal/core/pathguard/...`
 
-- [ ] Task 7: Phase 1A — `internal/transfer/` store (`transfers.db`), `rc_ops.go`, `dryrun.go`, `orchestrator.go` (`copy` + dry-run-gated `sync`)
+- [x] Task 7: Phase 1A — `internal/transfer/` store (`transfers.db`), `rc_ops.go`, `dryrun.go`, `orchestrator.go` (`copy` + dry-run-gated `sync`)
   - **Scope**: `internal/transfer/`, `internal/audit/taxonomy.go`, `internal/models/transfer.go`
   - **Verification**: `go test -count=1 -race ./internal/transfer/... ./internal/audit/...`
 
@@ -64,3 +64,4 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
 - 2026-12-23: Completed Task 4 (multi-arch GHCR Buildx + Trivy CI workflow in `.github/workflows/docker.yml`; `./scripts/check.sh` 8/8 passed).
 - 2026-12-23: Completed Task 5 (`docs/roadmap/transfer-rc-spike.md` verified live against pinned `rclone v1.76.1` `rcd`).
 - 2026-12-23: Completed Task 6 (`internal/core/pathguard/` — `overlap.go`, `lock.go`, `pathguard_test.go`; `-race` passed, 86.1% coverage).
+- 2026-12-23: Completed Task 7 (`internal/models/transfer.go`, `internal/audit/taxonomy.go`, `internal/transfer/` — `transfers.db` store, `rc_ops.go`, `dryrun.go`, `orchestrator.go`; `-race` passed).
