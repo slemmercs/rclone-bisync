@@ -14,7 +14,7 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
   - **Scope**: `deploy/docker/Dockerfile`, `deploy/docker/entrypoint.sh`
   - **Verification**: `bash -n deploy/docker/entrypoint.sh` (+ `shellcheck` / `docker build` if installed)
 
-- [ ] Task 3: Reference Compose stack, `.env.example`, and NAS/Notification `README.md`
+- [x] Task 3: Reference Compose stack, `.env.example`, and NAS/Notification `README.md`
   - **Scope**: `deploy/docker/docker-compose.yml`, `deploy/docker/.env.example`, `deploy/docker/README.md`
   - **Verification**: `docker compose -f deploy/docker/docker-compose.yml config` (if installed) + doc review
 
@@ -60,3 +60,4 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
 - 2026-12-23: Initialized Wave 4 plan on `feat/wave-4-container-stack`.
 - 2026-12-23: Completed Task 1 (`IsHeadless()` auto-suppression in `internal/core/notifier/`).
 - 2026-12-23: Completed Task 2 (unprivileged multi-stage `Dockerfile` without `fuse3` + NAS-safe `entrypoint.sh`).
+- 2026-12-23: Completed Task 3 (reference Compose stack, `.env.example`, and NAS/notification `README.md`).
