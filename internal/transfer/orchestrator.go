@@ -289,7 +289,7 @@ func (o *Orchestrator) SignalDeferredCheck() {
 		return
 	}
 	o.mu.Lock()
-	if o.closed {
+	if o.closed || o.lifeCtx == nil || o.store == nil {
 		o.mu.Unlock()
 		return
 	}
@@ -388,10 +388,18 @@ func (o *Orchestrator) launchJob(ctx context.Context, job *models.TransferJob, r
 	})
 	pollCtx, cancel := context.WithCancel(o.lifeCtx)
 	o.mu.Lock()
+	if o.closed {
+		o.mu.Unlock()
+		cancel()
+		_ = o.stopRCJob(ctx, start.JobID)
+		rel()
+		o.failJob(context.WithoutCancel(ctx), job, "orchestrator_closed", "transfer orchestrator is shutting down")
+		return errors.New("transfer orchestrator closed")
+	}
 	o.cancels[job.ID] = cancel
 	o.heldRel[job.ID] = rel
-	o.mu.Unlock()
 	o.wg.Add(1)
+	o.mu.Unlock()
 	go o.monitorJob(pollCtx, job.ID, job.RCJobID, job.RCGroup, job.RCExecuteID) // #nosec G118 -- monitorJob intentionally outlives the request context and is cancelled via o.cancels[job.ID] or Close()
 	return nil
 }

@@ -14,6 +14,17 @@ const restoring = ref(false)
 const restoreErr = ref<string | null>(null)
 const restoreOk = ref<string | null>(null)
 
+const MAX_ARCHIVE_BYTES = 128 * 1024 * 1024
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000
+  const chunks: string[] = []
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    chunks.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)))
+  }
+  return btoa(chunks.join(''))
+}
+
 async function handleExport() {
   exportErr.value = null
   exportOk.value = null
@@ -47,7 +58,7 @@ async function handleExport() {
     document.body.appendChild(a)
     a.click()
     a.remove()
-    URL.revokeObjectURL(url)
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
     exportOk.value = `Backup downloaded (${a.download}).`
     exportPass.value = ''
     exportConfirm.value = ''
@@ -71,6 +82,10 @@ async function handleRestore() {
     restoreErr.value = 'Select a .bhub backup file.'
     return
   }
+  if (restoreFile.value.size > MAX_ARCHIVE_BYTES) {
+    restoreErr.value = `Backup file exceeds maximum size (${MAX_ARCHIVE_BYTES} bytes).`
+    return
+  }
   if (!restorePass.value) {
     restoreErr.value = 'Enter the backup passphrase.'
     return
@@ -78,9 +93,7 @@ async function handleRestore() {
   restoring.value = true
   try {
     const bytes = new Uint8Array(await restoreFile.value.arrayBuffer())
-    let bin = ''
-    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
-    const res = await api.post('/api/backup/restore', { passphrase: restorePass.value, archive_b64: btoa(bin) })
+    const res = await api.post('/api/backup/restore', { passphrase: restorePass.value, archive_b64: bytesToBase64(bytes) })
     restoreOk.value = `Restored ${res?.restored_files?.length ?? 0} file(s). Snapshot saved.`
     restorePass.value = ''
     restoreFile.value = null

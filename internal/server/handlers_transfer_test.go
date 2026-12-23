@@ -165,3 +165,32 @@ func TestTransferHandlers_OverridesUntrustedActor(t *testing.T) {
 		t.Fatalf("expected server-derived actor 'dashboard-api', got %q", job.Actor)
 	}
 }
+
+func TestTransferHandlers_RejectUnknownFieldsAndTrailingTokens(t *testing.T) {
+	store, err := transfer.OpenStore(filepath.Join(t.TempDir(), "transfers.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	srv := NewServer(&config.Config{}, nil, nil)
+	srv.TransferOrchestrator = transfer.NewOrchestrator(transfer.Config{
+		Store:        store,
+		RC:           &stubTransferRC{},
+		PollInterval: 5 * time.Millisecond,
+	})
+
+	cases := []string{
+		`{"operation":"copy","src_fs":"a:","dst_fs":"b:","confirm_token":"oops"}`,
+		`{"operation":"copy","src_fs":"a:","dst_fs":"b:"} {"extra":true}`,
+	}
+	for _, endpoint := range []string{"/api/transfers/dry-run", "/api/transfers"} {
+		for _, payload := range cases {
+			rec := httptest.NewRecorder()
+			srv.Mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, endpoint, bytes.NewBufferString(payload)))
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("POST %s with %s: expected 400, got %d (%s)", endpoint, payload, rec.Code, rec.Body.String())
+			}
+		}
+	}
+}

@@ -383,3 +383,12 @@ func TestOrchestrator_SignalDeferredCheck_CoalescedAndCloseSafe(t *testing.T) {
 	// Signaling after Close must be a safe no-op.
 	orch.SignalDeferredCheck()
 }
+
+func TestOrchestrator_SignalDeferredCheck_ZeroValue(t *testing.T) {
+	// Zero-value Orchestrator (nil lifeCtx/store) must not panic on SignalDeferredCheck or Close.
+	var orch Orchestrator
+	orch.SignalDeferredCheck()
+	if err := orch.Close(); err != nil {
+		t.Fatalf("Close zero-value orchestrator: %v", err)
+	}
+}

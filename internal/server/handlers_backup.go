@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/audit"
+	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/logger"
 	"github.com/slemmercs/rclone-bisync/internal/portability"
 )
@@ -21,8 +22,7 @@ type backupRestoreRequest struct {
 	ArchiveB64 string `json:"archive_b64"`
 }
 
-func (s *Server) backupOptions() portability.BackupOptions {
-	cfg := s.currentConfig()
+func (s *Server) backupOptions(cfg *config.Config) portability.BackupOptions {
 	files := map[string]string{}
 	if cfg != nil {
 		if cfg.ProfilesFile != "" {
@@ -47,7 +47,8 @@ func (s *Server) backupOptions() portability.BackupOptions {
 
 // handleBackupExport streams a single encrypted .bhub backup archive containing config, secrets, and audit ledger.
 func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
-	if s.currentConfig() == nil {
+	cfg := s.currentConfig()
+	if cfg == nil {
 		writeJSONError(w, http.StatusServiceUnavailable, "server configuration unavailable")
 		return
 	}
@@ -57,7 +58,7 @@ func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	archive, manifest, err := portability.Export(s.backupOptions(), req.Passphrase)
+	archive, manifest, err := portability.Export(s.backupOptions(cfg), req.Passphrase)
 	if err != nil {
 		safeErr := logger.RedactString(err.Error())
 		s.recordBackupAudit(audit.ActionBackupExported, map[string]any{"result": "error", "error": safeErr})
@@ -86,7 +87,8 @@ func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 
 // handleBackupRestore decrypts, verifies, snapshots existing files (0600), and atomically restores an archive.
 func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
-	if s.currentConfig() == nil {
+	cfg := s.currentConfig()
+	if cfg == nil {
 		writeJSONError(w, http.StatusServiceUnavailable, "server configuration unavailable")
 		return
 	}
@@ -106,7 +108,7 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := portability.Restore(archiveBytes, req.Passphrase, s.backupOptions())
+	res, err := portability.Restore(archiveBytes, req.Passphrase, s.backupOptions(cfg))
 	if err != nil {
 		safeErr := logger.RedactString(err.Error())
 		s.recordBackupAudit(audit.ActionBackupRestored, map[string]any{"result": "error", "error": safeErr})
