@@ -102,3 +102,32 @@ func TestTransferHandlers_EndToEnd(t *testing.T) {
 		t.Fatalf("expected 404, got %d", rec.Code)
 	}
 }
+
+func TestTransferHandlers_LimitQueryValidation(t *testing.T) {
+	store, err := transfer.OpenStore(filepath.Join(t.TempDir(), "transfers.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	srv := NewServer(&config.Config{}, nil, nil)
+	srv.TransferOrchestrator = transfer.NewOrchestrator(transfer.Config{
+		Store:        store,
+		RC:           &stubTransferRC{},
+		PollInterval: 5 * time.Millisecond,
+	})
+
+	for _, bad := range []string{"abc", "0", "-5"} {
+		rec := httptest.NewRecorder()
+		srv.Mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/transfers?limit="+bad, nil))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("limit=%s expected 400 Bad Request, got %d (%s)", bad, rec.Code, rec.Body.String())
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	srv.Mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/transfers?limit=999", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("limit=999 expected 200 OK (clamped to 500), got %d (%s)", rec.Code, rec.Body.String())
+	}
+}
