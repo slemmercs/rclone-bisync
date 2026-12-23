@@ -113,6 +113,16 @@ func NewSyncRunnerWithDeps(
 		cfg.ErrorNotificationRepeatHours,
 		"",
 	)
+	dispatcher.SetWebhookConfig(notifier.WebhookConfig{
+		Mode:          cfg.WebhookMode,
+		URL:           cfg.WebhookURL,
+		TimeoutSec:    cfg.WebhookTimeoutSec,
+		AppriseURLs:   cfg.WebhookURLs,
+		AppriseTag:    cfg.WebhookTag,
+		AppriseFormat: cfg.WebhookFormat,
+		Headers:       cfg.WebhookHeaders,
+		Template:      cfg.WebhookTemplate,
+	})
 	dispatcher.SetWatchdog(cfg.WatchdogPingURL, cfg.WatchdogTimeoutSec)
 	ownsLogger := false
 	if runLogger == nil {

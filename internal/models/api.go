@@ -156,8 +156,34 @@ type ConfigNotificationSettings struct {
 	ErrorRepeatHours   float64 `json:"error_repeat_hours,omitempty"`
 	WebhookURL         string  `json:"webhook_url"`
 	WebhookTimeoutSec  int     `json:"webhook_timeout_sec,omitempty"`
+	WebhookMode        string  `json:"webhook_mode,omitempty"`
+	WebhookURLs        string  `json:"webhook_urls,omitempty"`
+	WebhookTag         string  `json:"webhook_tag,omitempty"`
+	WebhookFormat      string  `json:"webhook_format,omitempty"`
+	WebhookHeaders     string  `json:"webhook_headers,omitempty"`
+	WebhookTemplate    string  `json:"webhook_template,omitempty"`
 	WatchdogPingURL    string  `json:"watchdog_ping_url"`
 	WatchdogTimeoutSec int     `json:"watchdog_timeout_sec,omitempty"`
+}
+
+// NotificationTestRequest represents optional overrides for POST /api/notifications/test.
+type NotificationTestRequest struct {
+	WebhookURL        string `json:"webhook_url,omitempty"`
+	WebhookTimeoutSec int    `json:"webhook_timeout_sec,omitempty"`
+	WebhookMode       string `json:"webhook_mode,omitempty"`
+	WebhookURLs       string `json:"webhook_urls,omitempty"`
+	WebhookTag        string `json:"webhook_tag,omitempty"`
+	WebhookFormat     string `json:"webhook_format,omitempty"`
+	WebhookHeaders    string `json:"webhook_headers,omitempty"`
+	WebhookTemplate   string `json:"webhook_template,omitempty"`
+}
+
+// NotificationTestResponse represents the result of POST /api/notifications/test.
+type NotificationTestResponse struct {
+	Status  string `json:"status"`
+	OK      bool   `json:"ok"`
+	Mode    string `json:"mode,omitempty"`
+	Message string `json:"message"`
 }
 
 // GlobalConfigResponse is the canonical response for GET/PUT /api/config.

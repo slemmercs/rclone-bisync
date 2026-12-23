@@ -17,6 +17,7 @@ RC_PASS="SandboxPass99!"
 DRY_RUN=false
 BUILD_FRONTEND=false
 DEV_MODE=false
+SMOKE_MCP=false
 
 print_usage() {
     cat <<EOF
@@ -29,6 +30,7 @@ Options:
   -n, --dry-run         Seed and verify all mock data and configs, then exit without starting daemons
   -b, --build-frontend  Rebuild Vue 3 SPA distribution before compiling Go binary
   -d, --dev             Launch Vite live frontend dev server (HMR on port 5173) proxying sandbox APIs
+      --smoke-mcp       Start sandbox, run MCP SSE protocol smoke test (cmd/mcpsmoke), and exit
       --port <port>     Dashboard web service port (default: 8085)
       --mcp-port <port> Embedded MCP server port (default: 8086)
       --rc-port <port>  Rclone RC daemon port (default: 5575)
@@ -52,6 +54,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         -d|--dev)
             DEV_MODE=true
+            shift
+            ;;
+        --smoke-mcp)
+            SMOKE_MCP=true
             shift
             ;;
         --port)
@@ -487,6 +493,24 @@ echo "🌐 Starting Bisync Hub dashboard on port $DASHBOARD_PORT (MCP on $MCP_PO
     --mcp-port "$MCP_PORT" \
     --env-file "$SANDBOX_DIR/bisync.env" &
 DASH_PID=$!
+
+if [[ "$SMOKE_MCP" == "true" ]]; then
+    echo "🧪 Waiting for sandbox MCP SSE server on 127.0.0.1:$MCP_PORT..."
+    MCP_READY=false
+    for _ in {1..40}; do
+        if curl -sf "http://127.0.0.1:$DASHBOARD_PORT/api/health" >/dev/null 2>&1; then
+            MCP_READY=true
+            break
+        fi
+        sleep 0.25
+    done
+    if [[ "$MCP_READY" != "true" ]]; then
+        echo "❌ Sandbox dashboard/MCP did not become ready in time."
+        exit 1
+    fi
+    (cd "$REPO_ROOT" && go run ./cmd/mcpsmoke --url "http://127.0.0.1:$MCP_PORT/sse")
+    exit 0
+fi
 
 # 14. If DEV_MODE requested, start Vite live frontend dev server with HMR
 if [[ "$DEV_MODE" == "true" ]]; then

@@ -5,10 +5,38 @@
       :isSwapped="isSwapped"
       :loading="leftLoading || rightLoading"
       :activeProfileId="activeProfile?.id"
+      :isGlobalScopeLockEnabled="isGlobalScopeLockEnabled"
+      :isRemoteLocked="isRemoteLocked"
+      :scopedRemoteName="(activeProfile?.remote || 'local').replace(/:$/, '')"
       @swapPanes="swapPanes"
       @refreshAll="refreshAll"
       @openCompare="openCompareModal"
+      @toggleScopeLock="toggleCrossRemoteUnlock"
     />
+
+    <!-- Session Cross-Remote Unlocked Warning Banner -->
+    <div
+      v-if="isGlobalScopeLockEnabled && !isRemoteLocked"
+      data-testid="cross-remote-warning-banner"
+      class="flex items-center justify-between gap-3 px-4 py-2 rounded-xl bg-amber-950/50 border border-amber-700/70 text-amber-200 text-xs"
+    >
+      <div class="flex items-center gap-2">
+        <i class="pi pi-exclamation-triangle text-amber-400"></i>
+        <span>
+          <strong>Cross-remote browsing unlocked (session only):</strong>
+          Operations may affect storage outside the active profile's boundary
+          (<span class="font-mono">{{ (activeProfile?.remote || 'local').replace(/:$/, '') }}</span>).
+          Switching profiles or reloading automatically restores the lock.
+        </span>
+      </div>
+      <button
+        type="button"
+        @click="toggleCrossRemoteUnlock"
+        class="px-2.5 py-1 rounded-lg bg-amber-900/70 hover:bg-amber-800 border border-amber-600/80 text-amber-100 font-semibold whitespace-nowrap cursor-pointer"
+      >
+        Re-lock
+      </button>
+    </div>
 
     <!-- Dual Explorer Splitter -->
     <div class="bg-carbon-900 border border-carbon-700 rounded-2xl overflow-hidden shadow-sm min-h-[580px]">
@@ -171,7 +199,9 @@ import { useExplorerModals } from '../composables/useExplorerModals'
 const panes = useExplorerPanes()
 const {
   activeProfile,
+  isGlobalScopeLockEnabled,
   isRemoteLocked,
+  toggleCrossRemoteUnlock,
   remotesStore,
   isSwapped,
   leftPath,

@@ -313,6 +313,12 @@ export interface ConfigNotificationPatch {
   error_repeat_hours?: number
   webhook_url?: string
   webhook_timeout_sec?: number
+  webhook_mode?: string
+  webhook_urls?: string
+  webhook_tag?: string
+  webhook_format?: string
+  webhook_headers?: string
+  webhook_template?: string
   watchdog_ping_url?: string
   watchdog_timeout_sec?: number
 }
@@ -326,6 +332,12 @@ export interface ConfigNotificationSettings {
   error_repeat_hours?: number
   webhook_url: string
   webhook_timeout_sec?: number
+  webhook_mode?: string
+  webhook_urls?: string
+  webhook_tag?: string
+  webhook_format?: string
+  webhook_headers?: string
+  webhook_template?: string
   watchdog_ping_url: string
   watchdog_timeout_sec?: number
 }
@@ -1076,6 +1088,30 @@ export interface MoveResponse {
   src?: string
   dst?: string
   error?: string
+}
+
+/**
+ * NotificationTestRequest represents optional overrides for POST /api/notifications/test.
+ */
+export interface NotificationTestRequest {
+  webhook_url?: string
+  webhook_timeout_sec?: number
+  webhook_mode?: string
+  webhook_urls?: string
+  webhook_tag?: string
+  webhook_format?: string
+  webhook_headers?: string
+  webhook_template?: string
+}
+
+/**
+ * NotificationTestResponse represents the result of POST /api/notifications/test.
+ */
+export interface NotificationTestResponse {
+  status: string
+  ok: boolean
+  mode?: string
+  message: string
 }
 
 /**

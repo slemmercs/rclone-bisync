@@ -159,19 +159,29 @@ function getAuthBadge(status?: string): { text: string; dot: string; textClass: 
         </button>
       </div>
 
-      <!-- Storage Quota Section -->
+      <!-- Storage Quota Section (Read-Only) -->
       <div
-        v-if="remote.about && (remote.about.total || remote.about.used)"
+        v-if="remote.about && (remote.about.total > 0)"
         class="bg-carbon-bg p-3 rounded-xl border border-carbon-border space-y-2"
+        data-testid="remote-quota-bar"
       >
         <div class="flex justify-between items-baseline text-xs font-mono">
-          <span class="text-slate-400 text-[11px]">Storage Allocation</span>
+          <span class="text-slate-400 text-[11px] flex items-center gap-1.5">
+            <span>Storage Allocation</span>
+            <span
+              v-if="remote.quota_stale"
+              class="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30"
+              :title="remote.quota_error || 'Showing cached quota after transient error'"
+            >
+              Stale
+            </span>
+          </span>
           <span class="text-white font-semibold text-[11px]">
             {{ formatBytes(remote.about.used) }} / {{ formatBytes(remote.about.total) }}
           </span>
         </div>
 
-        <!-- Multi-segment Quota Bar -->
+        <!-- Quota Progress Bar -->
         <div class="w-full bg-carbon-surface rounded-full h-2 overflow-hidden flex border border-carbon-border">
           <div
             class="transition-all duration-500"
@@ -181,7 +191,10 @@ function getAuthBadge(status?: string): { text: string; dot: string; textClass: 
         </div>
 
         <!-- Quota Breakdown Metrics -->
-        <div class="grid grid-cols-3 gap-2 pt-1 text-[10px] font-mono border-t border-carbon-border/50">
+        <div
+          class="grid gap-2 pt-1 text-[10px] font-mono border-t border-carbon-border/50"
+          :class="remote.about.trashed > 0 ? 'grid-cols-3' : 'grid-cols-2'"
+        >
           <div>
             <span class="text-slate-500 block uppercase">Used Space</span>
             <span class="text-slate-200">{{ formatBytes(remote.about.used) }}</span>
@@ -190,11 +203,37 @@ function getAuthBadge(status?: string): { text: string; dot: string; textClass: 
             <span class="text-slate-500 block uppercase">Free Space</span>
             <span class="text-emerald-400">{{ formatBytes(remote.about.free) }}</span>
           </div>
-          <div>
+          <div v-if="remote.about.trashed > 0" data-testid="remote-trash-badge">
             <span class="text-slate-500 block uppercase">Trash Bin</span>
             <span class="text-amber-400">{{ formatBytes(remote.about.trashed) }}</span>
           </div>
         </div>
+      </div>
+
+      <!-- Unmetered / Unsupported Quota State -->
+      <div
+        v-else-if="remote.quota_status === 'unmetered' || remote.quota_status === 'unsupported'"
+        class="bg-carbon-bg px-3 py-2 rounded-xl border border-carbon-border/70 flex items-center justify-between text-[11px] font-mono"
+        data-testid="remote-quota-unmetered"
+      >
+        <span class="text-slate-400">Quota: <span class="text-slate-200 font-semibold">Unmetered</span></span>
+        <span
+          v-if="remote.about && remote.about.used > 0"
+          class="text-slate-400 text-[10px]"
+        >
+          Used: {{ formatBytes(remote.about.used) }}
+        </span>
+      </div>
+
+      <!-- Quota Error Indicator -->
+      <div
+        v-else-if="remote.quota_status === 'error'"
+        class="bg-carbon-bg px-3 py-2 rounded-xl border border-rose-500/20 flex items-center gap-2 text-[11px] font-mono text-rose-300/90"
+        :title="remote.quota_error || 'Failed to query remote storage quota'"
+        data-testid="remote-quota-error"
+      >
+        <i class="pi pi-exclamation-circle text-rose-400 text-xs"></i>
+        <span>Quota unavailable</span>
       </div>
 
       <!-- Virtual Overlays Hierarchy Section -->

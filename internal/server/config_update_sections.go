@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
+	"github.com/slemmercs/rclone-bisync/internal/core/notifier"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 )
 
@@ -142,8 +143,64 @@ func applyNotificationsPatch(cfg *config.Config, n *models.ConfigNotificationPat
 		}
 	}
 	if n.WebhookTimeoutSec != nil && *n.WebhookTimeoutSec > 0 {
-		cfg.WebhookTimeoutSec = *n.WebhookTimeoutSec
-		envUpdates["WEBHOOK_TIMEOUT"] = strconv.Itoa(*n.WebhookTimeoutSec)
+		timeout := *n.WebhookTimeoutSec
+		if timeout > 30 {
+			timeout = 30
+		}
+		cfg.WebhookTimeoutSec = timeout
+		envUpdates["WEBHOOK_TIMEOUT"] = strconv.Itoa(timeout)
+	}
+	if n.WebhookMode != nil {
+		mode := strings.ToLower(strings.TrimSpace(*n.WebhookMode))
+		if mode != "" && mode != "apprise" && mode != "custom" {
+			return fmt.Errorf("invalid webhook_mode: must be 'apprise' or 'custom'")
+		}
+		if mode == "" {
+			mode = "apprise"
+		}
+		cfg.WebhookMode = mode
+		envUpdates["WEBHOOK_MODE"] = mode
+	}
+	if n.WebhookURLs != nil {
+		val := strings.TrimSpace(*n.WebhookURLs)
+		if val != "********" {
+			cfg.WebhookURLs = val
+			envUpdates["WEBHOOK_URLS"] = val
+		}
+	}
+	if n.WebhookTag != nil {
+		val := strings.TrimSpace(*n.WebhookTag)
+		cfg.WebhookTag = val
+		envUpdates["WEBHOOK_TAG"] = val
+	}
+	if n.WebhookFormat != nil {
+		format := strings.ToLower(strings.TrimSpace(*n.WebhookFormat))
+		if format != "" && format != "text" && format != "markdown" && format != "html" {
+			return fmt.Errorf("invalid webhook_format: must be 'text', 'markdown', or 'html'")
+		}
+		if format == "" {
+			format = "text"
+		}
+		cfg.WebhookFormat = format
+		envUpdates["WEBHOOK_FORMAT"] = format
+	}
+	if n.WebhookHeaders != nil {
+		val := strings.TrimSpace(*n.WebhookHeaders)
+		if val != "********" {
+			if _, err := notifier.ValidateWebhookHeaders(val); err != nil {
+				return err
+			}
+			cfg.WebhookHeaders = val
+			envUpdates["WEBHOOK_HEADERS"] = val
+		}
+	}
+	if n.WebhookTemplate != nil {
+		val := *n.WebhookTemplate
+		if err := notifier.ValidateWebhookTemplate(val); err != nil {
+			return err
+		}
+		cfg.WebhookTemplate = val
+		envUpdates["WEBHOOK_TEMPLATE"] = val
 	}
 	if n.WatchdogTimeoutSec != nil && *n.WatchdogTimeoutSec > 0 {
 		cfg.WatchdogTimeoutSec = *n.WatchdogTimeoutSec

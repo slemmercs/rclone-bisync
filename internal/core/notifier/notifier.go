@@ -23,6 +23,7 @@ type Dispatcher struct {
 	AppName                   string
 	WebhookURL                string
 	WebhookTimeoutSec         int
+	webhookCfg                WebhookConfig
 	WatchdogPingURL           string
 	WatchdogTimeoutSec        int
 	EnabledSmartNotifications bool

@@ -38,7 +38,9 @@ func buildConfigResponse(cfg *config.Config, globals models.GlobalDefaults) mode
 		AppName:            "Rclone Bisync",
 		SuccessIntervalMin: 30,
 		ErrorRepeatHours:   6,
-		WebhookTimeoutSec:  5,
+		WebhookTimeoutSec:  10,
+		WebhookMode:        "apprise",
+		WebhookFormat:      "text",
 		WatchdogTimeoutSec: 5,
 	}
 
@@ -112,6 +114,24 @@ func buildConfigResponse(cfg *config.Config, globals models.GlobalDefaults) mode
 		}
 		if cfg.WebhookTimeoutSec > 0 {
 			notifSettings.WebhookTimeoutSec = cfg.WebhookTimeoutSec
+		}
+		if cfg.WebhookMode != "" {
+			notifSettings.WebhookMode = cfg.WebhookMode
+		}
+		if cfg.WebhookURLs != "" {
+			notifSettings.WebhookURLs = "********"
+		}
+		if cfg.WebhookTag != "" {
+			notifSettings.WebhookTag = cfg.WebhookTag
+		}
+		if cfg.WebhookFormat != "" {
+			notifSettings.WebhookFormat = cfg.WebhookFormat
+		}
+		if cfg.WebhookHeaders != "" {
+			notifSettings.WebhookHeaders = "********"
+		}
+		if cfg.WebhookTemplate != "" {
+			notifSettings.WebhookTemplate = cfg.WebhookTemplate
 		}
 		if cfg.WatchdogPingURL != "" {
 			notifSettings.WatchdogPingURL = "********"

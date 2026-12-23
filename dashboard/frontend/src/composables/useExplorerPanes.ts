@@ -12,7 +12,10 @@ export function useExplorerPanes() {
   const remotesStore = useRemotesStore()
 
   const activeProfile = computed(() => profilesStore.activeProfile)
-  const isRemoteLocked = computed(() => !!settingsStore.globalDefaults.lock_explorer_remote)
+  const isGlobalScopeLockEnabled = computed(() => !!settingsStore.globalDefaults.lock_explorer_remote)
+  // Session-only override for cross-remote exploration; never persisted to settings or localStorage.
+  const sessionCrossRemoteUnlocked = ref(false)
+  const isRemoteLocked = computed(() => isGlobalScopeLockEnabled.value && !sessionCrossRemoteUnlocked.value)
 
   // Pane Swap & Navigation State
   const isSwapped = ref(false)
@@ -82,7 +85,10 @@ export function useExplorerPanes() {
 
   watch(
     () => activeProfile.value,
-    (profile) => {
+    (profile, prevProfile) => {
+      if (prevProfile && profile?.id !== prevProfile.id) {
+        sessionCrossRemoteUnlocked.value = false
+      }
       if (profile) {
         rightRemoteName.value = (profile.remote || 'local').replace(/:$/, '')
         if (explorerStore.targetJumpPath) {
@@ -97,6 +103,21 @@ export function useExplorerPanes() {
     },
     { immediate: true }
   )
+
+  function toggleCrossRemoteUnlock() {
+    if (!isGlobalScopeLockEnabled.value) return
+    sessionCrossRemoteUnlocked.value = !sessionCrossRemoteUnlocked.value
+    if (!sessionCrossRemoteUnlocked.value && activeProfile.value) {
+      const profileRemote = (activeProfile.value.remote || 'local').replace(/:$/, '')
+      const profileRemotePath = (activeProfile.value.remote_path || '').replace(/^\/+/, '')
+      if (rightRemoteName.value !== profileRemote) {
+        rightRemoteName.value = profileRemote
+        rightPath.value = profileRemotePath
+        const remotePane = isSwapped.value ? 'left' : 'right'
+        refreshPane(remotePane)
+      }
+    }
+  }
 
   watch(
     () => explorerStore.targetJumpPath,
@@ -236,7 +257,10 @@ export function useExplorerPanes() {
 
   return {
     activeProfile,
+    isGlobalScopeLockEnabled,
+    sessionCrossRemoteUnlocked,
     isRemoteLocked,
+    toggleCrossRemoteUnlock,
     remotesStore,
     isSwapped,
     leftPath,
