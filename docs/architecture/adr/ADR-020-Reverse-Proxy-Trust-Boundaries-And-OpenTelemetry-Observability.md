@@ -1,8 +1,20 @@
 # ADR-020: Reverse Proxy Trust Boundaries, Authentication Gateways, and OpenTelemetry Observability
 
-**Status:** Accepted
+**Status:** Partially Implemented (Section 1 partial; Sections 2 & 3 Proposed / Deferred)
 
 **Date:** 2026-12-11
+
+**Last Reconciled:** 2026-12-23 (Issue #205)
+
+## Implementation Status
+
+| ADR Section | Status | Actual Codebase State |
+| :--- | :--- | :--- |
+| **1. Reverse Proxy Trust Boundaries (`TRUSTED_PROXIES`)** | **Partial** | `internal/server/proxy_trust.go` validates `r.RemoteAddr` against configured `TRUSTED_PROXIES` CIDR/exact IP entries (`isTrustedProxy`) and reads `X-Forwarded-User`, `Remote-User`, and `X-Forwarded-Email` for audit actor attribution (`resolveActor`, control-char stripped, capped at 128 bytes). Full `X-Forwarded-For` / `X-Real-IP` client IP extraction and `X-Forwarded-Proto` scheme normalization are **not** implemented yet. |
+| **2. Authentication Gateways (`AUTH_MODE=none\|basic\|forward_auth`)** | **Proposed / Deferred** | `AUTH_MODE`, `BASIC_AUTH_USERNAME`, `BASIC_AUTH_PASSWORD_HASH`, and `AUTH_FORWARD_*` are **not** implemented in `internal/config/config.go` or server middleware. Today, API protection relies on `DASHBOARD_API_KEY`, CSRF/Host/Fetch-Site checks, and `TRUSTED_PROXIES` actor attribution. |
+| **3. OpenTelemetry (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SDK_DISABLED`)** | **Proposed / Deferred** | No `internal/telemetry/otel.go` package or OTLP exporter exists. Deferred to keep the default single-binary Linux footprint lean; standard homelab metrics/logs remain local-first. |
+
+> **Scope Note (Homelab-First Default):** Bisync Hub prioritizes a lean, safe, single-binary Linux experience for homelab and power users. Sections 2 and 3 remain opt-in future proposals rather than active guarantees.
 
 ---
 
