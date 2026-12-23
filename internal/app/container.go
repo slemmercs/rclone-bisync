@@ -20,8 +20,8 @@ import (
 
 // Container manages dependency injection, service instantiation, and lifecycle hooks for bisync-hub.
 type Container struct {
-	mu                      sync.Mutex
-	configPtr               atomic.Pointer[config.Config]
+	mu        sync.Mutex
+	configPtr atomic.Pointer[config.Config]
 	// Config mirrors configPtr; always mutate via UpdateConfig so GetConfig stays consistent.
 	Config                  *config.Config
 	Logger                  *logger.Logger

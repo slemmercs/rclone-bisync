@@ -323,32 +323,6 @@ func (o *Orchestrator) runDeferredLoop() {
 	}
 }
 
-func (o *Orchestrator) Reconcile(ctx context.Context) error {
-	running, err := o.store.ListJobs(ctx, []models.TransferStatus{models.TransferStatusRunning}, 200)
-	if err != nil || len(running) == 0 {
-		return err
-	}
-	list, err := o.rc.ListJobs(ctx)
-	if err != nil {
-		return err
-	}
-	known := make(map[int]struct{}, len(list.JobIDs))
-	for _, id := range list.JobIDs {
-		known[id] = struct{}{}
-	}
-	for i := range running {
-		job := running[i]
-		if list.ExecuteID != "" && job.RCExecuteID != "" && list.ExecuteID != job.RCExecuteID {
-			o.failJob(ctx, &job, "daemon_restarted", "rclone daemon executeId changed during transfer")
-			continue
-		}
-		if _, ok := known[job.RCJobID]; !ok {
-			o.failJob(ctx, &job, "daemon_restarted", "rclone job no longer present after restart")
-		}
-	}
-	return nil
-}
-
 func (o *Orchestrator) launchJob(ctx context.Context, job *models.TransferJob, req models.TransferRequest) error {
 	claimed, err := o.store.ClaimJobForLaunch(ctx, job.ID, job.Status, o.nowFn().UTC())
 	if err != nil {
