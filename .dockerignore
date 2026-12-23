@@ -1,0 +1,17 @@
+.git
+.github
+.cline
+.vscode
+dashboard/frontend/node_modules
+dashboard/frontend/.vite
+site
+docs
+tests
+dist
+*.log
+*.tmp
+.env
+deploy/docker/.env
+deploy/docker/config
+deploy/docker/data
+deploy/docker/traefik/certs

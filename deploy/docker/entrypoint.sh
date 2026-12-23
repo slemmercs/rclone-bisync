@@ -109,8 +109,13 @@ fi
 
 RCD_PID=""
 HUB_PID=""
+SHUTTING_DOWN=0
 
 shutdown() {
+    if [ "${SHUTTING_DOWN}" -eq 1 ]; then
+        return 0
+    fi
+    SHUTTING_DOWN=1
     echo "INFO: Received shutdown signal; stopping bisync-hub first..."
     if [ -n "${HUB_PID}" ] && kill -0 "${HUB_PID}" 2>/dev/null; then
         kill -TERM "${HUB_PID}" 2>/dev/null || true
