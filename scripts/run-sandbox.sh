@@ -12,30 +12,72 @@ DASHBOARD_PORT="${DASHBOARD_PORT:-8085}"
 MCP_PORT="${MCP_PORT:-8086}"
 RC_PORT="${RC_PORT:-5575}"
 VITE_PORT="${VITE_PORT:-5173}"
+BACKEND_URL="${BACKEND_URL:-http://127.0.0.1:8080}"
 RC_USER="sandbox"
 RC_PASS="SandboxPass99!"
 DRY_RUN=false
 BUILD_FRONTEND=false
 DEV_MODE=false
+PROXY_ONLY=false
+FRESH_MODE=false
 SMOKE_MCP=false
 
 print_usage() {
     cat <<EOF
 Usage: ./scripts/run-sandbox.sh [OPTIONS]
 
-Run an ephemeral, self-contained Bisync Hub sandbox in /tmp with seeded test data.
+Run an ephemeral, self-contained Bisync Hub sandbox in /tmp, or launch the
+Vite live frontend dev server (HMR) proxying an existing backend daemon.
 
 Options:
-  -h, --help            Show this help documentation and exit
-  -n, --dry-run         Seed and verify all mock data and configs, then exit without starting daemons
-  -b, --build-frontend  Rebuild Vue 3 SPA distribution before compiling Go binary
-  -d, --dev             Launch Vite live frontend dev server (HMR on port 5173) proxying sandbox APIs
-      --smoke-mcp       Start sandbox, run MCP SSE protocol smoke test (cmd/mcpsmoke), and exit
-      --port <port>     Dashboard web service port (default: 8085)
-      --mcp-port <port> Embedded MCP server port (default: 8086)
-      --rc-port <port>  Rclone RC daemon port (default: 5575)
-      --vite-port <port> Vite frontend dev server port (default: 5173)
+  -h, --help               Show this help documentation and exit
+  -n, --dry-run            Seed/initialize configs and verify, then exit without starting daemons
+  -b, --build-frontend     Rebuild Vue 3 SPA distribution before compiling Go binary
+  -d, --dev                Launch Vite live frontend dev server (HMR) proxying sandbox APIs
+  -f, --fresh              Start a clean, unconfigured instance for testing the onboarding journey
+  -P, --proxy-only         Skip sandbox backend; run Vite HMR proxying --backend-url
+      --backend-url <url>  Target backend URL for proxy-only mode (default: http://127.0.0.1:8080)
+      --port <port>        Dashboard web service port (default: 8085)
+      --mcp-port <port>    Embedded MCP server port (default: 8086)
+      --rc-port <port>     Rclone RC daemon port (default: 5575)
+      --vite-port <port>   Vite frontend dev server port (default: 5173)
+      --smoke-mcp          Start sandbox, run MCP SSE protocol smoke test (cmd/mcpsmoke), and exit
+
+Examples:
+  ./scripts/run-sandbox.sh                               # Seeded sandbox dashboard
+  ./scripts/run-sandbox.sh --dev                         # Seeded sandbox + Vite HMR
+  ./scripts/run-sandbox.sh --fresh                       # Clean unconfigured instance (onboarding)
+  ./scripts/run-sandbox.sh --fresh --dev                 # Clean onboarding instance + Vite HMR
+  ./scripts/run-sandbox.sh --proxy-only                  # Vite HMR proxying running backend on :8080
+  ./scripts/run-sandbox.sh --backend-url http://127.0.0.1:8085 --vite-port 3000
 EOF
+}
+
+ensure_frontend_deps() {
+    if ! command -v npm >/dev/null 2>&1; then
+        echo "❌ Node.js and npm are required for live frontend development."
+        exit 1
+    fi
+    if [[ ! -d "$REPO_ROOT/dashboard/frontend/node_modules" ]]; then
+        echo "📦 Installing frontend dependencies..."
+        (cd "$REPO_ROOT/dashboard/frontend" && npm install)
+    fi
+}
+
+run_vite_proxy_only() {
+    ensure_frontend_deps
+    echo "=================================================================="
+    echo "⚡ Bisync Hub Frontend Dev Server (HMR Proxy Mode)"
+    echo "   Vite Dev Server:  http://127.0.0.1:$VITE_PORT"
+    echo "   Backend Target:   $BACKEND_URL"
+    echo ""
+    echo "   Hint: Run './scripts/run-sandbox.sh --dev' to spin up an"
+    echo "         isolated Go backend with seeded test data automatically!"
+    echo "=================================================================="
+    cd "$REPO_ROOT/dashboard/frontend"
+    export VITE_PORT="$VITE_PORT"
+    export VITE_BACKEND_URL="$BACKEND_URL"
+    exec npm run dev
 }
 
 while [[ $# -gt 0 ]]; do
@@ -55,6 +97,19 @@ while [[ $# -gt 0 ]]; do
         -d|--dev)
             DEV_MODE=true
             shift
+            ;;
+        -f|--fresh)
+            FRESH_MODE=true
+            shift
+            ;;
+        -P|--proxy-only)
+            PROXY_ONLY=true
+            shift
+            ;;
+        --backend-url)
+            BACKEND_URL="$2"
+            PROXY_ONLY=true
+            shift 2
             ;;
         --smoke-mcp)
             SMOKE_MCP=true
@@ -83,6 +138,10 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+if [[ "$PROXY_ONLY" == "true" ]]; then
+    run_vite_proxy_only
+fi
 
 SANDBOX_DIR="$(mktemp -d /tmp/rclone-bisync-sandbox-XXXXXX)"
 
@@ -119,6 +178,50 @@ mkdir -p "$REPO_ROOT/bin"
 (cd "$REPO_ROOT" && go build -o "$BIN_PATH" .)
 
 # 3. Provision isolated directory structure
+mkdir -p "$SANDBOX_DIR/local"
+mkdir -p "$SANDBOX_DIR/cache"
+touch "$SANDBOX_DIR/bisync.log"
+export RCLONE_CACHE_DIR="$SANDBOX_DIR/cache"
+
+if [[ "$FRESH_MODE" == "true" ]]; then
+    echo "🌱 Fresh onboarding mode: initializing empty unconfigured instance..."
+    : > "$SANDBOX_DIR/rclone.conf"
+    cat <<EOF > "$SANDBOX_DIR/rc-secrets.env"
+RC_USER=$RC_USER
+RC_PASS=$RC_PASS
+RC_PORT=$RC_PORT
+RCLONE_CONFIG=$SANDBOX_DIR/rclone.conf
+EOF
+    cat <<EOF > "$SANDBOX_DIR/bisync.env"
+BASE_DIR=$SANDBOX_DIR
+RC_HOST=127.0.0.1
+RC_PORT=$RC_PORT
+RC_USER=$RC_USER
+RC_PASS=$RC_PASS
+RCLONE_CONFIG=$SANDBOX_DIR/rclone.conf
+RCLONE_CACHE_DIR=$SANDBOX_DIR/cache
+PROFILES_FILE=$SANDBOX_DIR/profiles.json
+PROFILES_HISTORY_FILE=$SANDBOX_DIR/profiles_history.json
+AUDIT_DB_PATH=$SANDBOX_DIR/audit.db
+LOG_FILE=$SANDBOX_DIR/bisync.log
+NOTIFICATION_APP_NAME="Bisync Onboarding Sandbox"
+DEBUG_MODE=true
+FEATURE_DAEMON_HEALTH_CHECK=true
+FEATURE_METRICS_COLLECTION=true
+EOF
+
+    if [[ "$DRY_RUN" == "true" ]]; then
+        echo ""
+        echo "=================================================================="
+        echo "✔ FRESH DRY-RUN SUCCESSFUL!"
+        echo "  - Sandbox root:   $SANDBOX_DIR"
+        echo "  - Remotes:        none (empty rclone.conf)"
+        echo "  - Profiles:       none (no profiles.json)"
+        echo "  - Audit DB:       uninitialized (fresh onboarding state)"
+        echo "=================================================================="
+        exit 0
+    fi
+else
 mkdir -p "$SANDBOX_DIR/local/subfolder"
 mkdir -p "$SANDBOX_DIR/local/projects/deep/level"
 mkdir -p "$SANDBOX_DIR/local/documents"
@@ -448,6 +551,7 @@ if [[ "$DRY_RUN" == "true" ]]; then
     echo "=================================================================="
     exit 0
 fi
+fi
 
 # 12. Start Rclone RC Daemon in background supervisor loop (supports live password change reload)
 echo "🚀 Starting ephemeral Rclone RC daemon on port $RC_PORT (with live passphrase reload)..."
@@ -514,14 +618,7 @@ fi
 
 # 14. If DEV_MODE requested, start Vite live frontend dev server with HMR
 if [[ "$DEV_MODE" == "true" ]]; then
-    if ! command -v npm >/dev/null 2>&1; then
-        echo "❌ Node.js and npm are required for --dev mode."
-        exit 1
-    fi
-    if [[ ! -d "$REPO_ROOT/dashboard/frontend/node_modules" ]]; then
-        echo "📦 Installing frontend dependencies for live dev..."
-        (cd "$REPO_ROOT/dashboard/frontend" && npm install)
-    fi
+    ensure_frontend_deps
     echo "⚡ Starting Vite frontend dev server with HMR on port $VITE_PORT..."
     (
         cd "$REPO_ROOT/dashboard/frontend"
@@ -534,7 +631,11 @@ fi
 
 echo ""
 echo "=================================================================="
+if [[ "$FRESH_MODE" == "true" ]]; then
+echo "🌱 Fresh Onboarding Sandbox Running in Isolation!"
+else
 echo "🎉 Sandbox Running in Isolation!"
+fi
 echo "   Cockpit SPA:   http://127.0.0.1:$DASHBOARD_PORT/cockpit"
 echo "   Dashboard:     http://127.0.0.1:$DASHBOARD_PORT"
 if [[ "$DEV_MODE" == "true" ]]; then
@@ -543,6 +644,12 @@ fi
 echo "   MCP Server:    http://127.0.0.1:$MCP_PORT"
 echo "   RC Daemon:     http://127.0.0.1:$RC_PORT"
 echo "   Storage Root:  $SANDBOX_DIR"
+if [[ "$FRESH_MODE" == "true" ]]; then
+echo "   State:         FRESH / UNCONFIGURED (no remotes, no profiles)"
+echo ""
+echo "🎯 Onboarding Journey:"
+echo "   Open the dashboard URL above to walk through initial setup from scratch."
+else
 echo "   Remotes:       testremote:, backup_remote:, archive_remote:"
 echo "   Profiles:      prof_sandbox, prof_backup, prof_archive"
 echo ""
@@ -553,6 +660,7 @@ echo "      - Inspect conflict & deletion candidates, evaluate heuristic recomme
 echo "   2. Dedupe Workspace Modal:"
 echo "      - Navigate to Remotes tab, click 'Dedupe' on 'testremote:'"
 echo "      - Select 'Match by Hash' and click 'Scan for Duplicates (Dry Run)'"
+fi
 echo ""
 echo "Press [Ctrl+C] to stop and completely destroy the sandbox."
 echo "=================================================================="
