@@ -462,8 +462,17 @@ function getRiskTierClass(risk?: string) {
             <span class="px-2 py-0.5 rounded bg-carbon-800 text-carbon-400 font-mono text-[10px]">
               Session: {{ session?.id || 'STANDBY' }}
             </span>
-            <span v-if="session?.profile_id" class="px-2 py-0.5 rounded bg-carbon-800 text-electric-blue font-mono text-[10px]">
-              Profile: {{ session.profile_id }}
+            <span
+              v-if="session?.profile_id"
+              class="px-2 py-0.5 rounded font-mono text-[10px] border"
+              :class="profilesStore.selectedProfileId && session.profile_id !== profilesStore.selectedProfileId
+                ? 'bg-amber-950/70 border-amber-600/70 text-amber-300 font-semibold'
+                : 'bg-carbon-800 border-transparent text-electric-blue'"
+            >
+              {{ profilesStore.selectedProfileId && session.profile_id !== profilesStore.selectedProfileId ? 'Other Profile: ' : 'Profile: ' }}{{ profilesStore.profiles.find(p => p.id === session?.profile_id)?.name || session.profile_id }}
+              <template v-if="profilesStore.selectedProfileId && session.profile_id !== profilesStore.selectedProfileId">
+                ({{ session.profile_id }})
+              </template>
             </span>
           </div>
           <p class="text-[11px] text-carbon-400 mt-0.5">
