@@ -19,7 +19,7 @@ Resolve P1–P3 findings from the software architecture review (config live-relo
   - **Scope**: `internal/transfer/orchestrator.go`, `internal/app/container_profiles.go`, `internal/transfer/transfer_test.go`
   - **Verification**: `go test -race -count=1 ./internal/transfer ./internal/app`
 
-- [ ] Task 4: Standardize handler JSON decoding, actor attribution, and error redaction
+- [x] Task 4: Standardize handler JSON decoding, actor attribution, and error redaction
   - **Scope**: `internal/server/config_update.go`, `internal/server/handlers_transfer.go`, `internal/server/handlers_backup.go`, tests
   - **Verification**: `go test -race -count=1 ./internal/server -run 'TestConfig|TestTransfer|TestBackup'`
 
@@ -33,3 +33,4 @@ Resolve P1–P3 findings from the software architecture review (config live-relo
 - 2026-12-23: Completed Task 1 (MCP CLI flag precedence + diagnostics `currentConfig()` reads); verified with `go test -race -count=1 . ./internal/server -run 'TestResolveMCPAddr|TestDiagnostics'`.
 - 2026-12-23: Completed Task 2 (`atomic.Pointer[config.Config]` in `Container`, deduplicated `propagateConfigLocked`, logged `NewContainer` errors); verified with `go test -race -count=1 ./internal/app ./internal/server -run 'TestContainer|TestConfig|TestPropagateConfigLocked'`.
 - 2026-12-23: Completed Task 3 (coalesced `SignalDeferredCheck` loop owned by `transfer.Orchestrator` and drained in `Close()`); verified with `go test -race -count=1 ./internal/transfer ./internal/app`.
+- 2026-12-23: Completed Task 4 (reused `decodeJSONBody` in config update, wired `security.ActorFromContext` in transfer handlers, standardized `writeJSONError` + `logger.RedactString` + `currentConfig()` in transfer/backup handlers); verified with `go test -race -count=1 ./internal/server -run 'TestConfig|TestTransfer|TestBackup'`.

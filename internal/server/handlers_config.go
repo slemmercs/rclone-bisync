@@ -27,12 +27,9 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
-	req, err := parseConfigUpdate(r)
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
-			Status: "error",
-			Error:  err.Error(),
-		})
+	var req models.UpdateConfigRequest
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("malformed request payload: %v", err))
 		return
 	}
 
