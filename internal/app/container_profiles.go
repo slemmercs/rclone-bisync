@@ -45,8 +45,10 @@ func (c *Container) initProfilesSubsystem(cfg *config.Config) {
 		return
 	}
 
-	if _, bootErr := profStore.BootstrapDefault(cfg.LocalPath, cfg.RemotePath); bootErr != nil {
-		c.RecordDegradedSubsystem("profiles_bootstrap", bootErr.Error())
+	if cfg.LocalPathExplicit && cfg.RemotePathExplicit && cfg.LocalPath != "" && cfg.RemotePath != "" {
+		if _, bootErr := profStore.BootstrapDefault(cfg.LocalPath, cfg.RemotePath); bootErr != nil {
+			c.RecordDegradedSubsystem("profiles_bootstrap", bootErr.Error())
+		}
 	}
 
 	c.ProfileStore = profStore

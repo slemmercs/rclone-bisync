@@ -9,12 +9,14 @@ import (
 
 // Config represents runtime settings for rclone-bisync.
 type Config struct {
-	EnvFilePath string
-	BaseDir     string
-	LocalPath   string
-	RemotePath  string
-	ProfileID   string
-	ProfileName string
+	EnvFilePath        string
+	BaseDir            string
+	LocalPath          string
+	LocalPathExplicit  bool
+	RemotePath         string
+	RemotePathExplicit bool
+	ProfileID          string
+	ProfileName        string
 
 	LogFile               string
 	LockFile              string
@@ -200,6 +202,8 @@ func LoadConfig(searchDirs ...string) (*Config, error) {
 		return nil, fmt.Errorf("RC_PASS is not set in environment, bisync.env, or rc-secrets.env. Please configure RC_PASS to ensure authenticated access to Rclone RC")
 	}
 
+	localPathExplicit := strings.TrimSpace(os.Getenv("LOCAL_PATH")) != ""
+	remotePathExplicit := strings.TrimSpace(os.Getenv("REMOTE_PATH")) != ""
 	localPathRaw := getEnv("LOCAL_PATH", "~/gdrive")
 	if strings.HasPrefix(localPathRaw, "~/") {
 		localPathRaw = filepath.Join(home, localPathRaw[2:])
@@ -234,10 +238,12 @@ func LoadConfig(searchDirs ...string) (*Config, error) {
 	}
 
 	cfg := &Config{
-		EnvFilePath: envFilePath,
-		BaseDir:     baseDir,
-		LocalPath:   localPathRaw,
-		RemotePath:  getEnv("REMOTE_PATH", "gdrive:"),
+		EnvFilePath:        envFilePath,
+		BaseDir:            baseDir,
+		LocalPath:          localPathRaw,
+		LocalPathExplicit:  localPathExplicit,
+		RemotePath:         getEnv("REMOTE_PATH", "gdrive:"),
+		RemotePathExplicit: remotePathExplicit,
 
 		LogFile:               getEnv("LOG_FILE", filepath.Join(baseDir, "bisync.log")),
 		LockFile:              filepath.Join(baseDir, "bisync_gdrive.lock"),
