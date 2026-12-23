@@ -339,8 +339,8 @@ func TestCockpitSPA_HeadlessChromeSmoke(t *testing.T) {
 		time.Sleep(150 * time.Millisecond)
 	})
 
-	// 8. Upload Dock Modal
-	t.Run("UploadDockModalInteraction", func(t *testing.T) {
+	// 8. Unified Transfer & Job Dock Modal (replaced Upload Dock in #137 Phase 3)
+	t.Run("TransferDockModalInteraction", func(t *testing.T) {
 		// Switch to File Explorer tab
 		_, _ = chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
 			const buttons = Array.from(document.querySelectorAll('header nav button'));
@@ -350,25 +350,25 @@ func TestCockpitSPA_HeadlessChromeSmoke(t *testing.T) {
 		})()`))
 		time.Sleep(200 * time.Millisecond)
 
-		// Click Uploads button in Explorer toolbar
-		clickUploadsScript := `(() => {
+		// Click Transfers button in Explorer toolbar
+		clickTransfersScript := `(() => {
 			const btns = Array.from(document.querySelectorAll('button'));
-			const uBtn = btns.find(b => b.textContent.includes('Uploads'));
-			if (uBtn) { uBtn.click(); return true; }
+			const tBtn = btns.find(b => b.textContent.includes('Transfers'));
+			if (tBtn) { tBtn.click(); return true; }
 			return false;
 		})()`
-		clicked, err := chromedp.Run(ctx, chromedp.Evaluate[bool](clickUploadsScript))
+		clicked, err := chromedp.Run(ctx, chromedp.Evaluate[bool](clickTransfersScript))
 		if err != nil || !clicked {
-			t.Fatalf("failed to open Upload Dock modal: %v", err)
+			t.Fatalf("failed to open Transfer Dock modal: %v", err)
 		}
 		time.Sleep(200 * time.Millisecond)
 
 		// Verify modal content
 		hasHeader, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => {
-			return document.body.textContent.includes('Upload Dock & Transfer Queue');
+			return document.body.textContent.includes('Async Transfers & Jobs');
 		})()`))
 		if err != nil || !hasHeader {
-			t.Fatalf("expected Upload Dock modal header in DOM, err: %v", err)
+			t.Fatalf("expected Async Transfers & Jobs modal header in DOM, err: %v", err)
 		}
 
 		// Close modal by pressing Escape

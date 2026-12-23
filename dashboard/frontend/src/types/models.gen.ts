@@ -1694,6 +1694,108 @@ export interface TelemetryPayload {
   mcp_status?: MCPStatus
 }
 
+/**
+ * TransferDryRunPreview is returned to callers after executing a dry-run preview.
+ */
+export interface TransferDryRunPreview {
+  ticket_id: string
+  expires_at: string
+  operation: TransferOperation
+  src_fs: string
+  dst_fs: string
+  exclude_rules?: string[]
+  counts: TransferPreviewCounts
+  stats: TransferJobStats
+  fallback_listing?: boolean
+}
+
+/**
+ * TransferJob represents a persisted async transfer job in transfers.db.
+ */
+export interface TransferJob {
+  id: string
+  operation: TransferOperation
+  status: TransferStatus
+  src_fs: string
+  dst_fs: string
+  src_remote?: string
+  dst_remote?: string
+  exclude_rules?: string[]
+  rc_job_id?: number
+  rc_execute_id?: string
+  rc_group: string
+  blocking_profile_id?: string
+  preview?: TransferPreviewCounts
+  stats: TransferJobStats
+  error_code?: string
+  error_message?: string
+  actor?: string
+  created_at: string
+  updated_at: string
+  started_at?: string
+  completed_at?: string
+  deferral_deadline?: string
+}
+
+/**
+ * TransferJobStats holds normalized counters returned by rclone core/stats for a transfer group.
+ */
+export interface TransferJobStats {
+  bytes: number
+  total_bytes: number
+  transfers: number
+  total_transfers: number
+  checks: number
+  total_checks: number
+  deletes: number
+  deleted_dirs: number
+  listed: number
+  renames: number
+  server_side_copies: number
+  server_side_moves: number
+  server_side_move_bytes: number
+  errors: number
+  fatal_error: boolean
+  retry_error: boolean
+  speed: number
+  eta?: number
+}
+
+/**
+ * TransferListResponse wraps a list of transfer jobs for API responses.
+ */
+export interface TransferListResponse {
+  jobs: TransferJob[]
+  total: number
+}
+
+/**
+ * TransferPreviewCounts captures the key dry-run counters bound into the confirmation token hash.
+ */
+export interface TransferPreviewCounts {
+  total_bytes: number
+  total_transfers: number
+  deletes: number
+  deleted_dirs: number
+  renames: number
+  server_side_moves: number
+  listed: number
+}
+
+/**
+ * TransferRequest defines inputs for creating a dry-run preview or launching a transfer job.
+ */
+export interface TransferRequest {
+  operation: TransferOperation
+  src_fs: string
+  dst_fs: string
+  src_remote?: string
+  dst_remote?: string
+  exclude_rules?: string[]
+  ticket_id?: string
+  actor?: string
+}
+
 export interface TransferStats {
   bytes: number
   total_bytes: number

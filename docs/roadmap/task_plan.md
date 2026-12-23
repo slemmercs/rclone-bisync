@@ -47,7 +47,7 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
   - **Scope**: `dashboard/frontend/src/stores/transfers.ts`, `dashboard/frontend/src/components/transfers/`, generated TS models, rebuilt `dist/`
   - **Verification**: `cd dashboard/frontend && npm test && npm run build`
 
-- [ ] Task 11: Phase 3 — Upload staging unification & retire `ModalUploadDock.vue`
+- [x] Task 11: Phase 3 — Upload staging unification & retire `ModalUploadDock.vue`
   - **Scope**: `internal/transfer/`, `internal/services/upload_dock.go`, `dashboard/frontend/src/components/ModalUploadDock.vue`
   - **Verification**: `cd dashboard/frontend && npm test && npm run build && ./scripts/check.sh`
 
@@ -68,3 +68,4 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
 - 2026-12-23: Completed Task 8 (wired `PathLockManager` + `WithStateChangeHook` into `profiles.Scheduler`, aligned `ticket_id` JSON tag with `security.RedactSecrets`, and added `/api/transfers*` REST handlers; `-race` passed across `pathguard`, `transfer`, `profiles`, `server`).
 - 2026-12-23: Completed Task 9 (enabled Phase 1B `sync/move` and `operations/movefile` with mandatory dry-run barrier including `TransferOpMoveFile`; `-race` passed, 71.0% coverage).
 - 2026-12-23: Completed Task 10 (added typed `transfer.ts`, Pinia `useTransfersStore`, `ModalTransferDryRun.vue`, `ModalTransferDock.vue`, Vitest unit tests, and rebuilt `dashboard/frontend/dist/`; `vue-tsc` + `vite build` passed).
+- 2026-12-23: Completed Task 11 (retired `ModalUploadDock.vue`, rewired `ExplorerToolbar.vue` to unified `useTransfersStore().openDock()`, made `GET /api/transfers` return empty list when uninitialized, updated E2E smoke test, and regenerated `models.gen.ts`; all 134 Vitest tests and full `tests/e2e` passed).

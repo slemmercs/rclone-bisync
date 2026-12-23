@@ -53,7 +53,7 @@ func (s *Server) handleCreateTransfer(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListTransfers(w http.ResponseWriter, r *http.Request) {
 	if s.TransferOrchestrator == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "transfer engine not initialized"})
+		writeJSON(w, http.StatusOK, models.TransferListResponse{Jobs: []models.TransferJob{}, Total: 0})
 		return
 	}
 	var statuses []models.TransferStatus
