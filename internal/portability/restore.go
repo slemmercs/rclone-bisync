@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
@@ -82,7 +81,10 @@ func Restore(archive []byte, passphrase string, opts BackupOptions) (RestoreResu
 		if err := os.MkdirAll(snapshotDir, 0700); err != nil {
 			return RestoreResult{}, fmt.Errorf("create snapshot dir: %w", err)
 		}
-		for name := range files {
+		for _, name := range AllowedBackupFiles {
+			if _, ok := files[name]; !ok {
+				continue
+			}
 			if dest := targets[name]; dest != "" {
 				if existing, rerr := os.ReadFile(filepath.Clean(dest)); rerr == nil { // #nosec G304 -- dest resolved from host config and allowlisted AllowedBackupFiles
 					if werr := writeFileAtomic(filepath.Join(snapshotDir, name), existing, 0600); werr != nil {
@@ -93,14 +95,12 @@ func Restore(archive []byte, passphrase string, opts BackupOptions) (RestoreResu
 		}
 	}
 
-	names := make([]string, 0, len(files))
-	for name := range files {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-
-	restored := make([]string, 0, len(names))
-	for _, name := range names {
+	restored := make([]string, 0, len(files))
+	for _, name := range AllowedBackupFiles {
+		payload, ok := files[name]
+		if !ok {
+			continue
+		}
 		dest := targets[name]
 		if dest == "" {
 			continue
@@ -108,7 +108,7 @@ func Restore(archive []byte, passphrase string, opts BackupOptions) (RestoreResu
 		if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
 			return RestoreResult{}, fmt.Errorf("ensure dir for %s: %w", name, err)
 		}
-		if err := writeFileAtomic(dest, files[name], 0600); err != nil {
+		if err := writeFileAtomic(dest, payload, 0600); err != nil {
 			return RestoreResult{}, fmt.Errorf("restore %s: %w", name, err)
 		}
 		restored = append(restored, name)

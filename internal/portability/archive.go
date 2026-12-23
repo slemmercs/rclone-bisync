@@ -88,13 +88,18 @@ func resolveSources(opts BackupOptions) map[string]string {
 	return out
 }
 
-func isAllowedFile(name string) bool {
+func canonicalAllowedFile(name string) (string, bool) {
 	for _, a := range AllowedBackupFiles {
 		if name == a {
-			return true
+			return a, true
 		}
 	}
-	return false
+	return "", false
+}
+
+func isAllowedFile(name string) bool {
+	_, ok := canonicalAllowedFile(name)
+	return ok
 }
 
 func writeTarFile(tw *tar.Writer, name string, data []byte) error {
@@ -150,10 +155,11 @@ func extractAndVerifyTarGz(data []byte) (map[string][]byte, Manifest, error) {
 			manifestBytes = content
 			continue
 		}
-		if !isAllowedFile(name) {
+		canonName, ok := canonicalAllowedFile(name)
+		if !ok {
 			return nil, Manifest{}, fmt.Errorf("unexpected file %q in backup archive", name)
 		}
-		rawFiles[name] = content
+		rawFiles[canonName] = content
 	}
 
 	if len(manifestBytes) == 0 {
@@ -169,32 +175,43 @@ func extractAndVerifyTarGz(data []byte) (map[string][]byte, Manifest, error) {
 
 	verified := make(map[string][]byte, len(manifest.Files))
 	for _, entry := range manifest.Files {
-		if !isAllowedFile(entry.Name) {
+		canonName, ok := canonicalAllowedFile(entry.Name)
+		if !ok {
 			return nil, Manifest{}, fmt.Errorf("manifest references disallowed file %q", entry.Name)
 		}
-		content, ok := rawFiles[entry.Name]
+		content, ok := rawFiles[canonName]
 		if !ok {
-			return nil, Manifest{}, fmt.Errorf("manifest file %q missing from archive", entry.Name)
+			return nil, Manifest{}, fmt.Errorf("manifest file %q missing from archive", canonName)
 		}
 		if int64(len(content)) != entry.Size {
-			return nil, Manifest{}, fmt.Errorf("size mismatch for %q", entry.Name)
+			return nil, Manifest{}, fmt.Errorf("size mismatch for %q", canonName)
 		}
 		sum := sha256.Sum256(content)
 		if hex.EncodeToString(sum[:]) != entry.SHA256 {
-			return nil, Manifest{}, fmt.Errorf("sha256 checksum mismatch for %q", entry.Name)
+			return nil, Manifest{}, fmt.Errorf("sha256 checksum mismatch for %q", canonName)
 		}
-		verified[entry.Name] = content
+		verified[canonName] = content
 	}
 	return verified, manifest, nil
 }
 
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	cleanPath := filepath.Clean(path)
-	tmpPath := fmt.Sprintf("%s.tmp.%d", cleanPath, os.Getpid())
-	if err := os.WriteFile(tmpPath, data, perm); err != nil { // #nosec G703 -- path resolved from host config and allowlisted AllowedBackupFiles
+	dir := filepath.Dir(cleanPath)
+	base := filepath.Base(cleanPath)
+	if base == "" || base == "." || base == ".." || strings.ContainsAny(base, `/\`) {
+		return fmt.Errorf("unsafe destination filename: %q", base)
+	}
+	target := filepath.Join(dir, base)
+	rel, err := filepath.Rel(dir, target)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return fmt.Errorf("destination escapes parent directory: %q", target)
+	}
+	tmpPath := fmt.Sprintf("%s.tmp.%d", target, os.Getpid())
+	if err := os.WriteFile(tmpPath, data, perm); err != nil { // #nosec G703 -- target confined to dir via filepath.Rel
 		return err
 	}
-	if err := os.Rename(tmpPath, cleanPath); err != nil {
+	if err := os.Rename(tmpPath, target); err != nil {
 		_ = os.Remove(tmpPath)
 		return err
 	}
