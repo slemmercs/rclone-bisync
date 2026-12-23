@@ -75,6 +75,64 @@ WATCHDOG_TIMEOUT=5
 
 ---
 
+## Reverse Proxy Example (Traefik + Self-Signed TLS + `X-API-Key`)
+
+For LAN/homelab HTTPS access without exposing port `8080` directly, use [`docker-compose.traefik.yml`](./docker-compose.traefik.yml).
+
+### 1. Generate a Self-Signed Certificate (with SAN)
+
+```bash
+mkdir -p traefik/certs
+openssl req -x509 -nodes -days 825 -newkey rsa:2048 \
+  -keyout traefik/certs/bisync.key \
+  -out traefik/certs/bisync.crt \
+  -subj "/CN=bisync.local" \
+  -addext "subjectAltName=DNS:bisync.local,DNS:localhost,IP:127.0.0.1"
+```
+
+### 2. Create `traefik/dynamic.yml`
+
+```yaml
+tls:
+  certificates:
+    - certFile: /certs/bisync.crt
+      keyFile: /certs/bisync.key
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /certs/bisync.crt
+        keyFile: /certs/bisync.key
+```
+
+### 3. Configure `.env`
+
+In addition to `RC_PASS`, set:
+
+```env
+PUBLIC_HOST=bisync.local
+DASHBOARD_API_KEY=replace-with-openssl-rand-hex-32
+# Generate with: htpasswd -nB admin  (escape '$' as '$$' inside .env/Compose)
+TRAEFIK_BASIC_AUTH=admin:$$2y$$05$$replace-with-bcrypt-hash
+```
+
+### 4. How `X-API-Key` & Host Validation Work
+
+- **`DASHBOARD_API_KEY` header:** When `DASHBOARD_API_KEY` is set, `bisync-hub` requires **either** `X-API-Key: <key>` **or** `Authorization: Bearer <key>` on every `/api/*` request (verified in constant time).
+- **Direct loopback healthcheck exemption:** `GET /api/health` from `127.0.0.1` / `::1` **without** `X-Forwarded-For`, `X-Real-IP`, or `Forwarded` headers remains exempt so Docker's `HEALTHCHECK` passes without the key.
+- **Avoid double-auth prompts in browsers:** Because browsers cannot automatically attach `X-API-Key` to UI requests, `docker-compose.traefik.yml` terminates user authentication at Traefik (`basicauth` middleware — or swap in Authelia/Authentik `forwardauth`) and then injects `X-API-Key: ${DASHBOARD_API_KEY}` upstream via `headers.customrequestheaders.X-API-Key`.
+- **Host / Origin allowlist:** `bisync-hub` allows `localhost`, `*.local`, `*.lan`, private RFC1918 IPs, and Tailscale `100.64.0.0/10` automatically. For any other reverse-proxy domain (e.g., `bisync.home.arpa` or `bisync.example.com`), set `PUBLIC_HOST` or comma-separated `ALLOWED_HOSTS` (supports `*.domain` wildcards).
+- **Do not** expose `bisync-hub` port `8080` directly on the host when Traefik is injecting `X-API-Key` behind Basic Auth; keep `bisync-hub` solely on the `bisync-proxy` Docker network.
+
+### 5. Start the Stack
+
+```bash
+docker compose -f docker-compose.traefik.yml up -d
+```
+
+Then open `https://bisync.local` (accept the self-signed certificate warning, or trust `traefik/certs/bisync.crt` on your client OS).
+
+---
+
 ## Graceful Shutdown
 
 `stop_grace_period: 60s` allows the entrypoint to send `SIGTERM` to `bisync-hub` first (releasing POSIX advisory locks and flushing SQLite WAL cleanly) before stopping the embedded `rclone rcd` daemon.
