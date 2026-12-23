@@ -7,6 +7,7 @@ import { useFSMStore } from './fsm'
 export const useReviewStore = defineStore('review', () => {
   const modalOpen = ref<boolean>(false)
   const activeTab = ref<'conflicts' | 'deletions' | 'resync'>('conflicts')
+  const targetProfileId = ref<string | undefined>(undefined)
   const session = ref<ReviewSession | null>(null)
   const loading = ref<boolean>(false)
   const applying = ref<boolean>(false)
@@ -179,13 +180,14 @@ export const useReviewStore = defineStore('review', () => {
   }
 
   function openModal(profileId?: string, tab: 'conflicts' | 'deletions' | 'resync' = 'conflicts') {
+    targetProfileId.value = profileId
     activeTab.value = tab
     modalOpen.value = true
-    fetchActiveReview(profileId)
   }
 
   function closeModal() {
     modalOpen.value = false
+    targetProfileId.value = undefined
     const fsmStore = useFSMStore()
     if (!session.value && fsmStore.currentState === 'REVIEW_REQUIRED') {
       fsmStore.transitionState(fsmStore.activeProfileId, 'IDLE', 'modal closed without active session')
@@ -200,6 +202,7 @@ export const useReviewStore = defineStore('review', () => {
   return {
     modalOpen,
     activeTab,
+    targetProfileId,
     session,
     loading,
     applying,

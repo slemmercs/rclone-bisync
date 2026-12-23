@@ -61,7 +61,7 @@ function startResyncPolling() {
       return
     }
     await Promise.all([
-      reviewStore.fetchActiveReview(),
+      reviewStore.fetchActiveReview(reviewStore.targetProfileId),
       telemetryStore.fetchPendingDeletions(),
     ])
   }, 1500)
@@ -89,7 +89,7 @@ watch(
       selectedDeletionIds.value.clear()
       selectedResyncIds.value.clear()
       await Promise.all([
-        reviewStore.fetchActiveReview(),
+        reviewStore.fetchActiveReview(reviewStore.targetProfileId),
         telemetryStore.fetchPendingDeletions(),
       ])
 
