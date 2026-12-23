@@ -61,11 +61,12 @@ func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
 		uptimeSec = int64(time.Since(s.StartTime).Seconds())
 	}
 
+	cfg := s.currentConfig()
 	baseDir := ""
 	logPath := ""
-	if s.Config != nil {
-		baseDir = s.Config.BaseDir
-		logPath = s.Config.LogFile
+	if cfg != nil {
+		baseDir = cfg.BaseDir
+		logPath = cfg.LogFile
 	}
 
 	isSystemd := os.Getenv("INVOCATION_ID") != "" || os.Getenv("JOURNAL_STREAM") != ""
@@ -140,9 +141,10 @@ func (s *Server) checkDaemonHealth(ctx context.Context) models.DiagnosticCheck {
 func (s *Server) checkStorageAccess() []models.DiagnosticCheck {
 	var checks []models.DiagnosticCheck
 
+	cfg := s.currentConfig()
 	baseDir := ""
-	if s.Config != nil {
-		baseDir = s.Config.BaseDir
+	if cfg != nil {
+		baseDir = cfg.BaseDir
 	}
 	if baseDir == "" {
 		home, _ := os.UserHomeDir()
@@ -181,8 +183,8 @@ func (s *Server) checkStorageAccess() []models.DiagnosticCheck {
 	checks = append(checks, baseCheck)
 
 	logPath := ""
-	if s.Config != nil {
-		logPath = s.Config.LogFile
+	if cfg != nil {
+		logPath = cfg.LogFile
 	}
 	if logPath != "" {
 		logCheck := models.DiagnosticCheck{

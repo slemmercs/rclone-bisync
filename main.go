@@ -50,8 +50,8 @@ func main() {
 			host := dashCmd.String("host", "127.0.0.1", "Dashboard host address")
 			port := dashCmd.Int("port", 8080, "Dashboard port")
 			mcpEnabled := dashCmd.Bool("mcp", true, "Enable embedded MCP server")
-			mcpHost := dashCmd.String("mcp-host", "127.0.0.1", "Embedded MCP host address")
-			mcpPort := dashCmd.Int("mcp-port", 8081, "Embedded MCP port")
+			mcpHost := dashCmd.String("mcp-host", "", "Embedded MCP host address (defaults to MCP_HOST or 127.0.0.1)")
+			mcpPort := dashCmd.Int("mcp-port", 0, "Embedded MCP port (defaults to MCP_PORT or 8081)")
 			dashEnv := dashCmd.String("env-file", "", "Path to custom bisync.env")
 			debug := dashCmd.Bool("debug", false, "Enable verbose debug logging")
 			dashCmd.BoolVar(debug, "d", false, "Enable verbose debug logging (shorthand)")
@@ -166,12 +166,32 @@ func main() {
 	host := flag.String("host", "127.0.0.1", "Dashboard host address")
 	port := flag.Int("port", 8080, "Dashboard port")
 	mcpEnabled := flag.Bool("mcp", true, "Enable embedded MCP server")
-	mcpHost := flag.String("mcp-host", "127.0.0.1", "Embedded MCP host address")
-	mcpPort := flag.Int("mcp-port", 8081, "Embedded MCP port")
+	mcpHost := flag.String("mcp-host", "", "Embedded MCP host address (defaults to MCP_HOST or 127.0.0.1)")
+	mcpPort := flag.Int("mcp-port", 0, "Embedded MCP port (defaults to MCP_PORT or 8081)")
 	debug := flag.Bool("debug", false, "Enable verbose debug logging")
 	flag.BoolVar(debug, "d", false, "Enable verbose debug logging (shorthand)")
 	flag.Parse()
 	runDashboard(*host, *port, *envFile, *debug, *mcpEnabled, *mcpHost, *mcpPort)
+}
+
+func resolveMCPAddr(flagHost string, flagPort int, cfgHost string, cfgPort int) (string, int) {
+	effectiveHost := flagHost
+	if effectiveHost == "" {
+		effectiveHost = cfgHost
+	}
+	if effectiveHost == "" {
+		effectiveHost = "127.0.0.1"
+	}
+
+	effectivePort := flagPort
+	if effectivePort == 0 {
+		effectivePort = cfgPort
+	}
+	if effectivePort == 0 {
+		effectivePort = 8081
+	}
+
+	return effectiveHost, effectivePort
 }
 
 func runDashboard(host string, port int, envFile string, debug bool, mcpEnabled bool, mcpHost string, mcpPort int) {
@@ -211,21 +231,7 @@ func runDashboard(host string, port int, envFile string, debug bool, mcpEnabled 
 
 	// Launch embedded MCP SSE server if enabled
 	if mcpEnabled && cfg.MCPEnabled {
-		effectiveMCPHost := mcpHost
-		if effectiveMCPHost == "" {
-			effectiveMCPHost = cfg.MCPHost
-		}
-		if effectiveMCPHost == "" {
-			effectiveMCPHost = "127.0.0.1"
-		}
-
-		effectiveMCPPort := mcpPort
-		if effectiveMCPPort == 0 {
-			effectiveMCPPort = cfg.MCPPort
-		}
-		if effectiveMCPPort == 0 {
-			effectiveMCPPort = 8081
-		}
+		effectiveMCPHost, effectiveMCPPort := resolveMCPAddr(mcpHost, mcpPort, cfg.MCPHost, cfg.MCPPort)
 
 		mcpSrv, err := mcp.NewServer(appContainer, mcp.ServerConfig{
 			Version:             Version,

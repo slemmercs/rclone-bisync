@@ -1,26 +1,40 @@
-# Implementation Plan: Wave 4 — Multi-Arch Container Stack & Unified Async Transfer Engine (#99, #137, #101)
+# Implementation Plan: Architecture Review Hardening (P1–P3)
+
+**Issue**: #215
 
 ## Proposed Changes
 
-Wave 4 delivers the remaining operational and storage-engine items in three sequential tracks:
+Incremental, low-risk hardening addressing the medium/low findings from the software architecture review without changing external UX or breaking existing API contracts.
 
-1. **Track A — `#99` Official Multi-Arch Container Stack** (independent, ships first)
-   - Reuses Wave 2 `internal/core/notifier/webhook.go` (`#192`) and `SendWatchdogPing` (`#208`), plus Wave 3 encrypted backup/restore (`#145`).
-   - Adds `IsHeadless()` desktop notification auto-suppression (**no `shoutrrr` dependency**).
-   - Unprivileged multi-stage `Dockerfile` (`linux/amd64`, `linux/arm64`, **no `fuse3`** since `#140` is closed).
-   - NAS-safe `entrypoint.sh` (`PUID`/`PGID`, soft-failed `chmod`/`chown` for Synology/TrueNAS ACLs, `:ro` warning + CRLF/BOM check on `rclone.conf`, optional `rclone rcd` supervisor, final `exec gosu`).
-   - Reference `docker-compose.yml`, `.env.example`, and `README.md` with Synology (`1026:100`), TrueNAS (`568:568`), Unraid (`99:100` + cache/exclusive share note), `:rw` + local storage warning for `/config/rclone`, and Apprise/webhook + `WATCHDOG_PING_URL` docs.
-   - `.github/workflows/docker.yml` Buildx multi-arch push to `ghcr.io/slemmercs/rclone-bisync` + Trivy scan.
+### Affected Components & Packages
 
-2. **Track B — `#137` Unified Asynchronous Transfer & Job Dock** (with shared `pathguard` retained from closed `#140`)
-   - Slice order: **Phase 0 (RC spike)** → **Phase 1A (`copy` + dry-run-gated `sync`)** → **Phase 1B (dry-run-gated `move`)** → **Phase 2 (Cockpit Transfer & Job Dock UI)** → **Phase 3 (upload staging unification & retiring `ModalUploadDock.vue`)**.
-   - Default deferral timeout: `24h` (`TRANSFER_DEFERRAL_TIMEOUT`).
-   - Immediate fail/surface of `waiting_for_sync` jobs if the blocking bisync profile transitions out of `RUNNING` into `REVIEW_REQUIRED`, `REQUIRES_RESYNC`, or `FAULT`, plus manual cancellation while waiting.
+- `main.go`: Default `--mcp-host` to `""` and `--mcp-port` to `0` so `bisync.env` values (`MCP_HOST`, `MCP_PORT`) take effect when CLI flags are omitted. Extract a tiny helper `resolveMCPAddr` for unit testability.
+- `internal/app/container.go`: Add an `atomic.Pointer[config.Config]` snapshot helper / single config propagation path; eliminate duplicated fan-out boilerplate.
+- `internal/app/container_profiles.go`: Replace detached `go orch.CheckDeferredJobs(context.Background())` with a non-blocking trigger on `TransferOrchestrator`.
+- `internal/transfer/orchestrator.go`: Own a cancellable lifecycle context and coalesced buffered channel (size 1) for deferred-job checks, drained cleanly in `Close()`.
+- `internal/server/server.go`: Delegate `propagateConfigLocked` to `Container.UpdateConfig` where available, and ensure `NewServerWithContainer` / `NewServer` do not silently discard container errors.
+- `internal/server/handlers_diagnostics.go`: Replace direct `s.Config` reads with `s.currentConfig()`.
+- `internal/server/config_update.go`: Replace duplicate `parseConfigUpdate` with `decodeJSONBody(w, r, &req)`.
+- `internal/server/handlers_transfer.go`: Wire `security.ActorFromContext(r.Context())` (fallback `"dashboard-api"`) and standardize errors with `writeJSONError`.
+- `internal/server/handlers_backup.go`: Standardize errors with `writeJSONError` and redact error strings via `logger.RedactString`.
 
-3. **Track C — Close `#101`**
-   - Update checklist and close umbrella epic `#101` once `#137` merges.
+### Technical Strategy & Data Flow
+
+- **Config Snapshots**: `Container` stores the canonical `*config.Config` in `atomic.Pointer[config.Config]`. `GetConfig()` is lock-free and race-free across HTTP handlers, MCP tools, and background workers. `UpdateConfig(next)` swaps the pointer atomically and updates service pointers under lock during the transition (preserving existing struct fields).
+- **Deferred Transfer Coalescing**: `TransferOrchestrator.NotifyStateChange()` sends a non-blocking signal into a 1-buffered channel. A single background goroutine owned by the orchestrator runs `CheckDeferredJobs(ctx)` and exits when `Close()` cancels `ctx` and waits on a `WaitGroup`.
+
+### Safety & Error Handling
+
+- Preserve `http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)` and `DisallowUnknownFields()` via `decodeJSONBody`.
+- Ensure error responses in `handlers_backup.go` and `handlers_transfer.go` never leak raw secrets (`logger.RedactString`).
+- Preserve existing HTTP status codes (e.g., `428 Precondition Required` for dry-run barrier failures in `handlers_transfer.go`).
 
 ## Verification Plan
 
-- Track A (`#99`): `go test -count=1 -race ./internal/core/notifier/...`, shell/compose/workflow checks, and `./scripts/check.sh`.
-- Track B (`#137`): Phase 0 RC spike doc; `go test -count=1 -race ./internal/core/pathguard/... ./internal/transfer/... ./internal/profiles/... ./internal/server/...`; `cd dashboard/frontend && npm test && npm run build`; `./scripts/check.sh`.
+- Targeted unit/race tests after each task (`go test -race -count=1 ./internal/...`).
+- Regression tests for:
+  - `main.go` MCP flag precedence over `bisync.env`.
+  - Concurrent `UpdateConfig` + `GetConfig` race safety (`-race`).
+  - `TransferOrchestrator.Close()` cleanly terminating pending deferred-job checks.
+  - `handlers_transfer.go` actor attribution from context and error redaction.
+- Full pre-commit gate: `./scripts/check.sh -race`.
