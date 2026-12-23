@@ -75,8 +75,17 @@ func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 	if remote == "" {
 		remote = "local"
 	}
+	localBase := s.resolveLocalPath(req.ProfileID)
+	if err := s.checkExplorerLocalPathPolicy(remote, req.Path, localBase); err != nil {
+		writeJSON(w, http.StatusOK, client.DirectoryListing{
+			Remote: remote,
+			Path:   req.Path,
+			Error:  err.Error(),
+		})
+		return
+	}
 	opts := services.BrowseOptions{
-		LocalBase: s.resolveLocalPath(req.ProfileID),
+		LocalBase: localBase,
 	}
 	if s.ProfileService != nil {
 		pID := req.ProfileID
@@ -123,7 +132,12 @@ func (s *Server) handleProvisionCanary(w http.ResponseWriter, r *http.Request) {
 	if remote == "" {
 		remote = "local"
 	}
-	res, err := s.CanaryService.CreateCanary(r.Context(), remote, req.Path, s.resolveLocalPath(req.ProfileID))
+	localBase := s.resolveLocalPath(req.ProfileID)
+	if err := s.checkExplorerLocalPathPolicy(remote, req.Path, localBase); err != nil {
+		writeJSON(w, http.StatusOK, models.CanaryResponse{Status: "error", Error: err.Error()})
+		return
+	}
+	res, err := s.CanaryService.CreateCanary(r.Context(), remote, req.Path, localBase)
 	if err != nil {
 		writeJSON(w, http.StatusOK, models.CanaryResponse{Status: "error", Error: err.Error()})
 		return
@@ -158,6 +172,14 @@ func (s *Server) handleCopyItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.DstPath != "" {
 		req.DstPath = relDst
+	}
+	if err := s.checkExplorerLocalPathPolicy(req.SrcRemote, req.SrcPath, localBase); err != nil {
+		writeJSON(w, http.StatusOK, models.CopyResponse{Status: "error", Error: err.Error()})
+		return
+	}
+	if err := s.checkExplorerLocalPathPolicy(req.DstRemote, req.DstPath, localBase); err != nil {
+		writeJSON(w, http.StatusOK, models.CopyResponse{Status: "error", Error: err.Error()})
+		return
 	}
 	excludes := s.resolveExcludePatterns(req.ProfileID)
 	res, err := s.ExplorerService.CopyItemWithOptions(r.Context(), req.SrcRemote, req.SrcPath, req.DstRemote, req.DstPath, req.IsDir, localBase, excludes)
@@ -235,7 +257,12 @@ func (s *Server) handleDeleteItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := s.ExplorerService.DeleteItem(r.Context(), req.Remote, req.Path, req.IsDir, s.resolveLocalPath(req.ProfileID))
+	localBase := s.resolveLocalPath(req.ProfileID)
+	if err := s.checkExplorerLocalPathPolicy(cleanRemote, req.Path, localBase); err != nil {
+		writeJSON(w, http.StatusOK, models.DeleteResponse{Status: "error", Error: err.Error()})
+		return
+	}
+	res, err := s.ExplorerService.DeleteItem(r.Context(), req.Remote, req.Path, req.IsDir, localBase)
 	if err != nil {
 		writeJSON(w, http.StatusOK, models.DeleteResponse{Status: "error", Error: err.Error()})
 		return
@@ -288,6 +315,10 @@ func (s *Server) handleExplorerUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	localBase := s.resolveLocalPath(profileID)
+	if err := s.checkExplorerLocalPathPolicy(remote, targetPath, localBase); err != nil {
+		writeJSON(w, http.StatusOK, models.UploadResponse{Status: "error", Error: err.Error()})
+		return
+	}
 	res, err := s.ExplorerService.UploadFile(r.Context(), remote, targetPath, header.Filename, file, header.Size, localBase)
 	if err != nil {
 		writeJSON(w, http.StatusOK, models.UploadResponse{Status: "error", Error: err.Error()})
@@ -345,6 +376,15 @@ func (s *Server) handleBrowseCompare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	localBase := s.resolveLocalPath(req.ProfileID)
+	for _, item := range req.Items {
+		if err := s.checkExplorerLocalPathPolicy(item.Remote, item.Path, localBase); err != nil {
+			writeJSON(w, http.StatusOK, models.FileCompareResponse{
+				Status: "error",
+				Error:  err.Error(),
+			})
+			return
+		}
+	}
 	res, err := s.ExplorerService.CompareItems(r.Context(), req.Items, localBase)
 	if err != nil {
 		writeJSON(w, http.StatusOK, models.FileCompareResponse{

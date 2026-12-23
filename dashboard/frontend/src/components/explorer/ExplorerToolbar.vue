@@ -62,16 +62,16 @@
         </button>
       </div>
 
-      <!-- Upload Dock Launcher Button -->
+      <!-- Unified Transfer & Job Dock Launcher Button -->
       <button
-        @click="explorerStore.openUploadDockModal(activeProfileId)"
+        @click="transfersStore.openDock()"
         class="px-3 py-1.5 bg-carbon-800 hover:bg-carbon-750 text-carbon-200 border border-carbon-700 rounded-xl text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer"
-        :title="'Upload Dock: ' + (explorerStore.uploadDock.pending_count || 0) + ' pending'"
+        :title="'Transfer Dock: ' + transfersStore.activeCount + ' active'"
       >
-        <i class="pi pi-upload text-xs text-electric-400"></i>
-        <span>Uploads ({{ explorerStore.uploadDock.pending_count || 0 }})</span>
+        <i class="pi pi-arrow-right-arrow-left text-xs text-electric-400"></i>
+        <span>Transfers ({{ transfersStore.activeCount }})</span>
         <span
-          v-if="explorerStore.uploadDock.is_sync_active"
+          v-if="transfersStore.deferredCount > 0"
           class="text-[9px] px-1 py-0.2 rounded bg-amber-950 text-amber-400 border border-amber-700 font-mono uppercase"
         >
           Deferred
@@ -115,6 +115,7 @@
 <script setup lang="ts">
 import { useExplorerStore } from '../../stores/explorer'
 import { useLogsStore } from '../../stores/logs'
+import { useTransfersStore } from '../../stores/transfers'
 
 defineProps<{
   isSwapped: boolean
@@ -134,4 +135,5 @@ defineEmits<{
 
 const explorerStore = useExplorerStore()
 const logsStore = useLogsStore()
+const transfersStore = useTransfersStore()
 </script>

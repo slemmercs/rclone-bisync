@@ -173,8 +173,6 @@
       @close="contextMenuVisible = false"
       @action="handleContextAction"
     />
-
-    <ModalUploadDock />
   </div>
 </template>
 
@@ -192,7 +190,6 @@ import ModalExplorerMove from '../components/ModalExplorerMove.vue'
 import ModalExplorerTransfer from '../components/explorer/ModalExplorerTransfer.vue'
 import ModalConfirm from '../components/ModalConfirm.vue'
 import ExplorerContextMenu from '../components/ExplorerContextMenu.vue'
-import ModalUploadDock from '../components/ModalUploadDock.vue'
 import { useExplorerPanes } from '../composables/useExplorerPanes'
 import { useExplorerModals } from '../composables/useExplorerModals'
 

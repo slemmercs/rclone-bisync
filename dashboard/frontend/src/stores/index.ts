@@ -12,6 +12,7 @@ export * from './settings'
 export * from './audit'
 
 export * from './queue'
+export * from './transfers'
 
 
 

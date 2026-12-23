@@ -50,9 +50,16 @@ func NormalizeFs(remote string) string {
 // ValidateDestructivePath verifies that a remote and path do not attempt path traversal
 // or broad destructive wipes (such as empty or root paths).
 func ValidateDestructivePath(fs, remote string) error {
-	cleanRemote := strings.Trim(strings.TrimSpace(remote), "/")
+	trimmedRemote := strings.TrimSpace(remote)
+	if strings.ContainsAny(trimmedRemote, "\\\r\n\x00") {
+		return fmt.Errorf("invalid remote path %q: backslashes and control characters are forbidden", remote)
+	}
+	cleanRemote := strings.Trim(trimmedRemote, "/")
 	if cleanRemote == "" || cleanRemote == "." {
 		return fmt.Errorf("destructive operation on empty or root remote path is forbidden")
+	}
+	if strings.HasPrefix(cleanRemote, "-") {
+		return fmt.Errorf("invalid remote path %q: leading hyphens forbidden", remote)
 	}
 	if strings.Contains(cleanRemote, "..") {
 		for _, seg := range strings.Split(cleanRemote, "/") {

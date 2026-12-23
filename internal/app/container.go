@@ -9,10 +9,12 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
 	"github.com/slemmercs/rclone-bisync/internal/core/logger"
+	"github.com/slemmercs/rclone-bisync/internal/core/pathguard"
 	"github.com/slemmercs/rclone-bisync/internal/core/security"
 	"github.com/slemmercs/rclone-bisync/internal/profiles"
 	"github.com/slemmercs/rclone-bisync/internal/remoteauth"
 	"github.com/slemmercs/rclone-bisync/internal/services"
+	"github.com/slemmercs/rclone-bisync/internal/transfer"
 )
 
 // Container manages dependency injection, service instantiation, and lifecycle hooks for bisync-hub.
@@ -36,6 +38,8 @@ type Container struct {
 	ProfileScheduler        *profiles.Scheduler
 	ProfileService          *profiles.Service
 	ProfileExecutor         profiles.SyncExecutor
+	PathLocks               *pathguard.PathLockManager
+	TransferOrchestrator    *transfer.Orchestrator
 	UploadDock              *services.UploadDock
 	RemoteWizardService     *services.RemoteWizardService
 	DedupeService           *services.DedupeService
@@ -156,6 +160,7 @@ func (c *Container) Close() error {
 	c.closing = true
 	c.stopped = true
 	sched := c.ProfileScheduler
+	xferOrch := c.TransferOrchestrator
 	auditSvc := c.AuditService
 	logSvc := c.Logger
 	c.mu.Unlock()
@@ -165,6 +170,11 @@ func (c *Container) Close() error {
 	}
 
 	var errs []error
+	if xferOrch != nil {
+		if err := xferOrch.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("transfer orchestrator close: %w", err))
+		}
+	}
 	if auditSvc != nil {
 		if err := auditSvc.Close(); err != nil {
 			errs = append(errs, fmt.Errorf("audit service close: %w", err))

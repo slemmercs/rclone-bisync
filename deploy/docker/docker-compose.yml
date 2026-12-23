@@ -1,0 +1,73 @@
+services:
+  bisync-hub:
+    image: ghcr.io/slemmercs/rclone-bisync:latest
+    container_name: bisync-hub
+    restart: unless-stopped
+    stop_grace_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      # Match host UID/GID so synced files and configs stay owned by your user:
+      #   Synology DSM:  PUID=1026  PGID=100
+      #   TrueNAS SCALE: PUID=568   PGID=568  (use Apps dataset preset / aclmode=passthrough)
+      #   Unraid:        PUID=99    PGID=100
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: "${TZ:-UTC}"
+
+      # Required when START_RCLONE_RCD=true (single-container mode).
+      RC_USER: "${RC_USER:-bisync}"
+      RC_PASS: "${RC_PASS:?Set RC_PASS in .env before starting}"
+
+      # Optional: enforce API key authentication on all /api/* endpoints
+      # (loopback GET /api/health probes remain exempt for container healthchecks).
+      DASHBOARD_API_KEY: "${DASHBOARD_API_KEY:-}"
+
+      # Optional: one-shot auto-bootstrap from an encrypted .bhub backup on first boot
+      # (skipped automatically once /config/bisync-hub/profiles.json exists).
+      BISYNC_BOOTSTRAP_BACKUP: "${BISYNC_BOOTSTRAP_BACKUP:-}"
+      BISYNC_BOOTSTRAP_PASSPHRASE_FILE: "${BISYNC_BOOTSTRAP_PASSPHRASE_FILE:-}"
+
+      # Synced local data directory confinement (defaults to /data in the image).
+      # Override with a comma-separated list when mounting extra NAS paths:
+      # ALLOWED_LOCAL_ROOTS: "/data,/mnt/media"
+      # ALLOWED_LOCAL_ROOTS: "${ALLOWED_LOCAL_ROOTS:-/data}"
+
+      # Dashboard listener (bind to host loopback by default via ports below).
+      DASHBOARD_HOST: "0.0.0.0"
+      DASHBOARD_PORT: "8080"
+
+      # Embedded MCP server (kept on loopback by default).
+      MCP_ENABLED: "${MCP_ENABLED:-true}"
+      MCP_HOST: "${MCP_HOST:-127.0.0.1}"
+      MCP_PORT: "${MCP_PORT:-8081}"
+
+      # Headless webhook & watchdog notifications (no shoutrrr required).
+      BISYNC_HEADLESS: "true"
+      WEBHOOK_URL: "${WEBHOOK_URL:-}"
+      WEBHOOK_MODE: "${WEBHOOK_MODE:-apprise}"
+      WEBHOOK_URLS: "${WEBHOOK_URLS:-}"
+      WEBHOOK_TAG: "${WEBHOOK_TAG:-}"
+      WEBHOOK_FORMAT: "${WEBHOOK_FORMAT:-text}"
+      WEBHOOK_TIMEOUT: "${WEBHOOK_TIMEOUT:-10}"
+      WATCHDOG_PING_URL: "${WATCHDOG_PING_URL:-}"
+      WATCHDOG_TIMEOUT: "${WATCHDOG_TIMEOUT:-5}"
+    ports:
+      # Bind to 127.0.0.1 when terminating TLS with a reverse proxy (Caddy/Traefik/Nginx).
+      # Change to "8080:8080" only on a trusted LAN with DASHBOARD_API_KEY configured.
+      - "127.0.0.1:8080:8080"
+    volumes:
+      # IMPORTANT: /config/rclone MUST be read-write (:rw) on local block/flash storage
+      # (never NFS) so OAuth token refreshes can lock and atomically rename rclone.conf.
+      - ./config/rclone:/config/rclone:rw
+      # IMPORTANT: On Unraid, mount to /mnt/cache/appdata/... or an Exclusive Share
+      # (not /mnt/user/...) to avoid shfs FUSE SQLite WAL contention on audit.db.
+      - ./config/bisync-hub:/config/bisync-hub:rw
+      # Synced local data directory.
+      - ./data:/data:rw
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3

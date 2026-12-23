@@ -1,0 +1,86 @@
+services:
+  traefik:
+    image: traefik:v3.3
+    container_name: bisync-traefik
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - "--providers.file.filename=/etc/traefik/dynamic.yml"
+      - "--providers.file.watch=true"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+      - "--entrypoints.websecure.address=:443"
+      - "--entrypoints.websecure.http.tls=true"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      # Zero Docker socket mount: all routing, Basic Auth, and X-API-Key injection
+      # live in ./traefik/dynamic.yml (chmod 0600) — see README.md.
+      - ./traefik/dynamic.yml:/etc/traefik/dynamic.yml:ro
+      # Mount your self-signed certificate & private key generated via openssl (see README.md).
+      - ./traefik/certs:/certs:ro
+    networks:
+      - bisync-proxy
+
+  bisync-hub:
+    image: ghcr.io/slemmercs/rclone-bisync:latest
+    container_name: bisync-hub
+    restart: unless-stopped
+    stop_grace_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: "${TZ:-UTC}"
+
+      RC_USER: "${RC_USER:-bisync}"
+      RC_PASS: "${RC_PASS:?Set RC_PASS in .env before starting}"
+
+      # Required when exposed behind a reverse proxy.
+      # Configure the matching X-API-Key header middleware inside traefik/dynamic.yml
+      # (chmod 0600) so the secret is NEVER exposed in Docker container labels.
+      # Direct loopback GET /api/health probes remain exempt for container healthchecks.
+      DASHBOARD_API_KEY: "${DASHBOARD_API_KEY:?Set DASHBOARD_API_KEY in .env before starting}"
+
+      # Allow the reverse-proxy hostname (Host/Origin DNS-rebinding guard).
+      # *.local and *.lan are allowed automatically; set PUBLIC_HOST for any other domain.
+      PUBLIC_HOST: "${PUBLIC_HOST:-bisync.local}"
+
+      DASHBOARD_HOST: "0.0.0.0"
+      DASHBOARD_PORT: "8080"
+
+      # Keep embedded MCP server on container loopback unless explicitly needed.
+      MCP_ENABLED: "${MCP_ENABLED:-true}"
+      MCP_HOST: "${MCP_HOST:-127.0.0.1}"
+      MCP_PORT: "${MCP_PORT:-8081}"
+
+      BISYNC_HEADLESS: "true"
+      WEBHOOK_URL: "${WEBHOOK_URL:-}"
+      WEBHOOK_MODE: "${WEBHOOK_MODE:-apprise}"
+      WEBHOOK_URLS: "${WEBHOOK_URLS:-}"
+      WEBHOOK_TAG: "${WEBHOOK_TAG:-}"
+      WEBHOOK_FORMAT: "${WEBHOOK_FORMAT:-text}"
+      WEBHOOK_TIMEOUT: "${WEBHOOK_TIMEOUT:-10}"
+      WATCHDOG_PING_URL: "${WATCHDOG_PING_URL:-}"
+      WATCHDOG_TIMEOUT: "${WATCHDOG_TIMEOUT:-5}"
+    volumes:
+      - ./config/rclone:/config/rclone:rw
+      - ./config/bisync-hub:/config/bisync-hub:rw
+      - ./data:/data:rw
+    # Do NOT publish port 8080 to the host; all external traffic enters via Traefik.
+    networks:
+      - bisync-proxy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+networks:
+  bisync-proxy:
+    name: bisync-proxy

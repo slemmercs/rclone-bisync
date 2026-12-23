@@ -20,6 +20,7 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/profiles"
 	"github.com/slemmercs/rclone-bisync/internal/remoteauth"
 	"github.com/slemmercs/rclone-bisync/internal/services"
+	"github.com/slemmercs/rclone-bisync/internal/transfer"
 )
 
 type Server struct {
@@ -39,6 +40,7 @@ type Server struct {
 	ConfigEncryptionService *services.ConfigEncryptionService
 	AuthService             *remoteauth.RemoteAuthService
 	ProfileService          *profiles.Service
+	TransferOrchestrator    *transfer.Orchestrator
 	UploadDock              *services.UploadDock
 	RemoteWizardService     *services.RemoteWizardService
 	DedupeService           *services.DedupeService
@@ -89,6 +91,7 @@ func NewServerWithContainer(container *app.Container, frontendFS fs.FS) *Server 
 		ConfigEncryptionService: container.ConfigEncryptionService,
 		AuthService:             container.AuthService,
 		ProfileService:          container.ProfileService,
+		TransferOrchestrator:    container.TransferOrchestrator,
 		UploadDock:              container.UploadDock,
 		RemoteWizardService:     container.RemoteWizardService,
 		DedupeService:           container.DedupeService,

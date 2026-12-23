@@ -225,3 +225,96 @@ func TestNotifier_SendWatchdogPing(t *testing.T) {
 		}
 	})
 }
+
+func TestIsHeadless(t *testing.T) {
+	origGOOS := headlessGOOS
+	origExists := headlessFileExists
+	origGetenv := headlessGetenv
+	defer func() {
+		headlessGOOS = origGOOS
+		headlessFileExists = origExists
+		headlessGetenv = origGetenv
+	}()
+
+	setState := func(goos string, env map[string]string, files map[string]bool) {
+		headlessGOOS = func() string { return goos }
+		headlessGetenv = func(k string) string { return env[k] }
+		headlessFileExists = func(p string) bool { return files[p] }
+	}
+
+	tests := []struct {
+		name  string
+		goos  string
+		env   map[string]string
+		files map[string]bool
+		want  bool
+	}{
+		{
+			name: "BISYNC_HEADLESS=true forces headless",
+			goos: "linux",
+			env:  map[string]string{"BISYNC_HEADLESS": "true", "DISPLAY": ":0"},
+			want: true,
+		},
+		{
+			name: "BISYNC_HEADLESS=1 forces headless",
+			goos: "darwin",
+			env:  map[string]string{"BISYNC_HEADLESS": "1"},
+			want: true,
+		},
+		{
+			name:  "/.dockerenv marks container headless",
+			goos:  "linux",
+			env:   map[string]string{"DISPLAY": ":0"},
+			files: map[string]bool{"/.dockerenv": true},
+			want:  true,
+		},
+		{
+			name:  "/run/.containerenv marks podman container headless",
+			goos:  "linux",
+			env:   map[string]string{"WAYLAND_DISPLAY": "wayland-0"},
+			files: map[string]bool{"/run/.containerenv": true},
+			want:  true,
+		},
+		{
+			name: "linux with no GUI env vars is headless",
+			goos: "linux",
+			env:  map[string]string{},
+			want: true,
+		},
+		{
+			name: "linux with DISPLAY is not headless",
+			goos: "linux",
+			env:  map[string]string{"DISPLAY": ":0"},
+			want: false,
+		},
+		{
+			name: "linux with WAYLAND_DISPLAY is not headless",
+			goos: "linux",
+			env:  map[string]string{"WAYLAND_DISPLAY": "wayland-0"},
+			want: false,
+		},
+		{
+			name: "linux with DBUS_SESSION_BUS_ADDRESS is not headless",
+			goos: "linux",
+			env:  map[string]string{"DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus"},
+			want: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			setState(tc.goos, tc.env, tc.files)
+			if got := IsHeadless(); got != tc.want {
+				t.Fatalf("IsHeadless() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSendDesktop_SuppressedWhenHeadless(t *testing.T) {
+	t.Setenv("BISYNC_HEADLESS", "true")
+	d := NewDispatcher("TestApp", "", 5, false, 1.0, "")
+	if err := d.SendDesktop("Title", "Message", "critical"); err != nil {
+		t.Fatalf("expected nil error when headless, got: %v", err)
+	}
+}

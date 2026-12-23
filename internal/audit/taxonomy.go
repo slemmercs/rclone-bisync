@@ -50,4 +50,12 @@ const (
 	ActionPublicLinkGenerated        Action = "PUBLIC_LINK_GENERATED"
 	ActionWorkspacePublicLinkShared  Action = "WORKSPACE_PUBLICLINK_SHARED"
 	ActionWorkspacePublicLinkRevoked Action = "WORKSPACE_PUBLICLINK_REVOKED"
+
+	// Unified Async Transfer Engine Operations
+	ActionTransferDryRun    Action = "TRANSFER_DRY_RUN"
+	ActionTransferStarted   Action = "TRANSFER_STARTED"
+	ActionTransferDeferred  Action = "TRANSFER_DEFERRED"
+	ActionTransferCompleted Action = "TRANSFER_COMPLETED"
+	ActionTransferFailed    Action = "TRANSFER_FAILED"
+	ActionTransferCancelled Action = "TRANSFER_CANCELLED"
 )

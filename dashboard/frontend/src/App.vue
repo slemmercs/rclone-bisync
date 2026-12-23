@@ -19,6 +19,9 @@ import ModalQueueManager from './components/ModalQueueManager.vue'
 import ModalPendingDeletions from './components/ModalPendingDeletions.vue'
 import ModalKeyboardShortcuts from './components/ModalKeyboardShortcuts.vue'
 import ModalIntegrityVerify from './components/ModalIntegrityVerify.vue'
+import ModalTransferDock from './components/ModalTransferDock.vue'
+import ModalTransferDryRun from './components/ModalTransferDryRun.vue'
+import FirstRunOnboardingModal from './components/FirstRunOnboardingModal.vue'
 import Dialog from 'primevue/dialog'
 import Toast from 'primevue/toast'
 
@@ -31,6 +34,7 @@ import { useDedupeStore } from './stores/dedupe'
 import { useQueueStore } from './stores/queue'
 import { useReviewStore } from './stores/review'
 import { useLogsStore } from './stores/logs'
+import { useTransfersStore } from './stores/transfers'
 import { useKeyboardShortcuts } from './composables/useKeyboardShortcuts'
 
 
@@ -46,7 +50,40 @@ const activeTab = computed({
 const profilesStore = useProfilesStore()
 const telemetryStore = useTelemetryStore()
 const queueStore = useQueueStore()
+const transfersStore = useTransfersStore()
 const confirmingInitialResync = ref(false)
+
+const ONBOARDING_DISMISSED_KEY = 'bisync_onboarding_dismissed'
+const initialProfilesChecked = ref(false)
+const onboardingDismissed = ref(
+  typeof window !== 'undefined' && window.localStorage.getItem(ONBOARDING_DISMISSED_KEY) === '1'
+)
+
+const showFirstRunOnboarding = computed(
+  () =>
+    initialProfilesChecked.value &&
+    !profilesStore.error &&
+    profilesStore.profiles.length === 0 &&
+    !onboardingDismissed.value &&
+    !remotesStore.wizardOpen &&
+    !profilesStore.profileManagerOpen
+)
+
+function dismissFirstRunOnboarding() {
+  onboardingDismissed.value = true
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(ONBOARDING_DISMISSED_KEY, '1')
+  }
+}
+
+watch(
+  () => profilesStore.profiles.length,
+  (len) => {
+    if (len > 0 && initialProfilesChecked.value) {
+      onboardingDismissed.value = true
+    }
+  }
+)
 
 async function handleConfirmInitialResync() {
   const prompt = profilesStore.pendingResyncPrompt
@@ -90,15 +127,21 @@ useKeyboardShortcuts({
 onMounted(async () => {
   appStore.initPolling()
   await profilesStore.fetchProfiles()
+  if (!profilesStore.error && profilesStore.profiles.length === 0 && !onboardingDismissed.value) {
+    await remotesStore.fetchRemotes()
+  }
+  initialProfilesChecked.value = true
   if (!appStore.isPollingPaused) {
     telemetryStore.startPolling(3000)
     queueStore.startPolling(3000)
+    transfersStore.startPolling(3000)
   }
 })
 
 onUnmounted(() => {
   telemetryStore.stopPolling()
   queueStore.stopPolling()
+  transfersStore.stopPolling()
 })
 </script>
 
@@ -156,6 +199,15 @@ onUnmounted(() => {
     <ModalPendingDeletions />
     <ModalKeyboardShortcuts />
     <ModalIntegrityVerify />
+    <ModalTransferDock />
+    <ModalTransferDryRun />
+    <FirstRunOnboardingModal
+      :visible="showFirstRunOnboarding"
+      :remotes-count="remotesStore.remotes.length"
+      @connect-remote="remotesStore.openWizard()"
+      @create-profile="profilesStore.openProfileManager('create')"
+      @dismiss="dismissFirstRunOnboarding"
+    />
     <Dialog
       :visible="Boolean(profilesStore.pendingResyncPrompt)"
       @update:visible="(val) => { if (!val) profilesStore.clearPendingResyncPrompt() }"
