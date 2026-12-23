@@ -95,6 +95,16 @@ func (r *SyncRunner) handleSyncSuccess(
 		_ = r.Notifier.SendDesktop(r.notificationTitle("Rclone Bisync Successful"), fmt.Sprintf("Synced %d files in %.1fs", monitorRes.FilesSynced, duration), "normal")
 	}
 
+	if !dryRun && !noNotify && r.Notifier != nil && r.Notifier.WatchdogPingURL != "" {
+		notifierRef := r.Notifier
+		loggerRef := r.Logger
+		go func() {
+			if err := notifierRef.SendWatchdogPing(context.Background()); err != nil && loggerRef != nil {
+				loggerRef.Warn(fmt.Sprintf("[%s] %v", profID, err))
+			}
+		}()
+	}
+
 	if r.FSM != nil && r.FSM.Current() != engine.StateReviewRequired {
 		_, _ = r.FSM.Transition(engine.StateCompleted, runID, fmt.Sprintf("%s succeeded in %.1fs", action, duration), "")
 	}

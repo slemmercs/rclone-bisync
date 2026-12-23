@@ -1,9 +1,11 @@
 package notifier
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -130,4 +132,96 @@ func TestNotifier_SendWebhookRedactsSecretsAndChecksStatus(t *testing.T) {
 	if err := dErr.SendWebhook("test_event", payload); err == nil {
 		t.Fatal("expected error on 500 response, got nil")
 	}
+}
+
+func TestNotifier_SendWatchdogPing(t *testing.T) {
+	t.Run("empty URL is a no-op", func(t *testing.T) {
+		d := NewDispatcher("BisyncHub", "", 5, false, 1.0, "")
+		if err := d.SendWatchdogPing(context.Background()); err != nil {
+			t.Fatalf("expected nil for empty watchdog URL, got: %v", err)
+		}
+	})
+
+	t.Run("200 OK sends GET with User-Agent", func(t *testing.T) {
+		var gotMethod, gotUA, gotPath string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotMethod = r.Method
+			gotUA = r.UserAgent()
+			gotPath = r.URL.Path
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer srv.Close()
+
+		d := NewDispatcher("BisyncHub", "", 5, false, 1.0, "")
+		d.SetWatchdog(srv.URL+"/secret-token-123", 3)
+
+		if err := d.SendWatchdogPing(context.Background()); err != nil {
+			t.Fatalf("unexpected watchdog ping error: %v", err)
+		}
+		if gotMethod != http.MethodGet {
+			t.Fatalf("expected GET, got %s", gotMethod)
+		}
+		if gotUA != "BisyncHub" {
+			t.Fatalf("expected User-Agent BisyncHub, got %q", gotUA)
+		}
+		if gotPath != "/secret-token-123" {
+			t.Fatalf("expected path /secret-token-123, got %q", gotPath)
+		}
+	})
+
+	t.Run("non-2xx returns sanitized error", func(t *testing.T) {
+		const secret = "super-secret-ping-token"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer srv.Close()
+
+		d := NewDispatcher("BisyncHub", "", 5, false, 1.0, "")
+		d.SetWatchdog(srv.URL+"/"+secret, 2)
+
+		err := d.SendWatchdogPing(context.Background())
+		if err == nil {
+			t.Fatal("expected error on 500 response, got nil")
+		}
+		if strings.Contains(err.Error(), secret) {
+			t.Fatalf("watchdog error leaked secret token: %v", err)
+		}
+	})
+
+	t.Run("timeout returns sanitized error", func(t *testing.T) {
+		const secret = "timeout-secret-token"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-time.After(2 * time.Second):
+				w.WriteHeader(http.StatusOK)
+			case <-r.Context().Done():
+			}
+		}))
+		defer srv.Close()
+
+		d := NewDispatcher("BisyncHub", "", 5, false, 1.0, "")
+		d.SetWatchdog(srv.URL+"/"+secret, 1)
+
+		err := d.SendWatchdogPing(context.Background())
+		if err == nil {
+			t.Fatal("expected timeout error, got nil")
+		}
+		if strings.Contains(err.Error(), secret) {
+			t.Fatalf("watchdog timeout error leaked secret token: %v", err)
+		}
+	})
+
+	t.Run("invalid scheme returns sanitized error", func(t *testing.T) {
+		const secret = "ftp-secret-token"
+		d := NewDispatcher("BisyncHub", "", 5, false, 1.0, "")
+		d.SetWatchdog("ftp://example.com/"+secret, 2)
+
+		err := d.SendWatchdogPing(context.Background())
+		if err == nil {
+			t.Fatal("expected error for invalid scheme, got nil")
+		}
+		if strings.Contains(err.Error(), secret) {
+			t.Fatalf("watchdog validation error leaked secret token: %v", err)
+		}
+	})
 }

@@ -113,6 +113,7 @@ func NewSyncRunnerWithDeps(
 		cfg.ErrorNotificationRepeatHours,
 		"",
 	)
+	dispatcher.SetWatchdog(cfg.WatchdogPingURL, cfg.WatchdogTimeoutSec)
 	ownsLogger := false
 	if runLogger == nil {
 		runLogger, _ = logger.New(cfg.LogFile, true)
