@@ -33,6 +33,7 @@ import { useDedupeStore } from './stores/dedupe'
 import { useQueueStore } from './stores/queue'
 import { useReviewStore } from './stores/review'
 import { useLogsStore } from './stores/logs'
+import { useTransfersStore } from './stores/transfers'
 import { useKeyboardShortcuts } from './composables/useKeyboardShortcuts'
 
 
@@ -48,6 +49,7 @@ const activeTab = computed({
 const profilesStore = useProfilesStore()
 const telemetryStore = useTelemetryStore()
 const queueStore = useQueueStore()
+const transfersStore = useTransfersStore()
 const confirmingInitialResync = ref(false)
 
 async function handleConfirmInitialResync() {
@@ -95,12 +97,14 @@ onMounted(async () => {
   if (!appStore.isPollingPaused) {
     telemetryStore.startPolling(3000)
     queueStore.startPolling(3000)
+    transfersStore.startPolling(3000)
   }
 })
 
 onUnmounted(() => {
   telemetryStore.stopPolling()
   queueStore.stopPolling()
+  transfersStore.stopPolling()
 })
 </script>
 

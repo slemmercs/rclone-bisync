@@ -50,10 +50,12 @@ async function handleCancel(id: string) {
         </div>
         <button
           type="button"
-          class="px-2.5 py-1 rounded bg-carbon-850 hover:bg-carbon-800 text-slate-200 font-medium cursor-pointer transition-colors"
+          :disabled="store.loading"
+          class="px-2.5 py-1 rounded bg-carbon-850 hover:bg-carbon-800 disabled:opacity-50 text-slate-200 font-medium cursor-pointer transition-colors flex items-center gap-1.5"
           @click="store.fetchJobs()"
         >
-          Refresh
+          <i :class="store.loading ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" class="text-[10px]"></i>
+          <span>Refresh</span>
         </button>
       </div>
 
@@ -90,9 +92,9 @@ async function handleCancel(id: string) {
               {{ job.src_fs }} → {{ job.dst_fs }}
             </div>
             <div class="text-[10px] text-carbon-400 flex items-center gap-3">
-              <span>{{ job.stats.transfers }} / {{ job.stats.total_transfers }} files</span>
-              <span v-if="job.stats.server_side_moves > 0" class="text-emerald-300">
-                {{ job.stats.server_side_moves }} server moves
+              <span>{{ job.stats?.transfers ?? 0 }} / {{ job.stats?.total_transfers ?? 0 }} files</span>
+              <span v-if="(job.stats?.server_side_moves ?? 0) > 0" class="text-emerald-300">
+                {{ job.stats?.server_side_moves }} server moves
               </span>
               <span v-if="job.error_message" class="text-rose-300 truncate">
                 {{ job.error_message }}
@@ -103,10 +105,11 @@ async function handleCancel(id: string) {
           <button
             v-if="!isTerminalStatus(job.status)"
             type="button"
-            class="px-2.5 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-200 text-[11px] font-semibold cursor-pointer shrink-0 transition-colors"
+            :disabled="store.isCancelling(job.id)"
+            class="px-2.5 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-50 border border-rose-500/30 text-rose-200 text-[11px] font-semibold cursor-pointer shrink-0 transition-colors"
             @click="handleCancel(job.id)"
           >
-            Cancel
+            {{ store.isCancelling(job.id) ? 'Cancelling…' : 'Cancel' }}
           </button>
         </div>
       </div>

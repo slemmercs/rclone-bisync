@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useTransfersStore } from './transfers'
 import { api } from '../api/client'
@@ -16,7 +16,11 @@ describe('useTransfersStore', () => {
     vi.clearAllMocks()
   })
 
-  it('requires dry-run preview before executing sync/move/movefile', async () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('requires dry-run preview using Go schema fields before executing sync/move/movefile', async () => {
     const store = useTransfersStore()
     const preview = {
       ticket_id: 'dry-ticket-123',
@@ -25,16 +29,15 @@ describe('useTransfersStore', () => {
       src_fs: 'gdrive:inbox',
       dst_fs: 'gdrive:archive',
       counts: {
-        transfers: 2,
-        bytes: 2048,
+        total_transfers: 2,
+        total_bytes: 2048,
         deletes: 0,
         deleted_dirs: 0,
         renames: 0,
         server_side_moves: 2,
-        server_side_move_bytes: 2048,
+        listed: 2,
       },
       stats: {} as any,
-      duration_ms: 42,
     }
     vi.mocked(api.post).mockResolvedValueOnce(preview)
 
@@ -90,5 +93,65 @@ describe('useTransfersStore', () => {
     await store.cancelJob('xfer-2')
     expect(api.post).toHaveBeenCalledWith('/api/transfers/xfer-2/cancel')
     expect(store.activeCount).toBe(0)
+  })
+
+  it('ignores stale out-of-order fetchJobs responses', async () => {
+    const store = useTransfersStore()
+    let resolveFirst!: (val: any) => void
+    let resolveSecond!: (val: any) => void
+    vi.mocked(api.get)
+      .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r }))
+      .mockImplementationOnce(() => new Promise((r) => { resolveSecond = r }))
+
+    const p1 = store.fetchJobs()
+    const p2 = store.fetchJobs()
+
+    resolveSecond({ jobs: [{ id: 'xfer-new', status: 'cancelled', operation: 'copy', stats: {} }] })
+    await p2
+    expect(store.jobs[0].id).toBe('xfer-new')
+
+    resolveFirst({ jobs: [{ id: 'xfer-stale', status: 'running', operation: 'copy', stats: {} }] })
+    await p1
+    expect(store.jobs[0].id).toBe('xfer-new')
+    expect(store.jobs[0].status).toBe('cancelled')
+  })
+
+  it('deduplicates concurrent cancelJob calls for the same job id', async () => {
+    const store = useTransfersStore()
+    let resolveCancel!: (val: any) => void
+    vi.mocked(api.post).mockImplementationOnce(() => new Promise((r) => { resolveCancel = r }))
+    vi.mocked(api.get).mockResolvedValueOnce({ jobs: [{ id: 'xfer-1', status: 'cancelled', operation: 'copy', stats: {} }] })
+
+    const first = store.cancelJob('xfer-1')
+    expect(store.isCancelling('xfer-1')).toBe(true)
+    const second = await store.cancelJob('xfer-1')
+    expect(second).toBeNull()
+    expect(api.post).toHaveBeenCalledTimes(1)
+
+    resolveCancel({ id: 'xfer-1', status: 'cancelled' })
+    await first
+    expect(store.isCancelling('xfer-1')).toBe(false)
+  })
+
+  it('clears stale error when clearPreview is called', () => {
+    const store = useTransfersStore()
+    store.error = 'expired ticket'
+    store.isPreviewModalOpen = true
+    store.clearPreview()
+    expect(store.error).toBeNull()
+    expect(store.isPreviewModalOpen).toBe(false)
+  })
+
+  it('starts and stops polling cleanly', () => {
+    vi.useFakeTimers()
+    vi.mocked(api.get).mockResolvedValue({ jobs: [] })
+    const store = useTransfersStore()
+    store.startPolling(1000)
+    expect(api.get).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(3000)
+    expect(api.get).toHaveBeenCalledTimes(4)
+    store.stopPolling()
+    vi.advanceTimersByTime(3000)
+    expect(api.get).toHaveBeenCalledTimes(4)
   })
 })

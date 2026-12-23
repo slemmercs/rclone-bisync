@@ -20,8 +20,10 @@ export const useTransfersStore = defineStore('transfers', () => {
   const pendingRequest = ref<TransferRequest | null>(null)
   const dryRunPreview = ref<TransferDryRunPreview | null>(null)
   const isPreviewModalOpen = ref(false)
+  const cancellingIds = ref<Record<string, boolean>>({})
 
   let pollTimer: ReturnType<typeof setInterval> | null = null
+  let fetchSeq = 0
 
   const activeJobs = computed(() => jobs.value.filter((j) => !isTerminalStatus(j.status)))
   const activeCount = computed(() => activeJobs.value.length)
@@ -29,16 +31,25 @@ export const useTransfersStore = defineStore('transfers', () => {
     () => jobs.value.filter((j) => j.status === 'waiting_for_sync').length
   )
 
+  function isCancelling(id: string): boolean {
+    return Boolean(cancellingIds.value[id])
+  }
+
   async function fetchJobs(limit = 50) {
+    const seq = ++fetchSeq
     loading.value = true
     try {
       const resp = await api.get<{ jobs: TransferJob[] }>(`/api/transfers?limit=${limit}`)
+      if (seq !== fetchSeq) return
       jobs.value = resp?.jobs ?? []
       error.value = null
     } catch (e: any) {
+      if (seq !== fetchSeq) return
       error.value = e?.message || 'Failed to fetch transfers'
     } finally {
-      loading.value = false
+      if (seq === fetchSeq) {
+        loading.value = false
+      }
     }
   }
 
@@ -90,7 +101,11 @@ export const useTransfersStore = defineStore('transfers', () => {
     }
   }
 
-  async function cancelJob(id: string): Promise<TransferJob> {
+  async function cancelJob(id: string): Promise<TransferJob | null> {
+    if (cancellingIds.value[id]) {
+      return null
+    }
+    cancellingIds.value = { ...cancellingIds.value, [id]: true }
     error.value = null
     try {
       const job = await api.post<TransferJob>(`/api/transfers/${encodeURIComponent(id)}/cancel`)
@@ -99,6 +114,10 @@ export const useTransfersStore = defineStore('transfers', () => {
     } catch (e: any) {
       error.value = e?.message || `Failed to cancel transfer ${id}`
       throw e
+    } finally {
+      const next = { ...cancellingIds.value }
+      delete next[id]
+      cancellingIds.value = next
     }
   }
 
@@ -106,6 +125,7 @@ export const useTransfersStore = defineStore('transfers', () => {
     isPreviewModalOpen.value = false
     dryRunPreview.value = null
     pendingRequest.value = null
+    error.value = null
   }
 
   function openDock() {
@@ -145,6 +165,7 @@ export const useTransfersStore = defineStore('transfers', () => {
     activeJobs,
     activeCount,
     deferredCount,
+    isCancelling,
     fetchJobs,
     startTransfer,
     confirmDryRun,

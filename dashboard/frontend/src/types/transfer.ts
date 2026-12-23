@@ -30,13 +30,13 @@ export interface TransferJobStats {
 }
 
 export interface TransferPreviewCounts {
-  transfers: number
-  bytes: number
+  total_bytes: number
+  total_transfers: number
   deletes: number
   deleted_dirs: number
   renames: number
   server_side_moves: number
-  server_side_move_bytes: number
+  listed: number
 }
 
 export interface TransferDryRunPreview {
@@ -45,11 +45,10 @@ export interface TransferDryRunPreview {
   operation: TransferOperation
   src_fs: string
   dst_fs: string
-  src_remote?: string
-  dst_remote?: string
+  exclude_rules?: string[]
   counts: TransferPreviewCounts
   stats: TransferJobStats
-  duration_ms: number
+  fallback_listing?: boolean
 }
 
 export interface TransferJob {
@@ -63,7 +62,7 @@ export interface TransferJob {
   exclude_rules?: string[]
   rc_job_id?: number
   rc_execute_id?: string
-  rc_group?: string
+  rc_group: string
   blocking_profile_id?: string
   preview?: TransferPreviewCounts
   stats: TransferJobStats
@@ -75,6 +74,11 @@ export interface TransferJob {
   started_at?: string | null
   completed_at?: string | null
   deferral_deadline?: string | null
+}
+
+export interface TransferListResponse {
+  jobs: TransferJob[]
+  total: number
 }
 
 export interface TransferRequest {

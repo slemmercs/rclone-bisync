@@ -1700,7 +1700,7 @@ export interface TelemetryPayload {
 export interface TransferDryRunPreview {
   ticket_id: string
   expires_at: string
-  operation: TransferOperation
+  operation: string
   src_fs: string
   dst_fs: string
   exclude_rules?: string[]
@@ -1714,8 +1714,8 @@ export interface TransferDryRunPreview {
  */
 export interface TransferJob {
   id: string
-  operation: TransferOperation
-  status: TransferStatus
+  operation: string
+  status: string
   src_fs: string
   dst_fs: string
   src_remote?: string
@@ -1786,7 +1786,7 @@ export interface TransferPreviewCounts {
  * TransferRequest defines inputs for creating a dry-run preview or launching a transfer job.
  */
 export interface TransferRequest {
-  operation: TransferOperation
+  operation: string
   src_fs: string
   dst_fs: string
   src_remote?: string

@@ -6,6 +6,8 @@ import { useTransfersStore } from '../stores/transfers'
 const store = useTransfersStore()
 
 const preview = computed(() => store.dryRunPreview)
+const pendingSrcRemote = computed(() => store.pendingRequest?.src_remote ?? '')
+const pendingDstRemote = computed(() => store.pendingRequest?.dst_remote ?? '')
 const isDestructive = computed(
   () =>
     preview.value?.operation === 'sync' ||
@@ -38,7 +40,9 @@ async function handleConfirm() {
 <template>
   <Dialog
     :visible="store.isPreviewModalOpen"
-    @update:visible="(val) => { if (!val) store.clearPreview() }"
+    @update:visible="(val) => { if (!val && !store.submitting) store.clearPreview() }"
+    :closable="!store.submitting"
+    :closeOnEscape="!store.submitting"
     modal
     header="Confirm Transfer Dry-Run Preview"
     :style="{ width: '36rem' }"
@@ -59,11 +63,11 @@ async function handleConfirm() {
       <div class="grid grid-cols-1 gap-2 rounded-lg bg-carbon-950/70 border border-carbon-800 p-3 font-mono text-[11px]">
         <div class="flex items-center justify-between gap-2">
           <span class="text-carbon-400">Source</span>
-          <span class="text-slate-100 truncate">{{ preview.src_fs }}{{ preview.src_remote ? `/${preview.src_remote}` : '' }}</span>
+          <span class="text-slate-100 truncate">{{ preview.src_fs }}{{ pendingSrcRemote ? `/${pendingSrcRemote}` : '' }}</span>
         </div>
         <div class="flex items-center justify-between gap-2">
           <span class="text-carbon-400">Destination</span>
-          <span class="text-slate-100 truncate">{{ preview.dst_fs }}{{ preview.dst_remote ? `/${preview.dst_remote}` : '' }}</span>
+          <span class="text-slate-100 truncate">{{ preview.dst_fs }}{{ pendingDstRemote ? `/${pendingDstRemote}` : '' }}</span>
         </div>
         <div class="flex items-center justify-between gap-2">
           <span class="text-carbon-400">Ticket Expires</span>
@@ -74,11 +78,11 @@ async function handleConfirm() {
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <div class="rounded-lg bg-carbon-950/70 border border-carbon-800 p-2.5">
           <div class="text-[10px] uppercase tracking-wider text-carbon-400">Transfers</div>
-          <div class="text-sm font-semibold text-electric-300 mt-0.5">{{ preview.counts.transfers }}</div>
+          <div class="text-sm font-semibold text-electric-300 mt-0.5">{{ preview.counts.total_transfers }}</div>
         </div>
         <div class="rounded-lg bg-carbon-950/70 border border-carbon-800 p-2.5">
           <div class="text-[10px] uppercase tracking-wider text-carbon-400">Size</div>
-          <div class="text-sm font-semibold text-slate-100 mt-0.5">{{ formatBytes(preview.counts.bytes) }}</div>
+          <div class="text-sm font-semibold text-slate-100 mt-0.5">{{ formatBytes(preview.counts.total_bytes) }}</div>
         </div>
         <div class="rounded-lg bg-carbon-950/70 border border-carbon-800 p-2.5">
           <div class="text-[10px] uppercase tracking-wider text-carbon-400">Deletes</div>
@@ -104,7 +108,8 @@ async function handleConfirm() {
       <div class="flex items-center justify-end gap-2">
         <button
           type="button"
-          class="px-3 py-1.5 rounded-lg bg-carbon-850 hover:bg-carbon-800 text-carbon-300 text-xs font-semibold cursor-pointer transition-colors"
+          :disabled="store.submitting"
+          class="px-3 py-1.5 rounded-lg bg-carbon-850 hover:bg-carbon-800 disabled:opacity-50 text-carbon-300 text-xs font-semibold cursor-pointer transition-colors"
           @click="store.clearPreview()"
         >
           Cancel
