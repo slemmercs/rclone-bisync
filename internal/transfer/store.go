@@ -59,7 +59,7 @@ func OpenStore(dbPath string) (*Store, error) {
 			_ = f.Close()
 		}
 	}
-	dsn, err := buildSQLiteDSN(dbPath)
+	dsn, err := buildSQLiteDSN(cleanPath)
 	if err != nil {
 		return nil, err
 	}
@@ -154,17 +154,27 @@ CREATE INDEX IF NOT EXISTS idx_transfer_tokens_expires ON transfer_dry_run_token
 }
 
 func (s *Store) CreateJob(ctx context.Context, job *models.TransferJob) error {
-	excludesJSON, _ := json.Marshal(job.ExcludeRules)
-	if job.ExcludeRules == nil {
-		excludesJSON = []byte("[]")
+	excludesJSON := []byte("[]")
+	if job.ExcludeRules != nil {
+		b, err := json.Marshal(job.ExcludeRules)
+		if err != nil {
+			return fmt.Errorf("marshal exclude_rules: %w", err)
+		}
+		excludesJSON = b
 	}
 	previewJSON := ""
 	if job.Preview != nil {
-		b, _ := json.Marshal(job.Preview)
+		b, err := json.Marshal(job.Preview)
+		if err != nil {
+			return fmt.Errorf("marshal preview: %w", err)
+		}
 		previewJSON = string(b)
 	}
-	statsJSON, _ := json.Marshal(job.Stats)
-	_, err := s.db.ExecContext(ctx, `
+	statsJSON, err := json.Marshal(job.Stats)
+	if err != nil {
+		return fmt.Errorf("marshal stats: %w", err)
+	}
+	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO transfer_jobs (
 			id, operation, status, src_fs, dst_fs, src_remote, dst_remote,
 			exclude_rules_json, rc_job_id, rc_execute_id, rc_group,
@@ -186,13 +196,16 @@ func (s *Store) CreateJob(ctx context.Context, job *models.TransferJob) error {
 }
 
 func (s *Store) UpdateJob(ctx context.Context, job *models.TransferJob) error {
-	statsJSON, _ := json.Marshal(job.Stats)
+	statsJSON, err := json.Marshal(job.Stats)
+	if err != nil {
+		return fmt.Errorf("marshal stats: %w", err)
+	}
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE transfer_jobs SET
 			status = ?, rc_job_id = ?, rc_execute_id = ?, blocking_profile_id = ?,
 			stats_json = ?, error_code = ?, error_message = ?,
 			updated_at = ?, started_at = ?, completed_at = ?, deferral_deadline = ?
-		WHERE id = ?`,
+		WHERE id = ? AND status NOT IN (?, ?, ?)`,
 		string(job.Status), job.RCJobID, job.RCExecuteID, job.BlockingProfileID,
 		string(statsJSON), job.ErrorCode, job.ErrorMessage,
 		job.UpdatedAt.UTC().Format(time.RFC3339Nano),
@@ -200,6 +213,9 @@ func (s *Store) UpdateJob(ctx context.Context, job *models.TransferJob) error {
 		formatNullableTime(job.CompletedAt),
 		formatNullableTime(job.DeferralDeadline),
 		job.ID,
+		string(models.TransferStatusSucceeded),
+		string(models.TransferStatusFailed),
+		string(models.TransferStatusCancelled),
 	)
 	if err != nil {
 		return err
@@ -266,13 +282,39 @@ func (s *Store) ListJobs(ctx context.Context, statuses []models.TransferStatus, 
 	return jobs, rows.Err()
 }
 
-func (s *Store) SaveDryRunToken(ctx context.Context, rec DryRunTokenRecord) error {
-	excludesJSON, _ := json.Marshal(rec.ExcludeRules)
-	if rec.ExcludeRules == nil {
-		excludesJSON = []byte("[]")
+func (s *Store) ClaimJobForLaunch(ctx context.Context, id string, fromStatus models.TransferStatus, now time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE transfer_jobs SET status = ?, updated_at = ?
+		WHERE id = ? AND status = ?`,
+		string(models.TransferStatusRunning),
+		now.UTC().Format(time.RFC3339Nano),
+		id,
+		string(fromStatus),
+	)
+	if err != nil {
+		return false, err
 	}
-	countsJSON, _ := json.Marshal(rec.Counts)
-	_, err := s.db.ExecContext(ctx, `
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected == 1, nil
+}
+
+func (s *Store) SaveDryRunToken(ctx context.Context, rec DryRunTokenRecord) error {
+	excludesJSON := []byte("[]")
+	if rec.ExcludeRules != nil {
+		b, err := json.Marshal(rec.ExcludeRules)
+		if err != nil {
+			return fmt.Errorf("marshal exclude_rules: %w", err)
+		}
+		excludesJSON = b
+	}
+	countsJSON, err := json.Marshal(rec.Counts)
+	if err != nil {
+		return fmt.Errorf("marshal counts: %w", err)
+	}
+	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO transfer_dry_run_tokens (
 			token_hash, fingerprint, operation, src_fs, dst_fs,
 			exclude_rules_json, counts_json, expires_at, used_at, created_at

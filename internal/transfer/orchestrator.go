@@ -58,9 +58,12 @@ type Orchestrator struct {
 	dryRunTimeout   time.Duration
 	nowFn           func() time.Time
 
-	mu      sync.Mutex
-	cancels map[string]context.CancelFunc
-	heldRel map[string]func()
+	mu         sync.Mutex
+	cancels    map[string]context.CancelFunc
+	heldRel    map[string]func()
+	lifeCtx    context.Context
+	lifeCancel context.CancelFunc
+	wg         sync.WaitGroup
 }
 
 func NewOrchestrator(cfg Config) *Orchestrator {
@@ -86,6 +89,7 @@ func NewOrchestrator(cfg Config) *Orchestrator {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
+	lifeCtx, lifeCancel := context.WithCancel(context.Background())
 	return &Orchestrator{
 		store:           cfg.Store,
 		rc:              cfg.RC,
@@ -100,30 +104,9 @@ func NewOrchestrator(cfg Config) *Orchestrator {
 		nowFn:           cfg.Now,
 		cancels:         make(map[string]context.CancelFunc),
 		heldRel:         make(map[string]func()),
+		lifeCtx:         lifeCtx,
+		lifeCancel:      lifeCancel,
 	}
-}
-
-func ValidateRequest(req models.TransferRequest) error {
-	if _, err := rcEndpointForOp(req.Operation); err != nil {
-		return err
-	}
-	src := strings.TrimSpace(req.SrcFs)
-	dst := strings.TrimSpace(req.DstFs)
-	if src == "" || dst == "" {
-		return fmt.Errorf("src_fs and dst_fs are required")
-	}
-	if strings.HasPrefix(src, "-") || strings.HasPrefix(dst, "-") {
-		return fmt.Errorf("leading hyphens are forbidden in fs identifiers")
-	}
-	if req.Operation == models.TransferOpCopyFile || req.Operation == models.TransferOpMoveFile {
-		if err := client.ValidateDestructivePath(src, req.SrcRemote); err != nil {
-			return fmt.Errorf("invalid src_remote: %w", err)
-		}
-		if err := client.ValidateDestructivePath(dst, req.DstRemote); err != nil {
-			return fmt.Errorf("invalid dst_remote: %w", err)
-		}
-	}
-	return nil
 }
 
 func (o *Orchestrator) DryRun(ctx context.Context, req models.TransferRequest) (*models.TransferDryRunPreview, error) {
@@ -141,9 +124,15 @@ func (o *Orchestrator) DryRun(ctx context.Context, req models.TransferRequest) (
 	}
 	pollCtx, cancel := context.WithTimeout(ctx, o.dryRunTimeout)
 	defer cancel()
+	ticker := time.NewTicker(o.pollInterval)
+	defer ticker.Stop()
 	for {
 		st, err := o.rc.GetJobStatus(pollCtx, start.JobID)
 		if err != nil {
+			if pollCtx.Err() != nil {
+				_ = o.stopRCJob(ctx, start.JobID)
+				return nil, pollCtx.Err()
+			}
 			return nil, err
 		}
 		if st.Finished {
@@ -157,9 +146,9 @@ func (o *Orchestrator) DryRun(ctx context.Context, req models.TransferRequest) (
 		}
 		select {
 		case <-pollCtx.Done():
-			_ = o.rc.StopJob(context.Background(), start.JobID)
+			_ = o.stopRCJob(ctx, start.JobID)
 			return nil, pollCtx.Err()
-		case <-time.After(o.pollInterval):
+		case <-ticker.C:
 		}
 	}
 	stats, err := o.rc.GetGroupStats(ctx, group)
@@ -324,7 +313,9 @@ func (o *Orchestrator) Cancel(ctx context.Context, jobID string) (*models.Transf
 		cancelFn()
 	}
 	if job.RCJobID > 0 {
-		_ = o.rc.StopJob(ctx, job.RCJobID)
+		if err := o.stopRCJob(ctx, job.RCJobID); err != nil {
+			return job, fmt.Errorf("stop rclone job %d: %w", job.RCJobID, err)
+		}
 	}
 	if rel != nil {
 		rel()
@@ -353,15 +344,22 @@ func (o *Orchestrator) PruneTerminal(ctx context.Context) (int64, error) {
 }
 
 func (o *Orchestrator) launchJob(ctx context.Context, job *models.TransferJob, req models.TransferRequest) error {
+	claimed, err := o.store.ClaimJobForLaunch(ctx, job.ID, job.Status, o.nowFn().UTC())
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		return nil
+	}
 	rel, err := o.locks.Acquire(ctx, job.SrcFs, job.DstFs)
 	if err != nil {
-		o.failJob(ctx, job, "lock_failed", err.Error())
+		o.failJob(context.WithoutCancel(ctx), job, "lock_failed", err.Error())
 		return err
 	}
 	start, err := o.rc.StartAsync(ctx, job.Operation, req, job.RCGroup, false)
 	if err != nil {
 		rel()
-		o.failJob(ctx, job, "rc_start_failed", err.Error())
+		o.failJob(context.WithoutCancel(ctx), job, "rc_start_failed", err.Error())
 		return err
 	}
 	now := o.nowFn().UTC()
@@ -372,7 +370,8 @@ func (o *Orchestrator) launchJob(ctx context.Context, job *models.TransferJob, r
 	job.DeferralDeadline = nil
 	job.StartedAt = &now
 	job.UpdatedAt = now
-	if err := o.store.UpdateJob(ctx, job); err != nil {
+	if err := o.store.UpdateJob(context.WithoutCancel(ctx), job); err != nil {
+		_ = o.stopRCJob(ctx, start.JobID)
 		rel()
 		return err
 	}
@@ -380,11 +379,12 @@ func (o *Orchestrator) launchJob(ctx context.Context, job *models.TransferJob, r
 		"job_id": job.ID, "operation": job.Operation,
 		"rc_job_id": job.RCJobID, "rc_execute_id": job.RCExecuteID, "rc_group": job.RCGroup,
 	})
-	pollCtx, cancel := context.WithCancel(context.Background())
+	pollCtx, cancel := context.WithCancel(o.lifeCtx)
 	o.mu.Lock()
 	o.cancels[job.ID] = cancel
 	o.heldRel[job.ID] = rel
 	o.mu.Unlock()
-	go o.monitorJob(pollCtx, job.ID, job.RCJobID, job.RCGroup, job.RCExecuteID) // #nosec G118 -- monitorJob intentionally outlives the request context and is cancelled via o.cancels[job.ID]
+	o.wg.Add(1)
+	go o.monitorJob(pollCtx, job.ID, job.RCJobID, job.RCGroup, job.RCExecuteID) // #nosec G118 -- monitorJob intentionally outlives the request context and is cancelled via o.cancels[job.ID] or Close()
 	return nil
 }

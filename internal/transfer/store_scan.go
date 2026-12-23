@@ -3,6 +3,7 @@ package transfer
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/models"
@@ -29,18 +30,33 @@ func scanJob(row rowScanner) (*models.TransferJob, error) {
 	}
 	job.Operation = models.TransferOperation(opStr)
 	job.Status = models.TransferStatus(statusStr)
-	_ = json.Unmarshal([]byte(excludesRaw), &job.ExcludeRules)
-	if previewRaw != "" {
-		var p models.TransferPreviewCounts
-		if json.Unmarshal([]byte(previewRaw), &p) == nil {
-			job.Preview = &p
+	if excludesRaw != "" {
+		if err := json.Unmarshal([]byte(excludesRaw), &job.ExcludeRules); err != nil {
+			return nil, fmt.Errorf("decode exclude_rules for job %s: %w", job.ID, err)
 		}
 	}
-	if statsRaw != "" {
-		_ = json.Unmarshal([]byte(statsRaw), &job.Stats)
+	if previewRaw != "" {
+		var p models.TransferPreviewCounts
+		if err := json.Unmarshal([]byte(previewRaw), &p); err != nil {
+			return nil, fmt.Errorf("decode preview for job %s: %w", job.ID, err)
+		}
+		job.Preview = &p
 	}
-	job.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdStr)
-	job.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedStr)
+	if statsRaw != "" {
+		if err := json.Unmarshal([]byte(statsRaw), &job.Stats); err != nil {
+			return nil, fmt.Errorf("decode stats for job %s: %w", job.ID, err)
+		}
+	}
+	createdAt, err := time.Parse(time.RFC3339Nano, createdStr)
+	if err != nil {
+		return nil, fmt.Errorf("parse created_at for job %s: %w", job.ID, err)
+	}
+	updatedAt, err := time.Parse(time.RFC3339Nano, updatedStr)
+	if err != nil {
+		return nil, fmt.Errorf("parse updated_at for job %s: %w", job.ID, err)
+	}
+	job.CreatedAt = createdAt
+	job.UpdatedAt = updatedAt
 	job.StartedAt = parseNullableTime(startedStr)
 	job.CompletedAt = parseNullableTime(doneStr)
 	job.DeferralDeadline = parseNullableTime(deferStr)

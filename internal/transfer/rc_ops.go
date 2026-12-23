@@ -109,7 +109,7 @@ func (h *HTTPTransferRC) GetJobStatus(ctx context.Context, jobID int) (RCJobStat
 		return RCJobStatus{}, err
 	}
 	if status != http.StatusOK {
-		if isJobNotFoundBody(body) {
+		if isJobNotFoundBody(status, body) {
 			return RCJobStatus{}, ErrRCJobNotFound
 		}
 		return RCJobStatus{}, fmt.Errorf("job/status failed: %s", extractRCErrorMessage(status, body))
@@ -141,7 +141,7 @@ func (h *HTTPTransferRC) StopJob(ctx context.Context, jobID int) error {
 	if err != nil {
 		return err
 	}
-	if status == http.StatusOK || isJobNotFoundBody(body) {
+	if status == http.StatusOK || isJobNotFoundBody(status, body) {
 		return nil
 	}
 	return fmt.Errorf("job/stop failed: %s", extractRCErrorMessage(status, body))
@@ -238,8 +238,17 @@ func (h *HTTPTransferRC) post(ctx context.Context, endpoint string, payload any)
 	return resp.StatusCode, body, nil
 }
 
-func isJobNotFoundBody(body []byte) bool {
-	return strings.Contains(strings.ToLower(string(body)), "job not found")
+func isJobNotFoundBody(status int, body []byte) bool {
+	if status != http.StatusNotFound && status != http.StatusInternalServerError {
+		return false
+	}
+	var parsed struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(body, &parsed) == nil && parsed.Error != "" {
+		return strings.EqualFold(strings.TrimSpace(parsed.Error), "job not found")
+	}
+	return false
 }
 
 func extractRCErrorMessage(status int, body []byte) string {

@@ -65,10 +65,16 @@ func (s *Server) handleListTransfers(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	limit := 100
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 500 {
-			limit = n
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid limit query parameter"})
+			return
 		}
+		if n > 500 {
+			n = 500
+		}
+		limit = n
 	}
 	jobs, err := s.TransferOrchestrator.ListJobs(r.Context(), statuses, limit)
 	if err != nil {

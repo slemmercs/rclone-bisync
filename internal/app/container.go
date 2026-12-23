@@ -160,6 +160,7 @@ func (c *Container) Close() error {
 	c.closing = true
 	c.stopped = true
 	sched := c.ProfileScheduler
+	xferOrch := c.TransferOrchestrator
 	auditSvc := c.AuditService
 	logSvc := c.Logger
 	c.mu.Unlock()
@@ -169,6 +170,11 @@ func (c *Container) Close() error {
 	}
 
 	var errs []error
+	if xferOrch != nil {
+		if err := xferOrch.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("transfer orchestrator close: %w", err))
+		}
+	}
 	if auditSvc != nil {
 		if err := auditSvc.Close(); err != nil {
 			errs = append(errs, fmt.Errorf("audit service close: %w", err))

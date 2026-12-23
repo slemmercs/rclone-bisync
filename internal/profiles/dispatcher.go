@@ -97,8 +97,9 @@ func WithPathLockManager(m *pathguard.PathLockManager) SchedulerOption {
 	}
 }
 
-// WithStateChangeHook registers a callback invoked after a profile transitions status
+// WithStateChangeHook registers a non-blocking callback invoked after a profile transitions status
 // (e.g. RUNNING, HEALTHY, SYNC_FAILED, PAUSED) so deferred transfers can wake or fail fast.
+// Implementations must return promptly or dispatch heavy work asynchronously.
 func WithStateChangeHook(fn func(profileID, status string)) SchedulerOption {
 	return func(s *Scheduler) {
 		s.onStateChange = fn

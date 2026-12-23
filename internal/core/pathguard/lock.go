@@ -31,7 +31,10 @@ func (m *PathLockManager) Acquire(ctx context.Context, paths ...string) (func(),
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	canonical := canonicalLocalPaths(paths)
+	canonical, err := canonicalLocalPaths(paths)
+	if err != nil {
+		return nil, err
+	}
 	if len(canonical) == 0 {
 		return func() {}, nil
 	}
@@ -77,8 +80,11 @@ func (m *PathLockManager) Acquire(ctx context.Context, paths ...string) (func(),
 // TryAcquire attempts to claim all local paths without blocking. It returns
 // (release, true) on success or (nil, false) if any path overlaps a held lock.
 func (m *PathLockManager) TryAcquire(paths ...string) (func(), bool) {
-	canonical := canonicalLocalPaths(paths)
-	if len(canonical) == 0 {
+	canonical, err := canonicalLocalPaths(paths)
+	if err != nil || len(canonical) == 0 {
+		if err != nil {
+			return nil, false
+		}
 		return func() {}, true
 	}
 
@@ -126,7 +132,7 @@ func (m *PathLockManager) conflictsLocked(requested []string) bool {
 	return false
 }
 
-func canonicalLocalPaths(paths []string) []string {
+func canonicalLocalPaths(paths []string) ([]string, error) {
 	seen := make(map[string]struct{}, len(paths))
 	out := make([]string, 0, len(paths))
 	for _, p := range paths {
@@ -134,7 +140,10 @@ func canonicalLocalPaths(paths []string) []string {
 			continue
 		}
 		np, err := NormalizePath(p)
-		if err != nil || np == "" {
+		if err != nil {
+			return nil, err
+		}
+		if np == "" {
 			continue
 		}
 		if _, dup := seen[np]; dup {
@@ -144,5 +153,5 @@ func canonicalLocalPaths(paths []string) []string {
 		out = append(out, np)
 	}
 	sort.Strings(out)
-	return out
+	return out, nil
 }

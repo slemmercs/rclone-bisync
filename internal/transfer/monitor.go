@@ -12,7 +12,30 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/models"
 )
 
+// Close cancels all active monitor goroutines, waits for them to exit, and releases held path locks.
+func (o *Orchestrator) Close() error {
+	if o == nil {
+		return nil
+	}
+	if o.lifeCancel != nil {
+		o.lifeCancel()
+	}
+	o.wg.Wait()
+	return o.store.Close()
+}
+
+func (o *Orchestrator) stopRCJob(parent context.Context, rcJobID int) error {
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
+	defer cancel()
+	err := o.rc.StopJob(stopCtx, rcJobID)
+	if errors.Is(err, ErrRCJobNotFound) {
+		return nil
+	}
+	return err
+}
+
 func (o *Orchestrator) monitorJob(ctx context.Context, jobID string, rcJobID int, rcGroup, rcExecuteID string) {
+	defer o.wg.Done()
 	defer o.releaseResources(jobID)
 	ticker := time.NewTicker(o.pollInterval)
 	defer ticker.Stop()
