@@ -18,7 +18,7 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
   - **Scope**: `deploy/docker/docker-compose.yml`, `deploy/docker/.env.example`, `deploy/docker/README.md`
   - **Verification**: `docker compose -f deploy/docker/docker-compose.yml config` (if installed) + doc review
 
-- [ ] Task 4: Multi-arch GHCR Buildx + Trivy CI workflow
+- [x] Task 4: Multi-arch GHCR Buildx + Trivy CI workflow
   - **Scope**: `.github/workflows/docker.yml`
   - **Verification**: YAML syntax validation + `./scripts/check.sh`
 
@@ -61,3 +61,4 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
 - 2026-12-23: Completed Task 1 (`IsHeadless()` auto-suppression in `internal/core/notifier/`).
 - 2026-12-23: Completed Task 2 (unprivileged multi-stage `Dockerfile` without `fuse3` + NAS-safe `entrypoint.sh`).
 - 2026-12-23: Completed Task 3 (reference Compose stack, `.env.example`, and NAS/notification `README.md`).
+- 2026-12-23: Completed Task 4 (multi-arch GHCR Buildx + Trivy CI workflow in `.github/workflows/docker.yml`; `./scripts/check.sh` 8/8 passed).
