@@ -19,6 +19,8 @@ import ModalQueueManager from './components/ModalQueueManager.vue'
 import ModalPendingDeletions from './components/ModalPendingDeletions.vue'
 import ModalKeyboardShortcuts from './components/ModalKeyboardShortcuts.vue'
 import ModalIntegrityVerify from './components/ModalIntegrityVerify.vue'
+import ModalTransferDock from './components/ModalTransferDock.vue'
+import ModalTransferDryRun from './components/ModalTransferDryRun.vue'
 import Dialog from 'primevue/dialog'
 import Toast from 'primevue/toast'
 
@@ -156,6 +158,8 @@ onUnmounted(() => {
     <ModalPendingDeletions />
     <ModalKeyboardShortcuts />
     <ModalIntegrityVerify />
+    <ModalTransferDock />
+    <ModalTransferDryRun />
     <Dialog
       :visible="Boolean(profilesStore.pendingResyncPrompt)"
       @update:visible="(val) => { if (!val) profilesStore.clearPendingResyncPrompt() }"

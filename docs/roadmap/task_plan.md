@@ -43,7 +43,7 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
   - **Scope**: `internal/transfer/rc_ops.go`, `internal/transfer/dryrun.go`, `internal/transfer/*_test.go`
   - **Verification**: `go test -count=1 -race ./internal/transfer/...`
 
-- [ ] Task 10: Phase 2 — Cockpit Transfer & Job Dock UI + Dry-Run Preview Modal
+- [x] Task 10: Phase 2 — Cockpit Transfer & Job Dock UI + Dry-Run Preview Modal
   - **Scope**: `dashboard/frontend/src/stores/transfers.ts`, `dashboard/frontend/src/components/transfers/`, generated TS models, rebuilt `dist/`
   - **Verification**: `cd dashboard/frontend && npm test && npm run build`
 
@@ -67,3 +67,4 @@ Ship Track A (`#99` official multi-arch container stack without `shoutrrr` or `f
 - 2026-12-23: Completed Task 7 (`internal/models/transfer.go`, `internal/audit/taxonomy.go`, `internal/transfer/` — `transfers.db` store, `rc_ops.go`, `dryrun.go`, `orchestrator.go`; `-race` passed).
 - 2026-12-23: Completed Task 8 (wired `PathLockManager` + `WithStateChangeHook` into `profiles.Scheduler`, aligned `ticket_id` JSON tag with `security.RedactSecrets`, and added `/api/transfers*` REST handlers; `-race` passed across `pathguard`, `transfer`, `profiles`, `server`).
 - 2026-12-23: Completed Task 9 (enabled Phase 1B `sync/move` and `operations/movefile` with mandatory dry-run barrier including `TransferOpMoveFile`; `-race` passed, 71.0% coverage).
+- 2026-12-23: Completed Task 10 (added typed `transfer.ts`, Pinia `useTransfersStore`, `ModalTransferDryRun.vue`, `ModalTransferDock.vue`, Vitest unit tests, and rebuilt `dashboard/frontend/dist/`; `vue-tsc` + `vite build` passed).

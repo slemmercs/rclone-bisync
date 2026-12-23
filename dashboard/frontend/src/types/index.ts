@@ -7,6 +7,7 @@ export * from './hasher'
 export * from './crypt'
 export * from './remotes'
 export * from './fleet'
+export * from './transfer'
 
 
 
