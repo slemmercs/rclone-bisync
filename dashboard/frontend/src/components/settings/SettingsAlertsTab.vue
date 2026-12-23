@@ -60,7 +60,7 @@
             placeholder="https://hooks.slack.com/services/... or https://discord.com/api/webhooks/..."
             class="w-full bg-carbon-canvas border border-carbon-border rounded-lg px-3 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-electric-blue"
           />
-          <span class="text-[10px] text-slate-500 mt-1 block">POST JSON payload dispatched on sync failure, canary trip, or excessive deletion.</span>
+          <span class="text-[10px] text-amber-400/90 mt-1 block">Saved for upcoming automated webhook/Apprise delivery (tracked in issue #192). Not dispatched automatically yet.</span>
         </div>
 
         <div>
