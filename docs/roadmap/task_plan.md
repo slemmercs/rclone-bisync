@@ -11,7 +11,7 @@ Resolve P1–P3 findings from the software architecture review (config live-relo
   - **Scope**: `main.go`, `main_test.go`, `internal/server/handlers_diagnostics.go`
   - **Verification**: `go test -race -count=1 . ./internal/server -run 'TestResolveMCPAddr|TestDiagnostics'`
 
-- [ ] Task 2: Use `atomic.Pointer[config.Config]` in `Container` & deduplicate `Server` config propagation
+- [x] Task 2: Use `atomic.Pointer[config.Config]` in `Container` & deduplicate `Server` config propagation
   - **Scope**: `internal/app/container.go`, `internal/server/server.go`, `internal/app/container_test.go`
   - **Verification**: `go test -race -count=1 ./internal/app ./internal/server -run 'TestContainer|TestConfig'`
 
@@ -31,3 +31,4 @@ Resolve P1–P3 findings from the software architecture review (config live-relo
 
 - 2026-12-23: Created issue #215 and initialized plan from software architecture review.
 - 2026-12-23: Completed Task 1 (MCP CLI flag precedence + diagnostics `currentConfig()` reads); verified with `go test -race -count=1 . ./internal/server -run 'TestResolveMCPAddr|TestDiagnostics'`.
+- 2026-12-23: Completed Task 2 (`atomic.Pointer[config.Config]` in `Container`, deduplicated `propagateConfigLocked`, logged `NewContainer` errors); verified with `go test -race -count=1 ./internal/app ./internal/server -run 'TestContainer|TestConfig|TestPropagateConfigLocked'`.

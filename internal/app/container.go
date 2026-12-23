@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
@@ -20,6 +21,7 @@ import (
 // Container manages dependency injection, service instantiation, and lifecycle hooks for bisync-hub.
 type Container struct {
 	mu                      sync.Mutex
+	configPtr               atomic.Pointer[config.Config]
 	Config                  *config.Config
 	Logger                  *logger.Logger
 	Client                  *client.RcloneClient
@@ -95,6 +97,7 @@ func NewContainer(cfg *config.Config, opts ...Option) (*Container, error) {
 		Config:             cfg,
 		DegradedSubsystems: make(map[string]string),
 	}
+	c.configPtr.Store(cfg)
 
 	for _, opt := range opts {
 		if opt != nil {
@@ -230,6 +233,9 @@ func (c *Container) RecordDegradedSubsystem(subsystem, reason string) {
 
 // GetConfig returns a thread-safe snapshot of the current configuration.
 func (c *Container) GetConfig() *config.Config {
+	if cfg := c.configPtr.Load(); cfg != nil {
+		return cfg
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.Config
@@ -242,6 +248,7 @@ func (c *Container) UpdateConfig(next *config.Config) {
 	if next == nil {
 		return
 	}
+	c.configPtr.Store(next)
 	c.Config = next
 	if c.Logger != nil {
 		c.Logger.SetDebug(next.DebugMode)
