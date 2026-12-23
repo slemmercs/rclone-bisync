@@ -177,7 +177,9 @@ echo "🔨 Compiling latest rclone-bisync binary..."
 mkdir -p "$REPO_ROOT/bin"
 (cd "$REPO_ROOT" && go build -o "$BIN_PATH" .)
 
-# 3. Provision isolated directory structure
+# 3. Provision isolated directory structure (control-plane config separate from synced data)
+CONFIG_DIR="$SANDBOX_DIR/config"
+mkdir -p "$CONFIG_DIR"
 mkdir -p "$SANDBOX_DIR/local"
 mkdir -p "$SANDBOX_DIR/cache"
 touch "$SANDBOX_DIR/bisync.log"
@@ -185,12 +187,12 @@ export RCLONE_CACHE_DIR="$SANDBOX_DIR/cache"
 
 if [[ "$FRESH_MODE" == "true" ]]; then
     echo "🌱 Fresh onboarding mode: initializing empty unconfigured instance..."
-    : > "$SANDBOX_DIR/rclone.conf"
-    cat <<EOF > "$SANDBOX_DIR/rc-secrets.env"
+    : > "$CONFIG_DIR/rclone.conf"
+    cat <<EOF > "$CONFIG_DIR/rc-secrets.env"
 RC_USER=$RC_USER
 RC_PASS=$RC_PASS
 RC_PORT=$RC_PORT
-RCLONE_CONFIG=$SANDBOX_DIR/rclone.conf
+RCLONE_CONFIG=$CONFIG_DIR/rclone.conf
 EOF
     cat <<EOF > "$SANDBOX_DIR/bisync.env"
 BASE_DIR=$SANDBOX_DIR
@@ -198,11 +200,11 @@ RC_HOST=127.0.0.1
 RC_PORT=$RC_PORT
 RC_USER=$RC_USER
 RC_PASS=$RC_PASS
-RCLONE_CONFIG=$SANDBOX_DIR/rclone.conf
+RCLONE_CONFIG=$CONFIG_DIR/rclone.conf
 RCLONE_CACHE_DIR=$SANDBOX_DIR/cache
-PROFILES_FILE=$SANDBOX_DIR/profiles.json
-PROFILES_HISTORY_FILE=$SANDBOX_DIR/profiles_history.json
-AUDIT_DB_PATH=$SANDBOX_DIR/audit.db
+PROFILES_FILE=$CONFIG_DIR/profiles.json
+PROFILES_HISTORY_FILE=$CONFIG_DIR/profiles_history.json
+AUDIT_DB_PATH=$CONFIG_DIR/audit.db
 LOG_FILE=$SANDBOX_DIR/bisync.log
 NOTIFICATION_APP_NAME="Bisync Onboarding Sandbox"
 DEBUG_MODE=true
@@ -365,7 +367,7 @@ cat <<EOF > "$SANDBOX_DIR/active_review_session.json"
 EOF
 
 # 5. Generate isolated rclone config with 3 alias remotes
-cat <<EOF > "$SANDBOX_DIR/rclone.conf"
+cat <<EOF > "$CONFIG_DIR/rclone.conf"
 [testremote]
 type = alias
 remote = $SANDBOX_DIR/remote_storage
@@ -380,11 +382,11 @@ remote = $SANDBOX_DIR/archive_storage
 EOF
 
 # 5. Generate secrets file
-cat <<EOF > "$SANDBOX_DIR/rc-secrets.env"
+cat <<EOF > "$CONFIG_DIR/rc-secrets.env"
 RC_USER=$RC_USER
 RC_PASS=$RC_PASS
 RC_PORT=$RC_PORT
-RCLONE_CONFIG=$SANDBOX_DIR/rclone.conf
+RCLONE_CONFIG=$CONFIG_DIR/rclone.conf
 EOF
 
 # 6. Generate bisync runtime environment
@@ -396,11 +398,11 @@ RC_HOST=127.0.0.1
 RC_PORT=$RC_PORT
 RC_USER=$RC_USER
 RC_PASS=$RC_PASS
-RCLONE_CONFIG=$SANDBOX_DIR/rclone.conf
+RCLONE_CONFIG=$CONFIG_DIR/rclone.conf
 RCLONE_CACHE_DIR=$SANDBOX_DIR/cache
-PROFILES_FILE=$SANDBOX_DIR/profiles.json
-PROFILES_HISTORY_FILE=$SANDBOX_DIR/profiles_history.json
-AUDIT_DB_PATH=$SANDBOX_DIR/audit.db
+PROFILES_FILE=$CONFIG_DIR/profiles.json
+PROFILES_HISTORY_FILE=$CONFIG_DIR/profiles_history.json
+AUDIT_DB_PATH=$CONFIG_DIR/audit.db
 LOG_FILE=$SANDBOX_DIR/bisync.log
 NOTIFICATION_APP_NAME="Bisync Sandbox"
 DEBUG_MODE=true
@@ -409,7 +411,7 @@ FEATURE_METRICS_COLLECTION=true
 EOF
 
 # 8. Generate multi-profile store
-cat <<EOF > "$SANDBOX_DIR/profiles.json"
+cat <<EOF > "$CONFIG_DIR/profiles.json"
 [
   {
     "id": "prof_sandbox",
@@ -496,7 +498,7 @@ cat <<EOF > "$SANDBOX_DIR/profiles.json"
 EOF
 
 # 9. Generate configuration history snapshots for rollback testing
-cat <<EOF > "$SANDBOX_DIR/profiles_history.json"
+cat <<EOF > "$CONFIG_DIR/profiles_history.json"
 {
   "prof_sandbox": [
     {
@@ -525,13 +527,13 @@ cat <<EOF > "$SANDBOX_DIR/profiles_history.json"
 EOF
 
 # 10. Seed and cryptographically verify the SQLite audit ledger
-echo "🔐 Seeding and verifying cryptographic audit ledger in: $SANDBOX_DIR/audit.db..."
+echo "🔐 Seeding and verifying cryptographic audit ledger in: $CONFIG_DIR/audit.db..."
 "$BIN_PATH" audit seed --env-file "$SANDBOX_DIR/bisync.env"
 "$BIN_PATH" audit verify --env-file "$SANDBOX_DIR/bisync.env"
 
 # 10b. Initialize baseline bisync cache for prof_backup so live sync executes cleanly
 rclone bisync "$SANDBOX_DIR/local/projects" "backup_remote:" \
-    --config "$SANDBOX_DIR/rclone.conf" \
+    --config "$CONFIG_DIR/rclone.conf" \
     --cache-dir "$SANDBOX_DIR/cache" \
     --resync \
     --check-access >/dev/null 2>&1 || true
@@ -557,20 +559,20 @@ fi
 echo "🚀 Starting ephemeral Rclone RC daemon on port $RC_PORT (with live passphrase reload)..."
 (
     while true; do
-        if [[ -f "$SANDBOX_DIR/rc-secrets.env" ]]; then
+        if [[ -f "$CONFIG_DIR/rc-secrets.env" ]]; then
             set -a
             # shellcheck disable=SC1090
-            source "$SANDBOX_DIR/rc-secrets.env"
+            source "$CONFIG_DIR/rc-secrets.env"
             set +a
         fi
-        export RCLONE_CONFIG="$SANDBOX_DIR/rclone.conf"
+        export RCLONE_CONFIG="$CONFIG_DIR/rclone.conf"
         export RCLONE_CACHE_DIR="$SANDBOX_DIR/cache"
         rclone rcd \
             --rc-serve \
             --rc-addr "127.0.0.1:$RC_PORT" \
             --rc-user "$RC_USER" \
             --rc-pass "$RC_PASS" \
-            --config "$SANDBOX_DIR/rclone.conf" \
+            --config "$CONFIG_DIR/rclone.conf" \
             --cache-dir "$SANDBOX_DIR/cache" \
             --log-level INFO \
             --log-file "$SANDBOX_DIR/rclone-daemon.log" \

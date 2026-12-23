@@ -138,7 +138,6 @@ const safetyAlertDetails = computed(() => {
 
 function handleOpenSafetyReview() {
   reviewStore.openModal(undefined, safetyAlertDetails.value.tab)
-  emit('openReview')
 }
 </script>
 
