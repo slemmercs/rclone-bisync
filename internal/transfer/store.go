@@ -51,10 +51,11 @@ func OpenStore(dbPath string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create transfer db dir %s: %w", dir, err)
 	}
-	if _, err := os.Stat(dbPath); err == nil {
-		_ = os.Chmod(dbPath, 0o600)
+	cleanPath := filepath.Clean(dbPath)
+	if _, err := os.Stat(cleanPath); err == nil {
+		_ = os.Chmod(cleanPath, 0o600)
 	} else if os.IsNotExist(err) {
-		if f, err := os.OpenFile(dbPath, os.O_CREATE|os.O_RDWR, 0o600); err == nil {
+		if f, err := os.OpenFile(cleanPath, os.O_CREATE|os.O_RDWR, 0o600); err == nil { // #nosec G304 -- cleanPath is operator-configured transfer SQLite database path
 			_ = f.Close()
 		}
 	}
@@ -351,61 +352,4 @@ func (s *Store) PruneTerminal(ctx context.Context, olderThan time.Duration, now 
 	deleted, _ := res.RowsAffected()
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM transfer_dry_run_tokens WHERE expires_at < ?`, now.UTC().Format(time.RFC3339Nano))
 	return deleted, nil
-}
-
-type rowScanner interface{ Scan(dest ...any) error }
-
-func scanJob(row rowScanner) (*models.TransferJob, error) {
-	var (
-		job                                                 models.TransferJob
-		opStr, statusStr, excludesRaw, previewRaw, statsRaw string
-		createdStr, updatedStr                              string
-		startedStr, doneStr, deferStr                       sql.NullString
-	)
-	err := row.Scan(
-		&job.ID, &opStr, &statusStr, &job.SrcFs, &job.DstFs, &job.SrcRemote, &job.DstRemote,
-		&excludesRaw, &job.RCJobID, &job.RCExecuteID, &job.RCGroup,
-		&job.BlockingProfileID, &previewRaw, &statsRaw,
-		&job.ErrorCode, &job.ErrorMessage, &job.Actor,
-		&createdStr, &updatedStr, &startedStr, &doneStr, &deferStr,
-	)
-	if err != nil {
-		return nil, err
-	}
-	job.Operation = models.TransferOperation(opStr)
-	job.Status = models.TransferStatus(statusStr)
-	_ = json.Unmarshal([]byte(excludesRaw), &job.ExcludeRules)
-	if previewRaw != "" {
-		var p models.TransferPreviewCounts
-		if json.Unmarshal([]byte(previewRaw), &p) == nil {
-			job.Preview = &p
-		}
-	}
-	if statsRaw != "" {
-		_ = json.Unmarshal([]byte(statsRaw), &job.Stats)
-	}
-	job.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdStr)
-	job.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedStr)
-	job.StartedAt = parseNullableTime(startedStr)
-	job.CompletedAt = parseNullableTime(doneStr)
-	job.DeferralDeadline = parseNullableTime(deferStr)
-	return &job, nil
-}
-
-func formatNullableTime(t *time.Time) sql.NullString {
-	if t == nil {
-		return sql.NullString{}
-	}
-	return sql.NullString{String: t.UTC().Format(time.RFC3339Nano), Valid: true}
-}
-
-func parseNullableTime(ns sql.NullString) *time.Time {
-	if !ns.Valid || ns.String == "" {
-		return nil
-	}
-	t, err := time.Parse(time.RFC3339Nano, ns.String)
-	if err != nil {
-		return nil
-	}
-	return &t
 }
