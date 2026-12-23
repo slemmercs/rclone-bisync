@@ -329,4 +329,65 @@ describe('ConflictReviewModal (FINDING-FE-21)', () => {
     )
     expect(wrapper.emitted('update:visible')?.[0]).toEqual([false])
   })
+
+  it('polls pendingDeletions while waiting for async resync confirmation token and enables Confirm button once ready', async () => {
+    vi.useFakeTimers()
+    try {
+      const reviewStore = useReviewStore()
+      const telemetryStore = useTelemetryStore()
+
+      reviewStore.session = null
+      telemetryStore.pendingDeletions = null
+
+      vi.spyOn(reviewStore, 'fetchActiveReview').mockResolvedValue(undefined as any)
+      const fetchPendingSpy = vi.spyOn(telemetryStore, 'fetchPendingDeletions').mockImplementation(async () => {
+        const data = {
+          condition: 'RESYNC_BASELINE',
+          profile_id: 'prof_backup',
+          zero_delta: true,
+          confirmation_token: 'tok-ready-123',
+          ticket_id: 'tok-ready-123',
+          files: [],
+          total_count: 0,
+        } as any
+        telemetryStore.pendingDeletions = data
+        return data
+      })
+
+      const wrapper = mount(ConflictReviewModal, {
+        props: {
+          visible: true,
+          initialTab: 'resync',
+        },
+        global: {
+          plugins: [pinia, PrimeVue],
+          stubs: {
+            Dialog: {
+              template: '<div class="dialog-stub"><slot name="header" /><slot /></div>',
+            },
+          },
+        },
+      })
+
+      await wrapper.vm.$nextTick()
+      expect(wrapper.text()).toContain('Running baseline dry-run preview... waiting for confirmation token.')
+
+      await vi.advanceTimersByTimeAsync(1500)
+      await wrapper.vm.$nextTick()
+
+      expect(fetchPendingSpy).toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Zero-Delta verified')
+      const confirmBaselineBtn = wrapper.findAll('button').find(b => b.text().includes('Confirm Resync Baseline'))
+      expect(confirmBaselineBtn).toBeDefined()
+
+      // Polling stops once token arrives
+      const callsAfterToken = fetchPendingSpy.mock.calls.length
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(fetchPendingSpy.mock.calls.length).toBe(callsAfterToken)
+
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

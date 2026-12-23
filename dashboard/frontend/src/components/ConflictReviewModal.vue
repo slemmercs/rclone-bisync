@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import Dialog from 'primevue/dialog'
 import { useReviewStore } from '../stores/review'
 import { useTelemetryStore } from '../stores/telemetry'
@@ -40,6 +40,37 @@ const selectedConflictIds = ref<Set<string>>(new Set())
 const selectedDeletionIds = ref<Set<string>>(new Set())
 const selectedResyncIds = ref<Set<string>>(new Set())
 
+// Poll while awaiting async resync dry-run preview token
+let resyncPollTimer: ReturnType<typeof setInterval> | null = null
+const awaitingResyncPreview = ref<boolean>(false)
+
+function stopResyncPolling() {
+  if (resyncPollTimer !== null) {
+    clearInterval(resyncPollTimer)
+    resyncPollTimer = null
+  }
+  awaitingResyncPreview.value = false
+}
+
+function startResyncPolling() {
+  if (resyncPollTimer !== null) return
+  awaitingResyncPreview.value = true
+  resyncPollTimer = setInterval(async () => {
+    if (!props.visible || resyncConfirmationToken.value) {
+      stopResyncPolling()
+      return
+    }
+    await Promise.all([
+      reviewStore.fetchActiveReview(),
+      telemetryStore.fetchPendingDeletions(),
+    ])
+  }, 1500)
+}
+
+onBeforeUnmount(() => {
+  stopResyncPolling()
+})
+
 watch(
   () => props.initialTab,
   (tab) => {
@@ -52,6 +83,7 @@ watch(
   () => props.visible,
   async (val) => {
     if (val) {
+      confirmingExecution.value = false
       searchQuery.value = ''
       selectedConflictIds.value.clear()
       selectedDeletionIds.value.clear()
@@ -70,6 +102,8 @@ watch(
       } else if (normalDeletions.value.length > 0 || (telemetryStore.pendingDeletions?.total_count || 0) > 0) {
         activeTab.value = 'deletions'
       }
+    } else {
+      stopResyncPolling()
     }
   }
 )
@@ -90,6 +124,18 @@ const resyncConfirmationToken = computed<string | undefined>(() => {
 const resyncZeroDelta = computed<boolean>(() => {
   return telemetryStore.pendingDeletions?.condition === 'RESYNC_BASELINE' && telemetryStore.pendingDeletions?.zero_delta === true
 })
+
+watch(
+  [() => props.visible, activeTab, isResyncBaseline, resyncConfirmationToken],
+  ([visible, tab, resync, token]) => {
+    if (visible && (tab === 'resync' || resync) && !token) {
+      startResyncPolling()
+    } else {
+      stopResyncPolling()
+    }
+  },
+  { immediate: true }
+)
 
 // Normal conflicts
 const normalConflicts = computed<ConflictCandidate[]>(() => {
@@ -901,9 +947,21 @@ function getRiskTierClass(risk?: string) {
           </div>
 
           <div v-if="filteredResyncItems.length === 0" class="p-8 text-center text-carbon-500">
-            <i class="pi text-2xl block mb-2" :class="resyncZeroDelta ? 'pi-check-circle text-emerald-400' : 'pi-sync text-cyan-400'"></i>
+            <i
+              class="pi text-2xl block mb-2"
+              :class="
+                resyncZeroDelta
+                  ? 'pi-check-circle text-emerald-400'
+                  : awaitingResyncPreview && !resyncConfirmationToken
+                    ? 'pi-spin pi-spinner text-cyan-400'
+                    : 'pi-sync text-cyan-400'
+              "
+            ></i>
             <span v-if="resyncZeroDelta" class="text-emerald-300 font-medium">
               Zero-Delta verified: Both paths are identical. Ready to confirm baseline initialization.
+            </span>
+            <span v-else-if="awaitingResyncPreview && !resyncConfirmationToken" class="text-cyan-300 font-medium">
+              Running baseline dry-run preview... waiting for confirmation token.
             </span>
             <span v-else>
               No active resync baseline differences detected.
