@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -93,12 +94,26 @@ func normalizeSeverity(severity string) string {
 	}
 }
 
-func validateWebhookURL(raw string) error {
+func validateWebhookURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("webhook delivery failed: invalid URL scheme or host")
+		return nil, fmt.Errorf("webhook delivery failed: invalid URL scheme or host")
 	}
-	return nil
+	host := u.Hostname()
+	if host == "" {
+		return nil, fmt.Errorf("webhook delivery failed: invalid URL host")
+	}
+	if ip := net.ParseIP(host); ip != nil && (ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()) {
+		return nil, fmt.Errorf("webhook delivery failed: blocked link-local or unspecified address")
+	}
+	return &url.URL{
+		Scheme:   u.Scheme,
+		User:     u.User,
+		Host:     u.Host,
+		Path:     u.Path,
+		RawPath:  u.RawPath,
+		RawQuery: u.RawQuery,
+	}, nil
 }
 
 // ValidateWebhookHeaders validates that raw is empty or a valid JSON object of string header values.
@@ -182,7 +197,8 @@ func (d *Dispatcher) SendWebhookEventWithConfig(ctx context.Context, cfg Webhook
 	if target == "" {
 		return nil
 	}
-	if err := validateWebhookURL(target); err != nil {
+	targetURL, err := validateWebhookURL(target)
+	if err != nil {
 		return err
 	}
 
@@ -211,7 +227,7 @@ func (d *Dispatcher) SendWebhookEventWithConfig(ctx context.Context, cfg Webhook
 	reqCtx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, target, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, targetURL.String(), bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("webhook delivery failed: unable to build request")
 	}
@@ -227,7 +243,12 @@ func (d *Dispatcher) SendWebhookEventWithConfig(ctx context.Context, cfg Webhook
 		req.Header.Set(k, v)
 	}
 
-	client := &http.Client{Timeout: time.Duration(timeoutSec) * time.Second}
+	client := &http.Client{
+		Timeout: time.Duration(timeoutSec) * time.Second,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(reqCtx.Err(), context.DeadlineExceeded) {
