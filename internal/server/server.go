@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/app"
@@ -26,6 +27,7 @@ import (
 type Server struct {
 	inflightMu              sync.RWMutex
 	configMu                sync.RWMutex
+	backupBusy              atomic.Bool
 	Container               *app.Container
 	Config                  *config.Config
 	SyncService             *services.SyncService

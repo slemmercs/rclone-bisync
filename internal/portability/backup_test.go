@@ -148,3 +148,28 @@ func TestBackup_RejectsWrongPassphraseAndTamperedHeaderAAD(t *testing.T) {
 		t.Fatal("expected GCM AAD error for tampered header")
 	}
 }
+
+func TestDecryptAndExtract_RejectsExcessiveMemoryKiB(t *testing.T) {
+	hdr := Header{
+		FormatVersion: FormatVersion,
+		KDF:           "argon2id",
+		Time:          1,
+		MemoryKiB:     256 * 1024, // exceeds tightened 128 MiB cap
+		Threads:       1,
+		SaltB64:       "AAAAAAAAAAAAAAAAAAAAAA==",
+		NonceB64:      "AAAAAAAAAAAAAAAA",
+		CreatedAt:     "2026-12-23T00:00:00Z",
+	}
+	hdrBytes, _ := json.Marshal(hdr)
+	var archive bytes.Buffer
+	archive.WriteString(MagicPrefix)
+	var lenBuf [4]byte
+	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(hdrBytes)))
+	archive.Write(lenBuf[:])
+	archive.Write(hdrBytes)
+	archive.Write([]byte("ciphertext-placeholder"))
+
+	if _, _, err := DecryptAndExtract(archive.Bytes(), "correct-horse-battery-staple"); err == nil {
+		t.Fatal("expected error for memory_kib exceeding 128 MiB cap")
+	}
+}

@@ -1,8 +1,8 @@
 package server
 
 import (
+	"context"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -10,6 +10,7 @@ import (
 	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/logger"
+	"github.com/slemmercs/rclone-bisync/internal/core/security"
 	"github.com/slemmercs/rclone-bisync/internal/portability"
 )
 
@@ -52,8 +53,14 @@ func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusServiceUnavailable, "server configuration unavailable")
 		return
 	}
+	if !s.backupBusy.CompareAndSwap(false, true) {
+		writeJSONError(w, http.StatusTooManyRequests, "another backup operation is already in progress")
+		return
+	}
+	defer s.backupBusy.Store(false)
+
 	var req backupExportRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+	if err := decodeJSONBodyWithLimit(w, r, 4096, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid request payload")
 		return
 	}
@@ -61,7 +68,7 @@ func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 	archive, manifest, err := portability.Export(s.backupOptions(cfg), req.Passphrase)
 	if err != nil {
 		safeErr := logger.RedactString(err.Error())
-		s.recordBackupAudit(audit.ActionBackupExported, map[string]any{"result": "error", "error": safeErr})
+		s.recordBackupAudit(r.Context(), audit.ActionBackupExported, map[string]any{"result": "error", "error": safeErr})
 		writeJSONError(w, http.StatusBadRequest, safeErr)
 		return
 	}
@@ -70,7 +77,7 @@ func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
 	for _, f := range manifest.Files {
 		fileNames = append(fileNames, f.Name)
 	}
-	s.recordBackupAudit(audit.ActionBackupExported, map[string]any{
+	s.recordBackupAudit(r.Context(), audit.ActionBackupExported, map[string]any{
 		"result":     "success",
 		"file_count": len(fileNames),
 		"files":      fileNames,
@@ -92,9 +99,15 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusServiceUnavailable, "server configuration unavailable")
 		return
 	}
+	if !s.backupBusy.CompareAndSwap(false, true) {
+		writeJSONError(w, http.StatusTooManyRequests, "another backup operation is already in progress")
+		return
+	}
+	defer s.backupBusy.Store(false)
+
 	var req backupRestoreRequest
 	// Cap JSON body slightly above MaxArchiveBytes base64 overhead.
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, int64(portability.MaxArchiveBytes)*4/3+4096)).Decode(&req); err != nil {
+	if err := decodeJSONBodyWithLimit(w, r, int64(portability.MaxArchiveBytes)*4/3+4096, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid or oversized restore payload")
 		return
 	}
@@ -111,12 +124,12 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	res, err := portability.Restore(archiveBytes, req.Passphrase, s.backupOptions(cfg))
 	if err != nil {
 		safeErr := logger.RedactString(err.Error())
-		s.recordBackupAudit(audit.ActionBackupRestored, map[string]any{"result": "error", "error": safeErr})
+		s.recordBackupAudit(r.Context(), audit.ActionBackupRestored, map[string]any{"result": "error", "error": safeErr})
 		writeJSONError(w, http.StatusBadRequest, safeErr)
 		return
 	}
 
-	s.recordBackupAudit(audit.ActionBackupRestored, map[string]any{
+	s.recordBackupAudit(r.Context(), audit.ActionBackupRestored, map[string]any{
 		"result":         "success",
 		"restored_files": res.RestoredFiles,
 		"snapshot_dir":   res.SnapshotDir,
@@ -124,9 +137,10 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-func (s *Server) recordBackupAudit(action audit.Action, details map[string]any) {
+func (s *Server) recordBackupAudit(ctx context.Context, action audit.Action, details map[string]any) {
 	if s.AuditService == nil {
 		return
 	}
-	_, _ = s.AuditService.RecordEvent("dashboard", action, "system:backup", details)
+	actor := security.ActorFromContext(ctx, "dashboard")
+	_, _ = s.AuditService.RecordEvent("system:backup", action, actor, details)
 }

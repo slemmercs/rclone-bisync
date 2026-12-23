@@ -416,6 +416,26 @@ func TestConfigEndpoints_AuditLoggingOnUpdate(t *testing.T) {
 	}
 }
 
+func TestConfigEndpoints_PersistErrorRedactsPath(t *testing.T) {
+	// Point EnvFilePath at an existing directory so persisting fails without leaking its path.
+	envDir := t.TempDir()
+	srv := NewServer(&config.Config{EnvFilePath: envDir}, nil, embed.FS{})
+
+	body := []byte(`{"global_defaults":{"max_delete":25}}`)
+	req := httptest.NewRequest(http.MethodPut, "/api/config", bytes.NewBuffer(body))
+	req.Header.Set("X-Dashboard-Request", "1")
+	req.Header.Set("Origin", "http://localhost:5572")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 Internal Server Error, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	if bytes.Contains(rec.Body.Bytes(), []byte(envDir)) {
+		t.Fatalf("response leaked host filesystem path %q: %s", envDir, rec.Body.String())
+	}
+}
+
 func TestConfigEndpoints_ServicePointerPropagationAndValidation_Race(t *testing.T) {
 	tmpDir := t.TempDir()
 	envPath := filepath.Join(tmpDir, "bisync.env")
