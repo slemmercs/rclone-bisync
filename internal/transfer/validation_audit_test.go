@@ -193,3 +193,61 @@ func TestNormalizeExcludeRules_TrimsWhitespace(t *testing.T) {
 		t.Fatalf("unexpected normalized excludes: %#v", got)
 	}
 }
+
+func TestValidatePathPolicy_ProtectedDirsAndAllowedRoots(t *testing.T) {
+	protected := []string{"/config/rclone", "/config/bisync-hub"}
+
+	t.Run("protected dir equal/inside/contains rejected", func(t *testing.T) {
+		blocked := []struct {
+			name string
+			src  string
+			dst  string
+		}{
+			{"equal src", "/config/rclone", "gdrive:backup"},
+			{"equal dst", "gdrive:backup", "/config/bisync-hub"},
+			{"inside src", "/config/rclone/sub", "gdrive:backup"},
+			{"contains parent src", "/config", "gdrive:backup"},
+			{"contains root dst", "/", "gdrive:backup"},
+		}
+		for _, tc := range blocked {
+			t.Run(tc.name, func(t *testing.T) {
+				req := models.TransferRequest{Operation: models.TransferOpCopy, SrcFs: tc.src, DstFs: tc.dst}
+				if err := ValidatePathPolicy(req, protected, nil); err == nil {
+					t.Fatalf("expected %s to be blocked, got nil", tc.name)
+				}
+			})
+		}
+	})
+
+	t.Run("sibling prefix and unrelated dirs allowed when roots empty", func(t *testing.T) {
+		allowed := []models.TransferRequest{
+			{Operation: models.TransferOpCopy, SrcFs: "/config/rclone-data", DstFs: "gdrive:backup"},
+			{Operation: models.TransferOpCopy, SrcFs: "/data/photos", DstFs: "/mnt/archive"},
+			{Operation: models.TransferOpCopy, SrcFs: "gdrive:a", DstFs: "s3:b"},
+		}
+		for _, req := range allowed {
+			if err := ValidatePathPolicy(req, protected, nil); err != nil {
+				t.Fatalf("expected %+v to be allowed with empty roots, got %v", req, err)
+			}
+		}
+	})
+
+	t.Run("allowed local roots enforced when configured", func(t *testing.T) {
+		roots := []string{"/data"}
+		if err := ValidatePathPolicy(models.TransferRequest{Operation: models.TransferOpCopy, SrcFs: "/data", DstFs: "gdrive:b"}, protected, roots); err != nil {
+			t.Fatalf("expected /data exact match allowed, got %v", err)
+		}
+		if err := ValidatePathPolicy(models.TransferRequest{Operation: models.TransferOpCopy, SrcFs: "/data/photos", DstFs: "gdrive:b"}, protected, roots); err != nil {
+			t.Fatalf("expected /data/photos allowed, got %v", err)
+		}
+		if err := ValidatePathPolicy(models.TransferRequest{Operation: models.TransferOpCopy, SrcFs: "/etc", DstFs: "gdrive:b"}, protected, roots); err == nil {
+			t.Fatal("expected /etc rejected outside ALLOWED_LOCAL_ROOTS")
+		}
+		if err := ValidatePathPolicy(models.TransferRequest{Operation: models.TransferOpCopy, SrcFs: "/", DstFs: "gdrive:b"}, protected, roots); err == nil {
+			t.Fatal("expected / rejected (ancestor of root)")
+		}
+		if err := ValidatePathPolicy(models.TransferRequest{Operation: models.TransferOpCopy, SrcFs: "/data-other", DstFs: "gdrive:b"}, protected, roots); err == nil {
+			t.Fatal("expected sibling prefix /data-other rejected")
+		}
+	})
+}

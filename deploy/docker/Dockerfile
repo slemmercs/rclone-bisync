@@ -82,6 +82,7 @@ ENV PUID=1000 \
     HOME=/config/bisync-hub \
     XDG_CONFIG_HOME=/config \
     RCLONE_CONFIG=/config/rclone/rclone.conf \
+    ALLOWED_LOCAL_ROOTS=/data \
     BISYNC_HEADLESS=true \
     START_RCLONE_RCD=true \
     RC_HOST=127.0.0.1 \

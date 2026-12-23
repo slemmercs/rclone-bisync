@@ -28,6 +28,11 @@ services:
       BISYNC_BOOTSTRAP_BACKUP: "${BISYNC_BOOTSTRAP_BACKUP:-}"
       BISYNC_BOOTSTRAP_PASSPHRASE_FILE: "${BISYNC_BOOTSTRAP_PASSPHRASE_FILE:-}"
 
+      # Synced local data directory confinement (defaults to /data in the image).
+      # Override with a comma-separated list when mounting extra NAS paths:
+      # ALLOWED_LOCAL_ROOTS: "/data,/mnt/media"
+      # ALLOWED_LOCAL_ROOTS: "${ALLOWED_LOCAL_ROOTS:-/data}"
+
       # Dashboard listener (bind to host loopback by default via ports below).
       DASHBOARD_HOST: "0.0.0.0"
       DASHBOARD_PORT: "8080"

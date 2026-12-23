@@ -107,11 +107,13 @@ func (c *Container) initProfilesSubsystem(cfg *config.Config) {
 			}
 			c.mu.Lock()
 			c.TransferOrchestrator = transfer.NewOrchestrator(transfer.Config{
-				Store:     store,
-				RC:        transfer.NewHTTPTransferRC(c.Client),
-				PathLocks: c.PathLocks,
-				Profiles:  containerProfileInspector{svc: c.ProfileService},
-				Audit:     auditFn,
+				Store:             store,
+				RC:                transfer.NewHTTPTransferRC(c.Client),
+				PathLocks:         c.PathLocks,
+				Profiles:          containerProfileInspector{svc: c.ProfileService},
+				Audit:             auditFn,
+				ProtectedDirs:     pathguard.ProtectedDirsFromConfig(cfg.RcloneConfigFile, cfg.AuditDBPath, cfg.ProfilesFile, cfg.SecretsFile),
+				AllowedLocalRoots: cfg.AllowedLocalRoots,
 			})
 			c.mu.Unlock()
 		}

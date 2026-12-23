@@ -18,45 +18,36 @@ const DefaultDeferralTimeout = 24 * time.Hour
 
 var ErrDryRunRequired = errors.New("dry-run confirmation token is required for this operation")
 
-type ProfileSnapshot struct {
-	ID        string
-	Name      string
-	LocalPath string
-	State     string
-}
-
-type ProfileInspector interface {
-	ListProfileSnapshots() []ProfileSnapshot
-}
-
-type AuditRecorder func(action audit.Action, actor string, details map[string]any)
-
 type Config struct {
-	Store           *Store
-	RC              RCClient
-	PathLocks       *pathguard.PathLockManager
-	Profiles        ProfileInspector
-	Audit           AuditRecorder
-	DeferralTimeout time.Duration
-	TokenTTL        time.Duration
-	JobRetention    time.Duration
-	PollInterval    time.Duration
-	DryRunTimeout   time.Duration
-	Now             func() time.Time
+	Store             *Store
+	RC                RCClient
+	PathLocks         *pathguard.PathLockManager
+	Profiles          ProfileInspector
+	Audit             AuditRecorder
+	ProtectedDirs     []string
+	AllowedLocalRoots []string
+	DeferralTimeout   time.Duration
+	TokenTTL          time.Duration
+	JobRetention      time.Duration
+	PollInterval      time.Duration
+	DryRunTimeout     time.Duration
+	Now               func() time.Time
 }
 
 type Orchestrator struct {
-	store           *Store
-	rc              RCClient
-	locks           *pathguard.PathLockManager
-	profiles        ProfileInspector
-	auditFn         AuditRecorder
-	deferralTimeout time.Duration
-	tokenTTL        time.Duration
-	jobRetention    time.Duration
-	pollInterval    time.Duration
-	dryRunTimeout   time.Duration
-	nowFn           func() time.Time
+	store             *Store
+	rc                RCClient
+	locks             *pathguard.PathLockManager
+	profiles          ProfileInspector
+	auditFn           AuditRecorder
+	protectedDirs     []string
+	allowedLocalRoots []string
+	deferralTimeout   time.Duration
+	tokenTTL          time.Duration
+	jobRetention      time.Duration
+	pollInterval      time.Duration
+	dryRunTimeout     time.Duration
+	nowFn             func() time.Time
 
 	mu         sync.Mutex
 	cancels    map[string]context.CancelFunc
@@ -91,26 +82,36 @@ func NewOrchestrator(cfg Config) *Orchestrator {
 	}
 	lifeCtx, lifeCancel := context.WithCancel(context.Background())
 	return &Orchestrator{
-		store:           cfg.Store,
-		rc:              cfg.RC,
-		locks:           locks,
-		profiles:        cfg.Profiles,
-		auditFn:         cfg.Audit,
-		deferralTimeout: cfg.DeferralTimeout,
-		tokenTTL:        cfg.TokenTTL,
-		jobRetention:    cfg.JobRetention,
-		pollInterval:    cfg.PollInterval,
-		dryRunTimeout:   cfg.DryRunTimeout,
-		nowFn:           cfg.Now,
-		cancels:         make(map[string]context.CancelFunc),
-		heldRel:         make(map[string]func()),
-		lifeCtx:         lifeCtx,
-		lifeCancel:      lifeCancel,
+		store:             cfg.Store,
+		rc:                cfg.RC,
+		locks:             locks,
+		profiles:          cfg.Profiles,
+		auditFn:           cfg.Audit,
+		protectedDirs:     append([]string(nil), cfg.ProtectedDirs...),
+		allowedLocalRoots: append([]string(nil), cfg.AllowedLocalRoots...),
+		deferralTimeout:   cfg.DeferralTimeout,
+		tokenTTL:          cfg.TokenTTL,
+		jobRetention:      cfg.JobRetention,
+		pollInterval:      cfg.PollInterval,
+		dryRunTimeout:     cfg.DryRunTimeout,
+		nowFn:             cfg.Now,
+		cancels:           make(map[string]context.CancelFunc),
+		heldRel:           make(map[string]func()),
+		lifeCtx:           lifeCtx,
+		lifeCancel:        lifeCancel,
 	}
 }
 
-func (o *Orchestrator) DryRun(ctx context.Context, req models.TransferRequest) (*models.TransferDryRunPreview, error) {
+// validateAndCheckPolicy runs request validation and path policy checks.
+func (o *Orchestrator) validateAndCheckPolicy(req models.TransferRequest) error {
 	if err := ValidateRequest(req); err != nil {
+		return err
+	}
+	return ValidatePathPolicy(req, o.protectedDirs, o.allowedLocalRoots)
+}
+
+func (o *Orchestrator) DryRun(ctx context.Context, req models.TransferRequest) (*models.TransferDryRunPreview, error) {
+	if err := o.validateAndCheckPolicy(req); err != nil {
 		return nil, err
 	}
 	id, err := newJobID("dry")
@@ -183,7 +184,7 @@ func (o *Orchestrator) DryRun(ctx context.Context, req models.TransferRequest) (
 }
 
 func (o *Orchestrator) Submit(ctx context.Context, req models.TransferRequest) (*models.TransferJob, error) {
-	if err := ValidateRequest(req); err != nil {
+	if err := o.validateAndCheckPolicy(req); err != nil {
 		return nil, err
 	}
 	now := o.nowFn().UTC()

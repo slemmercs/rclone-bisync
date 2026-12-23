@@ -96,6 +96,12 @@ type Config struct {
 	Features map[string]bool
 
 	TrustedProxies []string
+
+	// AllowedLocalRoots restricts local filesystem access for ad-hoc transfers
+	// and explorer operations when non-empty (parsed from ALLOWED_LOCAL_ROOTS).
+	// Unset/empty leaves bare-metal installs unrestricted outside protected
+	// control-plane directories; Docker defaults this to /data.
+	AllowedLocalRoots []string
 }
 
 // Clone returns a deep copy of the Config struct, ensuring slice and map fields are isolated.
@@ -116,6 +122,10 @@ func (c *Config) Clone() *Config {
 	if c.TrustedProxies != nil {
 		cp.TrustedProxies = make([]string, len(c.TrustedProxies))
 		copy(cp.TrustedProxies, c.TrustedProxies)
+	}
+	if c.AllowedLocalRoots != nil {
+		cp.AllowedLocalRoots = make([]string, len(c.AllowedLocalRoots))
+		copy(cp.AllowedLocalRoots, c.AllowedLocalRoots)
 	}
 	if c.Features != nil {
 		cp.Features = make(map[string]bool, len(c.Features))
@@ -319,7 +329,8 @@ func LoadConfig(searchDirs ...string) (*Config, error) {
 
 		Features: features,
 
-		TrustedProxies: parseCommaList(getEnv("TRUSTED_PROXIES", os.Getenv("TRUSTED_PROXY_SUBNETS"))),
+		TrustedProxies:    parseCommaList(getEnv("TRUSTED_PROXIES", os.Getenv("TRUSTED_PROXY_SUBNETS"))),
+		AllowedLocalRoots: parseCommaList(getEnv("ALLOWED_LOCAL_ROOTS", "")),
 	}
 
 	return cfg, nil

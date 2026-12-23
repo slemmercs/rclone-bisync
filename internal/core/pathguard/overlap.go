@@ -4,6 +4,7 @@
 package pathguard
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -186,4 +187,76 @@ func FindFirstOverlap(target string, roots []ProfileRoot) (*OverlapResult, bool)
 		return nil, false
 	}
 	return &overlaps[0], true
+}
+
+// ProtectedDirsFromConfig collects, normalizes, and deduplicates control-plane
+// parent directories from runtime configuration paths. Empty paths are skipped
+// before calling filepath.Dir; when rcloneConfigFile is empty, ~/.config/rclone
+// is included as the default rclone config directory when os.UserHomeDir succeeds.
+func ProtectedDirsFromConfig(rcloneConfigFile, auditDBPath, profilesFile, secretsFile string) []string {
+	var candidates []string
+	if s := strings.TrimSpace(rcloneConfigFile); s != "" {
+		candidates = append(candidates, filepath.Dir(s))
+	} else if home, err := os.UserHomeDir(); err == nil && home != "" {
+		candidates = append(candidates, filepath.Join(home, ".config", "rclone"))
+	}
+	for _, raw := range []string{auditDBPath, profilesFile, secretsFile} {
+		if s := strings.TrimSpace(raw); s != "" {
+			candidates = append(candidates, filepath.Dir(s))
+		}
+	}
+
+	seen := make(map[string]struct{}, len(candidates))
+	out := make([]string, 0, len(candidates))
+	for _, dir := range candidates {
+		norm, err := NormalizePath(dir)
+		if err != nil || norm == "" {
+			continue
+		}
+		if _, exists := seen[norm]; exists {
+			continue
+		}
+		seen[norm] = struct{}{}
+		out = append(out, norm)
+	}
+	return out
+}
+
+// ValidateLocalPathPolicy enforces control-plane directory protection and
+// optional allowed-local-root confinement for local filesystem paths.
+// Remote specs (where IsLocalFs returns false) are always allowed.
+func ValidateLocalPathPolicy(target string, protectedDirs, allowedRoots []string) error {
+	if !IsLocalFs(target) {
+		return nil
+	}
+	normTarget, err := NormalizePath(target)
+	if err != nil || normTarget == "" {
+		return fmt.Errorf("invalid local path %q", target)
+	}
+
+	for _, dir := range protectedDirs {
+		normDir, err := NormalizePath(dir)
+		if err != nil || normDir == "" {
+			continue
+		}
+		if rel, overlap := relationNormalized(normTarget, normDir); overlap {
+			return fmt.Errorf("local path %q overlaps protected control-plane directory (%s)", target, rel)
+		}
+	}
+
+	hasConfiguredRoot := false
+	for _, root := range allowedRoots {
+		normRoot, err := NormalizePath(root)
+		if err != nil || normRoot == "" {
+			continue
+		}
+		hasConfiguredRoot = true
+		if rel, overlap := relationNormalized(normTarget, normRoot); overlap && (rel == RelationEqual || rel == RelationInside) {
+			return nil
+		}
+	}
+	if hasConfiguredRoot {
+		return fmt.Errorf("local path %q is outside ALLOWED_LOCAL_ROOTS", target)
+	}
+	return nil
 }

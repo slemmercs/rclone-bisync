@@ -11,9 +11,24 @@ import (
 	"strings"
 	"time"
 
+	"github.com/slemmercs/rclone-bisync/internal/audit"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
+	"github.com/slemmercs/rclone-bisync/internal/core/pathguard"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 )
+
+type ProfileSnapshot struct {
+	ID        string
+	Name      string
+	LocalPath string
+	State     string
+}
+
+type ProfileInspector interface {
+	ListProfileSnapshots() []ProfileSnapshot
+}
+
+type AuditRecorder func(action audit.Action, actor string, details map[string]any)
 
 // DefaultDryRunTokenTTL is the lifetime of a single-use dry-run confirmation token.
 const DefaultDryRunTokenTTL = 15 * time.Minute
@@ -100,6 +115,18 @@ func ValidateRequest(req models.TransferRequest) error {
 		if strings.TrimSpace(rule) == "" || strings.ContainsAny(rule, "\r\n\x00") {
 			return fmt.Errorf("exclude rules must be non-empty and must not contain control characters")
 		}
+	}
+	return nil
+}
+
+// ValidatePathPolicy enforces protected control-plane directory rejection and
+// optional allowed-local-root confinement on local src_fs and dst_fs values.
+func ValidatePathPolicy(req models.TransferRequest, protectedDirs, allowedRoots []string) error {
+	if err := pathguard.ValidateLocalPathPolicy(req.SrcFs, protectedDirs, allowedRoots); err != nil {
+		return fmt.Errorf("src_fs rejected: %w", err)
+	}
+	if err := pathguard.ValidateLocalPathPolicy(req.DstFs, protectedDirs, allowedRoots); err != nil {
+		return fmt.Errorf("dst_fs rejected: %w", err)
 	}
 	return nil
 }
