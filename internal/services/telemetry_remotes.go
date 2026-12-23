@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/models"
@@ -53,10 +54,41 @@ func (t *TelemetryService) GetRemotesSummaryCached(ctx context.Context, forceRef
 	cryptOverlayMap := make(map[string]string)
 	hasherOverlayMap := make(map[string]string)
 
-	for _, r := range remotes {
-		cleanName := strings.TrimRight(r, ":")
-		cfg := t.Client.GetRemoteConfig(ctx, cleanName)
-		about := t.Client.GetRemoteAbout(ctx, cleanName)
+	type remoteProbe struct {
+		cleanName string
+		cfg       map[string]interface{}
+		fsinfo    map[string]interface{}
+		quota     QuotaCacheEntry
+	}
+	probes := make([]remoteProbe, len(remotes))
+	sem := make(chan struct{}, quotaMaxConcurrency)
+	var wg sync.WaitGroup
+	for i, r := range remotes {
+		wg.Add(1)
+		go func(idx int, rawName string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			cleanName := strings.TrimRight(rawName, ":")
+			cfg := t.Client.GetRemoteConfig(ctx, cleanName)
+			fsinfo := t.Client.GetRemoteFsInfo(ctx, cleanName)
+			quota := t.fetchRemoteQuota(ctx, cleanName, fsinfo, forceRefresh)
+			probes[idx] = remoteProbe{
+				cleanName: cleanName,
+				cfg:       cfg,
+				fsinfo:    fsinfo,
+				quota:     quota,
+			}
+		}(i, r)
+	}
+	wg.Wait()
+
+	for _, p := range probes {
+		cleanName := p.cleanName
+		cfg := p.cfg
+		fsinfo := p.fsinfo
+		about := p.quota.About
 
 		rtype := "unknown"
 		underlyingPath := ""
@@ -76,7 +108,7 @@ func (t *TelemetryService) GetRemotesSummaryCached(ctx context.Context, forceRef
 
 		isActive := (cleanName == activeRemote)
 
-		if about != nil {
+		if about != nil && p.quota.Status == "ok" {
 			if total, ok := about["total"].(float64); ok {
 				totalCap += int64(total)
 			}
@@ -93,7 +125,6 @@ func (t *TelemetryService) GetRemotesSummaryCached(ctx context.Context, forceRef
 		}
 
 		canPublicLink := false
-		fsinfo := t.Client.GetRemoteFsInfo(ctx, cleanName)
 		if fsinfo != nil {
 			if feat, ok := fsinfo["Features"].(map[string]interface{}); ok {
 				if pl, ok := feat["PublicLink"].(bool); ok {
@@ -125,7 +156,16 @@ func (t *TelemetryService) GetRemotesSummaryCached(ctx context.Context, forceRef
 			"type_label":       typeLabel,
 			"is_active_target": isActive,
 			"about":            about,
+			"quota_status":     p.quota.Status,
+			"quota_stale":      p.quota.Stale,
+			"supports_about":   p.quota.AboutReady,
 			"can_public_link":  canPublicLink,
+		}
+		if p.quota.Error != "" {
+			item["quota_error"] = p.quota.Error
+		}
+		if !p.quota.UpdatedAt.IsZero() {
+			item["quota_updated_at"] = p.quota.UpdatedAt.UTC().Format(time.RFC3339)
 		}
 		if underlyingRemote != "" {
 			item["underlying_remote"] = underlyingRemote
@@ -187,6 +227,7 @@ func (t *TelemetryService) FlushRemotesCache() {
 	t.lockMu.Lock()
 	defer t.lockMu.Unlock()
 	t.remotesCache = RemotesCacheItem{}
+	t.quotaCache = make(map[string]QuotaCacheEntry)
 }
 
 // isProviderPublicLinkSupported determines whether a provider type natively supports public sharing links.

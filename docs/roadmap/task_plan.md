@@ -17,9 +17,9 @@ Implement Wave 2 (`#136` → `#192` → `#138` → `#102` Part A → `#191` full
   - **Scope**: `internal/server/handlers_onboarding.go`, `internal/server/handlers_onboarding_test.go`, `internal/server/routes.go`, `dashboard/frontend/src/components/profiles/ProfileOnboardingStepper.vue`, `ProfileOnboardingStepper.test.ts`, `ProfileManagerModal.vue`, `ProfileListTab.vue`
   - **Verification**: `go test -count=1 ./internal/server/... -run TestOnboarding && cd dashboard/frontend && npx vitest run src/components/profiles/ProfileOnboardingStepper.test.ts` (Passed)
 
-- [ ] Task 4: `#102` (Part A) — Read-Only Remote Quota Visualization
-  - **Scope**: `internal/services/telemetry_remotes.go` (+ cohesive cache helper if needed), `internal/core/client/remotes.go`, `RemoteCard.vue` / `ViewRemotes.vue`, unit tests
-  - **Verification**: `go test -count=1 -race ./internal/services/... -run TestQuota` and Vitest tests for `RemoteCard.vue`
+- [x] Task 4: `#102` (Part A) — Read-Only Remote Quota Visualization
+  - **Scope**: `internal/services/telemetry_remotes.go`, `internal/services/telemetry_quota.go`, `internal/services/telemetry_quota_test.go`, `internal/services/telemetry_service.go`, `internal/core/client/remotes.go`, `dashboard/frontend/src/components/remotes/RemoteCard.vue`, `dashboard/frontend/src/components/remotes/RemoteCard.test.ts`
+  - **Verification**: `go test -count=1 -race ./internal/services/... -run TestQuota && cd dashboard/frontend && npx vitest run src/components/remotes/RemoteCard.test.ts` (Passed)
 
 - [ ] Task 5: `#191` (Full) — MCP Protocol Compliance, Schema Integrity & Sandbox Smoke Test
   - **Scope**: `internal/mcp/protocol_test.go`, `cmd/mcpsmoke/main.go`, `scripts/run-sandbox.sh`
@@ -31,5 +31,6 @@ Implement Wave 2 (`#136` → `#192` → `#138` → `#102` Part A → `#191` full
 
 ## Status Updates
 
+- 2026-12-23: Completed Task 4 (`#102` Part A). Added capability-gated, TTL-cached, singleflight quota lookups with bounded concurrency and updated `RemoteCard.vue` read-only quota states + tests. Next: Task 5 (`#191`).
 - 2026-12-23: Completed Task 3 (`#138`). Added onboarding preflight/mkdir/seed-canaries handlers, `ProfileOnboardingStepper.vue`, modal wiring, Go tests, and Vitest tests. Next: Task 4 (`#102` Part A).
 - 2026-12-23: Replaced completed Dec 20 plan with Wave 2 plan (`#136` and `#192` already committed as `e997c9a` and `1a45cc1`). Starting Task 3 (`#138`).

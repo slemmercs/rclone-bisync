@@ -42,6 +42,8 @@ type TelemetryService struct {
 	fileCache       map[string]FileCacheItem
 	liveHealthCache LiveHealthCache
 	remotesCache    RemotesCacheItem
+	quotaCache      map[string]QuotaCacheEntry
+	quotaInflight   map[string]*quotaFlight
 	lastHealthyTime time.Time
 	gracePeriod     time.Duration
 }
@@ -49,10 +51,12 @@ type TelemetryService struct {
 // NewTelemetryService creates a new TelemetryService instance.
 func NewTelemetryService(cfg *config.Config, rcClient *client.RcloneClient) *TelemetryService {
 	return &TelemetryService{
-		Config:      cfg,
-		Client:      rcClient,
-		fileCache:   make(map[string]FileCacheItem),
-		gracePeriod: 15 * time.Second,
+		Config:        cfg,
+		Client:        rcClient,
+		fileCache:     make(map[string]FileCacheItem),
+		quotaCache:    make(map[string]QuotaCacheEntry),
+		quotaInflight: make(map[string]*quotaFlight),
+		gracePeriod:   15 * time.Second,
 	}
 }
 
