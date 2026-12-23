@@ -259,6 +259,60 @@ func TestWriteTools_TriggerSyncDiagnostics(t *testing.T) {
 	}
 }
 
+func TestWriteTools_TriggerSyncIgnoresOtherProfileReviewSession(t *testing.T) {
+	tempDir := t.TempDir()
+	store, err := profiles.NewStore(filepath.Join(tempDir, "profiles.json"), filepath.Join(tempDir, "history.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	activeReviewFile := filepath.Join(tempDir, "active_review.json")
+	cfg := &config.Config{ActiveReviewFile: activeReviewFile}
+
+	sess := review.NewSession("TOO_MANY_DELETES", "other profile review", []models.DeletionCandidate{
+		{ID: "del-other", Path: "other.txt", Source: models.SideLocal},
+	}, nil)
+	sess.ProfileID = "prof-other"
+	if err := review.SaveActiveSession(activeReviewFile, sess); err != nil {
+		t.Fatal(err)
+	}
+
+	executor := func(ctx context.Context, p *profiles.Profile, opts profiles.SyncOptions) error {
+		return fmt.Errorf("profile %s: sync execution failed [NO_LISTINGS]", p.ID)
+	}
+	scheduler := profiles.NewScheduler(store, executor)
+	profSvc := profiles.NewService(store, nil, scheduler)
+	reviewSvc := services.NewReviewService(cfg, nil)
+
+	_ = store.Save(&profiles.Profile{
+		ID:        "prof-backup",
+		Name:      "Backup Profile",
+		LocalPath: tempDir,
+		Remote:    "local",
+		Enabled:   true,
+	}, "test")
+	ctx := context.Background()
+	_ = scheduler.Start(ctx)
+	defer scheduler.Stop()
+
+	srv, err := NewServer(&app.Container{ProfileService: profSvc, ReviewService: reviewSvc}, ServerConfig{Version: "v1.0.0-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := srv.handleTriggerSync(ctx, mcp.CallToolRequest{
+		Params: mcp.CallToolParams{Arguments: map[string]any{"profile_id": "prof-backup", "dry_run": true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.IsError {
+		t.Fatal("expected error result from failed sync")
+	}
+	errText := res.Content[0].(mcp.TextContent).Text
+	if strings.Contains(errText, "Review Barrier Active") {
+		t.Fatalf("expected unrelated profile review session to NOT be appended, got: %s", errText)
+	}
+}
+
 func TestWriteTools_DedupeConfirmation(t *testing.T) {
 	srv, err := NewServer(nil, ServerConfig{Version: "v1.0.0-test"})
 	if err != nil {
