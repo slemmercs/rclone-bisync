@@ -1,0 +1,127 @@
+package server
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/slemmercs/rclone-bisync/internal/audit"
+	"github.com/slemmercs/rclone-bisync/internal/portability"
+)
+
+type backupExportRequest struct {
+	Passphrase string `json:"passphrase"`
+}
+
+type backupRestoreRequest struct {
+	Passphrase string `json:"passphrase"`
+	ArchiveB64 string `json:"archive_b64"`
+}
+
+func (s *Server) backupOptions() portability.BackupOptions {
+	cfg := s.Config
+	files := map[string]string{}
+	if cfg != nil {
+		if cfg.ProfilesFile != "" {
+			files["profiles.json"] = cfg.ProfilesFile
+		}
+		if cfg.EnvFilePath != "" {
+			files["bisync.env"] = cfg.EnvFilePath
+		}
+		if cfg.SecretsFile != "" {
+			files["rc-secrets.env"] = cfg.SecretsFile
+		}
+		if cfg.AuditDBPath != "" {
+			files["audit.db"] = cfg.AuditDBPath
+		}
+		return portability.BackupOptions{
+			BaseDir: cfg.BaseDir,
+			Files:   files,
+		}
+	}
+	return portability.BackupOptions{}
+}
+
+// handleBackupExport streams a single encrypted .bhub backup archive containing config, secrets, and audit ledger.
+func (s *Server) handleBackupExport(w http.ResponseWriter, r *http.Request) {
+	if s.Config == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "server configuration unavailable"})
+		return
+	}
+	var req backupExportRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request payload"})
+		return
+	}
+
+	archive, manifest, err := portability.Export(s.backupOptions(), req.Passphrase)
+	if err != nil {
+		s.recordBackupAudit(audit.ActionBackupExported, map[string]any{"result": "error", "error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	fileNames := make([]string, 0, len(manifest.Files))
+	for _, f := range manifest.Files {
+		fileNames = append(fileNames, f.Name)
+	}
+	s.recordBackupAudit(audit.ActionBackupExported, map[string]any{
+		"result":     "success",
+		"file_count": len(fileNames),
+		"files":      fileNames,
+		"bytes":      len(archive),
+	})
+
+	filename := fmt.Sprintf("bisync-backup-%s.bhub", time.Now().UTC().Format("20060102T150405Z"))
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(archive)
+}
+
+// handleBackupRestore decrypts, verifies, snapshots existing files (0600), and atomically restores an archive.
+func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
+	if s.Config == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "server configuration unavailable"})
+		return
+	}
+	var req backupRestoreRequest
+	// Cap JSON body slightly above MaxArchiveBytes base64 overhead.
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, int64(portability.MaxArchiveBytes)*4/3+4096)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid or oversized restore payload"})
+		return
+	}
+	if req.ArchiveB64 == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "archive_b64 is required"})
+		return
+	}
+	archiveBytes, err := base64.StdEncoding.DecodeString(req.ArchiveB64)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid base64 archive payload"})
+		return
+	}
+
+	res, err := portability.Restore(archiveBytes, req.Passphrase, s.backupOptions())
+	if err != nil {
+		s.recordBackupAudit(audit.ActionBackupRestored, map[string]any{"result": "error", "error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	s.recordBackupAudit(audit.ActionBackupRestored, map[string]any{
+		"result":         "success",
+		"restored_files": res.RestoredFiles,
+		"snapshot_dir":   res.SnapshotDir,
+	})
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) recordBackupAudit(action audit.Action, details map[string]any) {
+	if s.AuditService == nil {
+		return
+	}
+	s.AuditService.RecordEvent("dashboard", action, "system:backup", details)
+}

@@ -57,6 +57,10 @@ func (s *Server) routes() {
 	s.Mux.HandleFunc("GET /api/audit/export", s.handleAuditExport)
 	s.Mux.HandleFunc("POST /api/audit/reset", s.handleAuditReset)
 
+	// Encrypted Backup & Restore Endpoints (#145)
+	s.Mux.HandleFunc("POST /api/backup/export", s.handleBackupExport)
+	s.Mux.HandleFunc("POST /api/backup/restore", s.handleBackupRestore)
+
 	// Profile Manager Endpoints
 	s.Mux.HandleFunc("GET /api/profiles", s.handleListProfiles)
 	s.Mux.HandleFunc("POST /api/profiles", s.handleCreateProfile)

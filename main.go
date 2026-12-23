@@ -137,6 +137,28 @@ func main() {
 			runMigrateEnv(*envPath, *templatePath, *dryRun)
 			return
 
+		case "backup":
+			bkpCmd := flag.NewFlagSet("backup", flag.ExitOnError)
+			outPath := bkpCmd.String("output", "bisync-backup.bhub", "Output encrypted backup file path")
+			passFile := bkpCmd.String("passphrase-file", "", "Path to file containing backup passphrase (>=12 chars)")
+			bkpEnv := bkpCmd.String("env-file", "", "Path to custom bisync.env")
+			_ = bkpCmd.Parse(os.Args[2:])
+
+			runBackup(*outPath, *passFile, *bkpEnv)
+			return
+
+		case "restore":
+			rstCmd := flag.NewFlagSet("restore", flag.ExitOnError)
+			inPath := rstCmd.String("input", "", "Path to encrypted backup file (.bhub)")
+			passFile := rstCmd.String("passphrase-file", "", "Path to file containing backup passphrase")
+			rstEnv := rstCmd.String("env-file", "", "Path to custom bisync.env")
+			_ = rstCmd.Parse(os.Args[2:])
+			if *inPath == "" {
+				log.Fatalf("restore requires --input <path>")
+			}
+			runRestore(*inPath, *passFile, *rstEnv)
+			return
+
 		}
 	}
 
