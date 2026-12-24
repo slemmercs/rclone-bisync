@@ -452,3 +452,48 @@ func TestService_CreateAndClone_EmptyIDAutoGeneration(t *testing.T) {
 		t.Errorf("cloned ID %s should be distinct from parent %s", cloned.ID, created.ID)
 	}
 }
+
+func TestProfileService_EnqueueSync(t *testing.T) {
+	tmpDir := t.TempDir()
+	store, err := NewStore(filepath.Join(tmpDir, "p.json"), filepath.Join(tmpDir, "h.json"))
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+
+	// Nil scheduler returns an error cleanly.
+	noSched := NewService(store, nil, nil)
+	if err := noSched.EnqueueSync(context.Background(), "p1", false); err == nil {
+		t.Fatal("expected error when scheduler is nil")
+	}
+
+	done := make(chan SyncOptions, 1)
+	sched := NewScheduler(store, func(_ context.Context, _ *Profile, opts SyncOptions) error {
+		done <- opts
+		return nil
+	})
+	if err := sched.Start(context.Background()); err != nil {
+		t.Fatalf("sched.Start: %v", err)
+	}
+	defer sched.Stop()
+
+	svc := NewService(store, nil, sched)
+	p, err := svc.Create(context.Background(), &Profile{
+		ID:         "enqueue-test",
+		Name:       "Enqueue Test",
+		Remote:     "local",
+		RemotePath: filepath.Join(tmpDir, "dst"),
+		LocalPath:  filepath.Join(tmpDir, "src"),
+		Enabled:    true,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if err := svc.EnqueueSync(context.Background(), p.ID, true); err != nil {
+		t.Fatalf("EnqueueSync: %v", err)
+	}
+	got := <-done
+	if !got.Force {
+		t.Fatalf("expected Force=true forwarded, got %+v", got)
+	}
+}

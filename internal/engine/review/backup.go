@@ -115,12 +115,33 @@ func ResolveSafePath(root, relPath string) (string, error) {
 							return "", fmt.Errorf("symlink traversal escapes root: %q points to %q", relPath, realDest)
 						}
 					} else {
-						// Link target doesn't exist yet, evaluate parent
-						parent := filepath.Dir(curr)
-						if realParent, pErr := filepath.EvalSymlinks(parent); pErr == nil {
-							if realParent != realRoot && !strings.HasPrefix(realParent, realRootPrefix) {
-								return "", fmt.Errorf("symlink traversal escapes root: %q parent points to %q", relPath, realParent)
+						// Link target doesn't exist yet; resolve target and check nearest existing ancestor.
+						target, linkErr := os.Readlink(curr)
+						if linkErr != nil {
+							return "", fmt.Errorf("failed to read symlink %q: %w", relPath, linkErr)
+						}
+						if !filepath.IsAbs(target) {
+							target = filepath.Join(filepath.Dir(curr), target)
+						}
+						target = filepath.Clean(target)
+						ancestor := target
+						for {
+							if realAnc, aErr := filepath.EvalSymlinks(ancestor); aErr == nil {
+								relSuffix, sErr := filepath.Rel(ancestor, target)
+								if sErr != nil {
+									return "", fmt.Errorf("symlink traversal escapes root: %q points to %q", relPath, target)
+								}
+								resolved := filepath.Clean(filepath.Join(realAnc, relSuffix))
+								if resolved != realRoot && !strings.HasPrefix(resolved, realRootPrefix) {
+									return "", fmt.Errorf("symlink traversal escapes root: %q points to %q", relPath, resolved)
+								}
+								break
 							}
+							next := filepath.Dir(ancestor)
+							if next == ancestor {
+								return "", fmt.Errorf("symlink traversal escapes root: %q points to %q", relPath, target)
+							}
+							ancestor = next
 						}
 					}
 				}

@@ -563,3 +563,91 @@ func TestConfigEndpoints_ServicePointerPropagationAndValidation_Race(t *testing.
 			srv.Container.GetConfig().GlobalDefaults.MaxDelete, srv.currentConfig().GlobalDefaults.MaxDelete)
 	}
 }
+
+func TestConfigUpdateSections_NotificationsAndDaemon(t *testing.T) {
+	cfg := &config.Config{
+		WebhookURL:      "https://keep.example/hook",
+		WatchdogPingURL: "https://keep.example/ping",
+		WebhookURLs:     "discord://keep",
+		WebhookHeaders:  `{"X-Keep":"1"}`,
+	}
+	env := make(map[string]string)
+
+	// Nil patches are no-ops.
+	applyDaemonPatch(cfg, nil, env)
+	if err := applyNotificationsPatch(cfg, nil, env); err != nil {
+		t.Fatalf("nil notifications patch: %v", err)
+	}
+
+	applyDaemonPatch(cfg, &models.ConfigDaemonPatch{
+		JobPollInitialSleepSec:     models.Ptr(2.5),
+		JobPollMaxSleepSec:         models.Ptr(30.0),
+		JobPollBackoffMultiplier:   models.Ptr(1.5),
+		CheckStaleLocks:            models.Ptr(true),
+		RateLimitRetryAfterBackoff: models.Ptr(true),
+	}, env)
+	if cfg.JobPollInitialSleepSec != 2.5 || cfg.JobPollMaxSleepSec != 30 || cfg.JobPollBackoffMultiplier != 1.5 ||
+		!cfg.CheckStaleLocks || !cfg.RateLimitRetryAfterBackoff {
+		t.Fatalf("daemon patch not applied: %+v", cfg)
+	}
+
+	// Masked placeholders preserve existing secret values.
+	err := applyNotificationsPatch(cfg, &models.ConfigNotificationPatch{
+		WebhookURL:         models.Ptr("********"),
+		WatchdogPingURL:    models.Ptr("********"),
+		WebhookURLs:        models.Ptr("********"),
+		WebhookHeaders:     models.Ptr("********"),
+		WebhookTimeoutSec:  models.Ptr(120), // clamped to 30
+		WebhookMode:        models.Ptr(""),
+		WebhookTag:         models.Ptr("ops"),
+		WebhookFormat:      models.Ptr(""),
+		WebhookTemplate:    models.Ptr(`{"msg":"{{json .Message}}"}`),
+		WatchdogTimeoutSec: models.Ptr(15),
+	}, env)
+	if err != nil {
+		t.Fatalf("unexpected notifications patch error: %v", err)
+	}
+	if cfg.WebhookURL != "https://keep.example/hook" || cfg.WatchdogPingURL != "https://keep.example/ping" ||
+		cfg.WebhookURLs != "discord://keep" || cfg.WebhookHeaders != `{"X-Keep":"1"}` {
+		t.Fatalf("masked secrets were overwritten: url=%q ping=%q urls=%q headers=%q",
+			cfg.WebhookURL, cfg.WatchdogPingURL, cfg.WebhookURLs, cfg.WebhookHeaders)
+	}
+	if cfg.WebhookTimeoutSec != 30 || cfg.WebhookMode != "apprise" || cfg.WebhookFormat != "text" ||
+		cfg.WebhookTag != "ops" || cfg.WatchdogTimeoutSec != 15 {
+		t.Fatalf("unexpected normalized webhook fields: %+v", cfg)
+	}
+
+	// Empty strings clear URLs; valid values update them.
+	if err := applyNotificationsPatch(cfg, &models.ConfigNotificationPatch{
+		WebhookURL:      models.Ptr(""),
+		WatchdogPingURL: models.Ptr("https://ping.example/ok"),
+		WebhookURLs:     models.Ptr("ntfy://topic"),
+		WebhookHeaders:  models.Ptr(`{"Authorization":"Bearer tok"}`),
+		WebhookMode:     models.Ptr("custom"),
+		WebhookFormat:   models.Ptr("markdown"),
+	}, env); err != nil {
+		t.Fatalf("unexpected valid update error: %v", err)
+	}
+	if cfg.WebhookURL != "" || cfg.WatchdogPingURL != "https://ping.example/ok" ||
+		cfg.WebhookMode != "custom" || cfg.WebhookFormat != "markdown" {
+		t.Fatalf("unexpected updated fields: %+v", cfg)
+	}
+	if err := applyNotificationsPatch(cfg, &models.ConfigNotificationPatch{
+		WatchdogPingURL: models.Ptr(""),
+	}, env); err != nil || cfg.WatchdogPingURL != "" {
+		t.Fatalf("expected WatchdogPingURL cleared, got %q (err=%v)", cfg.WatchdogPingURL, err)
+	}
+
+	// Validation error branches.
+	badPatches := []models.ConfigNotificationPatch{
+		{WebhookMode: models.Ptr("sms")},
+		{WebhookFormat: models.Ptr("xml")},
+		{WebhookHeaders: models.Ptr("{not-json")},
+		{WebhookTemplate: models.Ptr("{{.Unclosed")},
+	}
+	for _, bp := range badPatches {
+		if err := applyNotificationsPatch(cfg, &bp, env); err == nil {
+			t.Fatalf("expected validation error for patch %+v", bp)
+		}
+	}
+}
