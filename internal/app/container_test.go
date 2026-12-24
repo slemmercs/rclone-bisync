@@ -411,3 +411,34 @@ func TestContainer_ConcurrentConfigReadWrite(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestContainerProfileInspector_ListProfileSnapshots(t *testing.T) {
+	// Nil service returns nil safely.
+	var emptyInspector containerProfileInspector
+	if got := emptyInspector.ListProfileSnapshots(); got != nil {
+		t.Fatalf("expected nil snapshots for nil service, got %+v", got)
+	}
+
+	tmpDir := t.TempDir()
+	store, err := profiles.NewStore(filepath.Join(tmpDir, "profiles.json"), filepath.Join(tmpDir, "history.json"))
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	svc := profiles.NewService(store, nil, nil)
+	if _, err := svc.Create(context.Background(), &profiles.Profile{
+		ID:         "snap-1",
+		Name:       "Snapshot One",
+		Remote:     "local",
+		RemotePath: filepath.Join(tmpDir, "dst"),
+		LocalPath:  filepath.Join(tmpDir, "src"),
+		Enabled:    true,
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	insp := containerProfileInspector{svc: svc}
+	snaps := insp.ListProfileSnapshots()
+	if len(snaps) != 1 || snaps[0].ID != "snap-1" || snaps[0].Name != "Snapshot One" {
+		t.Fatalf("unexpected snapshots: %+v", snaps)
+	}
+}

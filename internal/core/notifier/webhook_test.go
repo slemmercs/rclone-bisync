@@ -123,3 +123,18 @@ func TestSendWebhookEvent_ValidationAndSanitizedErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestValidateWebhookTemplate(t *testing.T) {
+	if err := ValidateWebhookTemplate(""); err != nil {
+		t.Fatalf("expected empty template valid, got %v", err)
+	}
+	if err := ValidateWebhookTemplate("   "); err != nil {
+		t.Fatalf("expected whitespace template valid, got %v", err)
+	}
+	if err := ValidateWebhookTemplate(`{"msg":"{{json .Message}}","event":"{{.Event}}"}`); err != nil {
+		t.Fatalf("expected valid template with json helper, got %v", err)
+	}
+	if err := ValidateWebhookTemplate(`{"msg":"{{.Unclosed`); err == nil {
+		t.Fatal("expected invalid template error")
+	}
+}

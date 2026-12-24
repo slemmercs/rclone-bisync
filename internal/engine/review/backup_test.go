@@ -603,3 +603,96 @@ func TestCopyLocalFile(t *testing.T) {
 		t.Fatalf("expected 'content', got %s", string(data))
 	}
 }
+
+func TestBackup_CheckFreeDiskSpace_AndEdgePaths(t *testing.T) {
+	// Zero or negative required bytes return nil immediately.
+	if err := CheckFreeDiskSpace(t.TempDir(), 0); err != nil {
+		t.Fatalf("expected nil for 0 bytes, got %v", err)
+	}
+	if err := CheckFreeDiskSpace(t.TempDir(), -10); err != nil {
+		t.Fatalf("expected nil for negative bytes, got %v", err)
+	}
+	// Missing nested directory walks up to an existing parent.
+	if err := CheckFreeDiskSpace(filepath.Join(t.TempDir(), "a", "b", "c"), 1024); err != nil {
+		t.Fatalf("expected nil walking up to existing parent, got %v", err)
+	}
+	// Empty dir falls back to "/".
+	if err := CheckFreeDiskSpace("", 1024); err != nil {
+		t.Fatalf("expected nil for empty dir fallback, got %v", err)
+	}
+	// Absurdly large size triggers insufficient disk space error.
+	const exabyte = int64(1 << 60)
+	if err := CheckFreeDiskSpace(t.TempDir(), exabyte); err == nil {
+		t.Fatal("expected insufficient disk space error for 1 EiB request")
+	}
+
+	// ResolveSafePath rejects empty root and dangling symlink escaping root.
+	if _, err := ResolveSafePath("", "file.txt"); err == nil {
+		t.Fatal("expected error for empty root")
+	}
+	root := t.TempDir()
+	outsideParent := t.TempDir()
+	danglingInside := filepath.Join(root, "dangling_inside")
+	if err := os.Symlink(filepath.Join(root, "does_not_exist.txt"), danglingInside); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	if _, err := ResolveSafePath(root, "dangling_inside"); err != nil {
+		t.Fatalf("expected dangling symlink within root to pass, got %v", err)
+	}
+	danglingOutside := filepath.Join(root, "dangling_outside")
+	if err := os.Symlink(filepath.Join(outsideParent, "nested", "does_not_exist.txt"), danglingOutside); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	if _, err := ResolveSafePath(root, "dangling_outside"); err == nil {
+		t.Fatal("expected dangling symlink escaping root to be rejected")
+	}
+	danglingRelEscape := filepath.Join(root, "dangling_rel_escape")
+	if err := os.Symlink(filepath.Join("..", "does_not_exist.txt"), danglingRelEscape); err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+	if _, err := ResolveSafePath(root, "dangling_rel_escape"); err == nil {
+		t.Fatal("expected relative dangling symlink escaping root to be rejected")
+	}
+
+	// RestoreLocalBackup rejects missing backup file and escaping symlink in dir.
+	if err := RestoreLocalBackup(filepath.Join(root, "missing"), filepath.Join(root, "out")); err == nil {
+		t.Fatal("expected error restoring missing backup")
+	}
+	outsideFile := filepath.Join(outsideParent, "secret.txt")
+	_ = os.WriteFile(outsideFile, []byte("secret"), 0600)
+	badBackupDir := filepath.Join(root, "bad_backup_dir")
+	_ = os.MkdirAll(badBackupDir, 0700)
+	_ = os.Symlink(outsideFile, filepath.Join(badBackupDir, "escape"))
+	if err := RestoreLocalBackup(badBackupDir, filepath.Join(root, "restore_dst")); err == nil {
+		t.Fatal("expected RestoreLocalBackup to reject escaping symlink inside directory")
+	}
+
+	// LocalBackup rejects invalid session ID and non-existent source.
+	if _, err := LocalBackup(outsideFile, root, "../bad", "f.txt"); err == nil {
+		t.Fatal("expected error for invalid session ID")
+	}
+	if _, err := LocalBackup(filepath.Join(root, "nope"), root, "sess-ok", "f.txt"); err == nil {
+		t.Fatal("expected error for non-existent source")
+	}
+}
+
+func TestCopyLocalFile_CrossDeviceFallback(t *testing.T) {
+	shmDir, err := os.MkdirTemp("/dev/shm", "bisync-copy-test")
+	if err != nil {
+		t.Skip("/dev/shm not available")
+	}
+	defer os.RemoveAll(shmDir)
+
+	src := filepath.Join(t.TempDir(), "src.txt")
+	if err := os.WriteFile(src, []byte("fallback copy"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(shmDir, "nested", "dst.txt")
+	if err := copyLocalFile(src, dst); err != nil {
+		t.Fatalf("copyLocalFile cross-device fallback: %v", err)
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil || string(got) != "fallback copy" {
+		t.Fatalf("unexpected copied content: %q (err=%v)", string(got), err)
+	}
+}
