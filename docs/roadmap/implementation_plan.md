@@ -1,40 +1,35 @@
-# Implementation Plan: Architecture Review Hardening (P1–P3)
+# Implementation Plan: Filter Presets & `--resync`-Invalidation Warning
 
-**Issue**: #215
+**Issue**: #221
 
 ## Proposed Changes
 
-Incremental, low-risk hardening addressing the medium/low findings from the software architecture review without changing external UX or breaking existing API contracts.
+Add curated, editable filter preset templates to `FilterSimulatorPanel.vue` and display a pre-save `--resync` invalidation warning banner whenever exclude patterns are modified on a profile with existing bisync history. Link the warning directly to the existing `reviewStore.openModal(profileId, 'resync')` preview flow.
 
 ### Affected Components & Packages
 
-- `main.go`: Default `--mcp-host` to `""` and `--mcp-port` to `0` so `bisync.env` values (`MCP_HOST`, `MCP_PORT`) take effect when CLI flags are omitted. Extract a tiny helper `resolveMCPAddr` for unit testability.
-- `internal/app/container.go`: Add an `atomic.Pointer[config.Config]` snapshot helper / single config propagation path; eliminate duplicated fan-out boilerplate.
-- `internal/app/container_profiles.go`: Replace detached `go orch.CheckDeferredJobs(context.Background())` with a non-blocking trigger on `TransferOrchestrator`.
-- `internal/transfer/orchestrator.go`: Own a cancellable lifecycle context and coalesced buffered channel (size 1) for deferred-job checks, drained cleanly in `Close()`.
-- `internal/server/server.go`: Delegate `propagateConfigLocked` to `Container.UpdateConfig` where available, and ensure `NewServerWithContainer` / `NewServer` do not silently discard container errors.
-- `internal/server/handlers_diagnostics.go`: Replace direct `s.Config` reads with `s.currentConfig()`.
-- `internal/server/config_update.go`: Replace duplicate `parseConfigUpdate` with `decodeJSONBody(w, r, &req)`.
-- `internal/server/handlers_transfer.go`: Wire `security.ActorFromContext(r.Context())` (fallback `"dashboard-api"`) and standardize errors with `writeJSONError`.
-- `internal/server/handlers_backup.go`: Standardize errors with `writeJSONError` and redact error strings via `logger.RedactString`.
+- `dashboard/frontend/src/data/filter-presets.ts`: Pure TypeScript preset definitions (**Office / Temp Lockfiles**, **OS Metadata**, **Git / Build Artifacts**) and helper functions (`mergeExcludePatterns`, `removeExcludePatterns`, `hasAllPatterns`, `hasExcludeChanges`, `profileHasSyncBaseline`).
+- `dashboard/frontend/src/data/filter-presets.test.ts`: Vitest unit tests covering preset insertion, deduplication, removal, exclude diff detection, and baseline detection.
+- `dashboard/frontend/src/components/profiles/FilterSimulatorPanel.vue`: Add one-click preset toggle chips that insert/remove editable rules without duplicates, offer/run simulation, emit `@apply-excludes` back to the form, and show the `--resync` impact warning when `hasSyncBaseline` and rules differ from `baselineExcludes`.
+- `dashboard/frontend/src/components/profiles/FilterSimulatorPanel.test.ts`: Component tests for preset insertion, deduplication, toggle off, and warning visibility + `--resync` preview action.
+- `dashboard/frontend/src/components/profiles/ProfileFormTab.vue`: Display an amber `--resync` invalidation warning banner (matching `isSwitchingEncryption`) when editing excludes on a profile with sync history, pass baseline props to `FilterSimulatorPanel`, and wire the `--resync` preview link.
+- `dashboard/frontend/dist/`: Rebuilt embedded static bundle (committed per Go-dev build-artifact independence invariant).
 
 ### Technical Strategy & Data Flow
 
-- **Config Snapshots**: `Container` stores the canonical `*config.Config` in `atomic.Pointer[config.Config]`. `GetConfig()` is lock-free and race-free across HTTP handlers, MCP tools, and background workers. `UpdateConfig(next)` swaps the pointer atomically and updates service pointers under lock during the transition (preserving existing struct fields).
-- **Deferred Transfer Coalescing**: `TransferOrchestrator.NotifyStateChange()` sends a non-blocking signal into a 1-buffered channel. A single background goroutine owned by the orchestrator runs `CheckDeferredJobs(ctx)` and exits when `Close()` cancels `ctx` and waits on a `WaitGroup`.
+- **Presets as Transparent Editable Rules**: Clicking a preset merges or removes its exact glob patterns from `excludeInput` using `splitExcludePatterns` + `mergeExcludePatterns` (never hidden server-side rules).
+- **Baseline Change Detection**: `profileHasSyncBaseline(profile)` checks `state.last_sync`, `state.last_run_time`, or `state.last_run_id`. `hasExcludeChanges(original, current)` compares trimmed, non-empty, deduplicated sets in a stable order-independent manner so whitespace/reordering alone does not trigger false warnings.
+- **Direct Preview Link**: Both banners invoke `reviewStore.openModal(profileId, 'resync')` to reuse the existing safe `--resync` preview modal.
 
 ### Safety & Error Handling
 
-- Preserve `http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)` and `DisallowUnknownFields()` via `decodeJSONBody`.
-- Ensure error responses in `handlers_backup.go` and `handlers_transfer.go` never leak raw secrets (`logger.RedactString`).
-- Preserve existing HTTP status codes (e.g., `428 Precondition Required` for dry-run barrier failures in `handlers_transfer.go`).
+- Zero backend API or schema changes; zero changes to sync execution, locks, or `RCLONE_TEST` canary handling.
+- Preserve existing `splitExcludePatterns` brace-expansion safety (e.g., `*.{jpg,png}`).
+- Preset simulation failures surface cleanly in the existing inline error box without discarding edited rules.
 
 ## Verification Plan
 
-- Targeted unit/race tests after each task (`go test -race -count=1 ./internal/...`).
-- Regression tests for:
-  - `main.go` MCP flag precedence over `bisync.env`.
-  - Concurrent `UpdateConfig` + `GetConfig` race safety (`-race`).
-  - `TransferOrchestrator.Close()` cleanly terminating pending deferred-job checks.
-  - `handlers_transfer.go` actor attribution from context and error redaction.
-- Full pre-commit gate: `./scripts/check.sh -race`.
+- Task 1: `npm run test:run -- src/data/filter-presets.test.ts`
+- Task 2: `npm run test:run -- src/components/profiles/FilterSimulatorPanel.test.ts`
+- Task 3: `npm run type-check && npm run test:run`
+- Task 4: `npm run build` and `./scripts/check.sh`
