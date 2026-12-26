@@ -261,3 +261,24 @@ jobs:
 
       - name: Run Cockpit SPA Headless Chrome Smoke Test
         run: go test -count=1 -v ./tests/e2e/... -run TestCockpitSPA_HeadlessChromeSmoke
+
+  mcp-smoke:
+    name: MCP Server & SSE Smoke Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+          check-latest: true
+          cache: true
+
+      - name: Run MCP Unit & SSE Smoke Tests
+        run: go test -count=1 -race -v ./internal/mcp/... ./cmd/mcpsmoke/...
