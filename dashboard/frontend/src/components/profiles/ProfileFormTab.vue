@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useRemotesStore } from '../../stores/remotes'
+import { useReviewStore } from '../../stores/review'
 import type { Profile } from '../../types/models'
 import { PROVIDER_OPTIONS_SCHEMA, type ProviderOptionSchema } from '../../data/provider-options-schema'
 import { splitExcludePatterns } from '../../utils/globUtils'
+import { hasExcludeChanges, profileHasSyncBaseline } from '../../data/filter-presets'
 import FlagsBuilder from '../FlagsBuilder.vue'
 import FilterSimulatorPanel from './FilterSimulatorPanel.vue'
 
@@ -28,6 +30,7 @@ const emit = defineEmits<{
 }>()
 
 const remotesStore = useRemotesStore()
+const reviewStore = useReviewStore()
 
 const editingProfile = ref<Partial<Profile>>(JSON.parse(JSON.stringify(props.profile)))
 const excludeInput = ref((props.profile.exclude_patterns || []).join(', '))
@@ -87,6 +90,23 @@ const isSwitchingEncryption = computed(() => {
   const newEncrypted = newType === 'crypt'
   return origEncrypted !== newEncrypted
 })
+
+const hasSyncBaseline = computed(() => !props.isCreate && profileHasSyncBaseline(props.profile))
+
+const baselineExcludes = computed(() => props.profile.exclude_patterns || [])
+
+const isModifyingExcludesWithBaseline = computed(() => {
+  if (!hasSyncBaseline.value) return false
+  return hasExcludeChanges(baselineExcludes.value, splitExcludePatterns(excludeInput.value))
+})
+
+function handleApplyExcludes(patterns: string[]) {
+  excludeInput.value = patterns.join(', ')
+}
+
+function openResyncPreview() {
+  reviewStore.openModal(editingProfile.value.id || props.profile.id || 'default', 'resync')
+}
 
 watch(
   () => props.profile,
@@ -458,11 +478,37 @@ function handleSave() {
       </div>
     </div>
 
+    <!-- Exclude Patterns --resync Invalidation Warning -->
+    <div
+      v-if="isModifyingExcludesWithBaseline"
+      data-testid="form-resync-warning"
+      class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 space-y-1"
+    >
+      <div class="flex items-center gap-1.5 font-bold text-amber-200">
+        <i class="pi pi-exclamation-triangle text-amber-400"></i>
+        <span>Filter Changes Require Resync (--resync)</span>
+      </div>
+      <p class="text-[11px] leading-relaxed text-amber-300/90 font-sans">
+        This profile has an existing sync baseline. Modifying exclude patterns invalidates the prior bisync listing and requires a <strong>--resync</strong> on the next run.
+        <button
+          type="button"
+          data-testid="form-resync-preview-btn"
+          @click="openResyncPreview"
+          class="underline font-semibold text-amber-200 hover:text-white cursor-pointer ml-1"
+        >
+          Open --resync preview
+        </button>
+      </p>
+    </div>
+
     <!-- Filter Rule Simulator Panel -->
     <FilterSimulatorPanel
       v-if="showFilterSimulator"
       :profile-id="editingProfile.id || 'default'"
       :initial-excludes="splitExcludePatterns(excludeInput)"
+      :baseline-excludes="baselineExcludes"
+      :has-sync-baseline="hasSyncBaseline"
+      @apply-excludes="handleApplyExcludes"
     />
 
     <!-- Dynamic Target Provider Options (Tier 1 Providers) -->
