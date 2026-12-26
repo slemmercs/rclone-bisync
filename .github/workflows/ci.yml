@@ -282,3 +282,10 @@ jobs:
 
       - name: Run MCP Unit & SSE Smoke Tests
         run: go test -count=1 -race -v ./internal/mcp/... ./cmd/mcpsmoke/...
+
+      - name: Install Rclone
+        run: |
+          curl -sSL https://rclone.org/install.sh | sudo bash || (sudo apt-get update && sudo apt-get install -y rclone)
+
+      - name: Run Sandbox MCP Mutating Smoke Test
+        run: ./scripts/run-sandbox.sh --smoke-mcp-mutate
