@@ -43,6 +43,8 @@ const selectedResyncIds = ref<Set<string>>(new Set())
 // Poll while awaiting async resync dry-run preview token
 let resyncPollTimer: ReturnType<typeof setInterval> | null = null
 let resyncPollAttempts = 0
+let pollInFlight = false
+let isUnmounted = false
 const MAX_RESYNC_POLL_ATTEMPTS = 20 // 30s at 1.5s interval
 const awaitingResyncPreview = ref<boolean>(false)
 const resyncPollTimedOut = ref<boolean>(false)
@@ -58,24 +60,30 @@ function stopResyncPolling(timedOut = false) {
 }
 
 function startResyncPolling() {
-  if (resyncPollTimer !== null) return
+  if (resyncPollTimer !== null || isUnmounted || !props.visible) return
   resyncPollAttempts = 0
   resyncPollTimedOut.value = false
   awaitingResyncPreview.value = true
   resyncPollTimer = setInterval(async () => {
-    if (!props.visible || resyncConfirmationToken.value) {
+    if (isUnmounted || !props.visible || resyncConfirmationToken.value) {
       stopResyncPolling(false)
       return
     }
+    if (pollInFlight) return
     resyncPollAttempts++
     if (resyncPollAttempts >= MAX_RESYNC_POLL_ATTEMPTS) {
       stopResyncPolling(true)
       return
     }
-    await Promise.all([
-      reviewStore.fetchActiveReview(reviewStore.targetProfileId),
-      telemetryStore.fetchPendingDeletions(),
-    ])
+    pollInFlight = true
+    try {
+      await Promise.all([
+        reviewStore.fetchActiveReview(reviewStore.targetProfileId),
+        telemetryStore.fetchPendingDeletions(),
+      ])
+    } finally {
+      pollInFlight = false
+    }
   }, 1500)
 }
 
@@ -89,15 +97,19 @@ async function retryResyncPreview() {
   retryingResyncPreview.value = true
   try {
     await profilesStore.triggerResyncPreview(targetProfileId)
+    if (isUnmounted || !props.visible) return
     startResyncPolling()
   } catch (err: any) {
-    toast.error(err?.message || 'Failed to enqueue --resync dry-run preview', 'Resync Preview Error')
+    if (!isUnmounted) {
+      toast.error(err?.message || 'Failed to enqueue --resync dry-run preview', 'Resync Preview Error')
+    }
   } finally {
     retryingResyncPreview.value = false
   }
 }
 
 onBeforeUnmount(() => {
+  isUnmounted = true
   stopResyncPolling()
 })
 

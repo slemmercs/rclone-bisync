@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -229,5 +231,26 @@ func TestHandler_IntegrityEndpoints_ErrorBranches(t *testing.T) {
 			t.Fatalf("expected 400 for bad json in verify, got %d", w.Code)
 		}
 
+	}
+}
+
+func TestSanitizeResyncPreviewError_NoLeak(t *testing.T) {
+	rawErr := errors.New(`profile prof_sandbox: sync execution failed [CHECK_ACCESS_FAILED]: {"msg":"Synching Path1 /tmp/rclone-bisync-sandbox-123/remote_storage/","source":"bisync/operations.go:254"}`)
+	got := sanitizeResyncPreviewError(rawErr)
+	if !strings.Contains(got, "CHECK_ACCESS_FAILED") {
+		t.Fatalf("expected error code CHECK_ACCESS_FAILED in sanitized message, got %q", got)
+	}
+	if strings.Contains(got, "/tmp/") || strings.Contains(got, "bisync/operations.go") || strings.Contains(got, "remote_storage") {
+		t.Fatalf("sanitized error leaked internal path/source: %q", got)
+	}
+
+	deadlineMsg := sanitizeResyncPreviewError(context.DeadlineExceeded)
+	if !strings.Contains(deadlineMsg, "timed out") {
+		t.Fatalf("expected timeout wording for DeadlineExceeded, got %q", deadlineMsg)
+	}
+
+	genericMsg := sanitizeResyncPreviewError(errors.New("secret path /home/user/.config/rclone.conf"))
+	if strings.Contains(genericMsg, "/home/user") {
+		t.Fatalf("generic sanitized error leaked host path: %q", genericMsg)
 	}
 }

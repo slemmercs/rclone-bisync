@@ -43,6 +43,7 @@ const showFilterSimulator = ref(false)
 const cliCopied = ref(false)
 const activeSection = ref<'general' | 'safety' | 'advanced'>('general')
 const cliExpanded = ref(false)
+const hasAttemptedSave = ref(false)
 
 const hasMissingRequiredGeneral = computed(() => {
   return (
@@ -213,6 +214,7 @@ function copyCli() {
 }
 
 function handleSave() {
+  hasAttemptedSave.value = true
   emit('save', editingProfile.value, excludeInput.value)
 }
 </script>
@@ -241,7 +243,7 @@ function handleSave() {
         <i class="pi pi-sliders-h text-[11px]"></i>
         <span>General</span>
         <span
-          v-if="hasMissingRequiredGeneral"
+          v-if="hasAttemptedSave && hasMissingRequiredGeneral"
           data-testid="tab-dot-general-error"
           title="Required field missing"
           class="w-1.5 h-1.5 rounded-full bg-rose-400"
