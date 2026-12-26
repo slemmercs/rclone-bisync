@@ -7,8 +7,21 @@ import { useProfilesStore } from '../stores/profiles'
 import { useFSMStore } from '../stores/fsm'
 import { useLogsStore } from '../stores/logs'
 import { useAuditStore } from '../stores/audit'
+import { useExplorerStore } from '../stores/explorer'
 import { useToastNotification } from '../composables/useToastNotification'
+import { formatBytes } from '../composables/useFormatters'
+import ModalCompare from './ModalCompare.vue'
+import ModalFilePreview from './ModalFilePreview.vue'
+import {
+  formatConflictModTime,
+  formatShortHash,
+  getHashDelta,
+  getLargerSide,
+  getNewerSide,
+  normalizeProfileRemote,
+} from '../utils/conflict-metadata'
 import type { ActionDecision, ConflictCandidate, DeletionCandidate } from '../types/models'
+import type { FileCompareResponse, FilePreviewResponse } from '../types/explorer'
 
 const props = defineProps<{
   visible: boolean
@@ -26,7 +39,100 @@ const logsStore = useLogsStore()
 const auditStore = useAuditStore()
 const profilesStore = useProfilesStore()
 const fsmStore = useFSMStore()
+const explorerStore = useExplorerStore()
 const toast = useToastNotification()
+
+// Inline compare & preview modal state (non-destructive; never clears staged selections)
+interface CachedConflictHashes {
+  localHash?: string
+  remoteHash?: string
+  algorithm?: string
+  matches?: boolean
+}
+const compareModalVisible = ref<boolean>(false)
+const compareLoading = ref<boolean>(false)
+const compareError = ref<string | null>(null)
+const compareData = ref<FileCompareResponse | null>(null)
+const conflictHashes = ref<Record<string, CachedConflictHashes>>({})
+
+const previewModalVisible = ref<boolean>(false)
+const previewLoading = ref<boolean>(false)
+const previewError = ref<string | null>(null)
+const previewData = ref<FilePreviewResponse | null>(null)
+const previewProfileId = ref<string | undefined>(undefined)
+
+function resolveConflictProfileContext(c: ConflictCandidate) {
+  const profileId = c.profile_id || session.value?.profile_id || reviewStore.targetProfileId || profilesStore.selectedProfileId || undefined
+  const profile = profileId ? profilesStore.profiles.find((p) => p.id === profileId) : undefined
+  const remote = normalizeProfileRemote(profile?.remote)
+  return { profileId, remote }
+}
+
+async function openCompareModal(c: ConflictCandidate) {
+  const { profileId, remote } = resolveConflictProfileContext(c)
+  if (!remote) {
+    toast.warn('Remote endpoint is unavailable for this conflict profile.', 'Compare Unavailable')
+    return
+  }
+  compareModalVisible.value = true
+  compareLoading.value = true
+  compareError.value = null
+  compareData.value = null
+  try {
+    const res = await explorerStore.compareFiles([
+      { remote: 'local', path: c.path, profile_id: profileId },
+      { remote, path: c.path, profile_id: profileId },
+    ])
+    if (isUnmounted) return
+    compareData.value = res
+    const localItem = res.items?.find((item) => item.remote === 'local')
+    const remoteItem = res.items?.find((item) => item.remote !== 'local')
+    conflictHashes.value = {
+      ...conflictHashes.value,
+      [c.id]: {
+        localHash: localItem?.primary_hash || undefined,
+        remoteHash: remoteItem?.primary_hash || undefined,
+        algorithm: res.algorithm,
+        matches: res.matches,
+      },
+    }
+  } catch (err: any) {
+    if (!isUnmounted) {
+      compareError.value = err?.message || 'Checksum comparison failed'
+    }
+  } finally {
+    if (!isUnmounted) {
+      compareLoading.value = false
+    }
+  }
+}
+
+async function openPreviewModal(c: ConflictCandidate, side: 'local' | 'remote') {
+  const { profileId, remote } = resolveConflictProfileContext(c)
+  const targetRemote = side === 'local' ? 'local' : remote
+  if (!targetRemote) {
+    toast.warn('Remote endpoint is unavailable for this conflict profile.', 'Preview Unavailable')
+    return
+  }
+  previewProfileId.value = profileId
+  previewModalVisible.value = true
+  previewLoading.value = true
+  previewError.value = null
+  previewData.value = null
+  try {
+    const res = await explorerStore.previewFile(targetRemote, c.path, profileId)
+    if (isUnmounted) return
+    previewData.value = res
+  } catch (err: any) {
+    if (!isUnmounted) {
+      previewError.value = err?.message || 'Failed to load file preview'
+    }
+  } finally {
+    if (!isUnmounted) {
+      previewLoading.value = false
+    }
+  }
+}
 
 const activeTab = ref<'conflicts' | 'deletions' | 'resync'>(props.initialTab || 'conflicts')
 const searchQuery = ref<string>('')
@@ -691,9 +797,128 @@ function getRiskTierClass(risk?: string) {
                     </div>
                   </div>
 
-                  <div class="text-[11px] text-carbon-500 font-mono flex items-center gap-3 flex-wrap">
-                    <span>Local: {{ c.local_size }} B</span>
-                    <span>Remote: {{ c.remote_size }} B</span>
+                  <!-- Side-by-Side Metadata Comparison Grid (Local vs. Remote) -->
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-[11px] font-mono">
+                    <div
+                      data-testid="conflict-meta-local"
+                      class="p-2 rounded bg-carbon-900/80 border border-carbon-800 space-y-1"
+                    >
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] font-bold uppercase tracking-wide text-indigo-300">Local</span>
+                        <div class="flex items-center gap-1">
+                          <span
+                            v-if="getNewerSide(c.local_mod_time, c.remote_mod_time) === 'local'"
+                            class="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-sky-950 text-sky-300 border border-sky-700/60"
+                          >Newer</span>
+                          <span
+                            v-if="getLargerSide(c.local_size, c.remote_size) === 'local'"
+                            class="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-indigo-950 text-indigo-300 border border-indigo-700/60"
+                          >Larger</span>
+                        </div>
+                      </div>
+                      <div class="flex items-center justify-between text-carbon-300">
+                        <span class="text-carbon-500">Size</span>
+                        <span>{{ formatBytes(c.local_size) }}</span>
+                      </div>
+                      <div class="flex items-center justify-between text-carbon-300">
+                        <span class="text-carbon-500">Modified</span>
+                        <span>{{ formatConflictModTime(c.local_mod_time) }}</span>
+                      </div>
+                      <div class="flex items-center justify-between text-carbon-300 gap-2">
+                        <span class="text-carbon-500 shrink-0">Hash</span>
+                        <span
+                          class="truncate"
+                          :class="conflictHashes[c.id]?.localHash ? 'text-carbon-200' : 'text-carbon-500'"
+                          :title="conflictHashes[c.id]?.localHash || 'Not yet computed'"
+                        >{{ formatShortHash(conflictHashes[c.id]?.localHash) }}</span>
+                      </div>
+                    </div>
+
+                    <div
+                      data-testid="conflict-meta-remote"
+                      class="p-2 rounded bg-carbon-900/80 border border-carbon-800 space-y-1"
+                    >
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] font-bold uppercase tracking-wide text-emerald-300">Remote</span>
+                        <div class="flex items-center gap-1">
+                          <span
+                            v-if="getNewerSide(c.local_mod_time, c.remote_mod_time) === 'remote'"
+                            class="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-sky-950 text-sky-300 border border-sky-700/60"
+                          >Newer</span>
+                          <span
+                            v-if="getLargerSide(c.local_size, c.remote_size) === 'remote'"
+                            class="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-emerald-950 text-emerald-300 border border-emerald-700/60"
+                          >Larger</span>
+                        </div>
+                      </div>
+                      <div class="flex items-center justify-between text-carbon-300">
+                        <span class="text-carbon-500">Size</span>
+                        <span>{{ formatBytes(c.remote_size) }}</span>
+                      </div>
+                      <div class="flex items-center justify-between text-carbon-300">
+                        <span class="text-carbon-500">Modified</span>
+                        <span>{{ formatConflictModTime(c.remote_mod_time) }}</span>
+                      </div>
+                      <div class="flex items-center justify-between text-carbon-300 gap-2">
+                        <span class="text-carbon-500 shrink-0">Hash</span>
+                        <span
+                          class="truncate"
+                          :class="conflictHashes[c.id]?.remoteHash ? 'text-carbon-200' : 'text-carbon-500'"
+                          :title="conflictHashes[c.id]?.remoteHash || 'Not yet computed'"
+                        >{{ formatShortHash(conflictHashes[c.id]?.remoteHash) }}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <!-- Inline Hash Delta & Safe Inspection Actions -->
+                  <div class="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-mono">
+                    <span
+                      v-if="conflictHashes[c.id]"
+                      data-testid="conflict-hash-delta"
+                      class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase border"
+                      :class="getHashDelta(conflictHashes[c.id]?.localHash, conflictHashes[c.id]?.remoteHash) === 'match'
+                        ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60'
+                        : getHashDelta(conflictHashes[c.id]?.localHash, conflictHashes[c.id]?.remoteHash) === 'differ'
+                          ? 'bg-amber-950/70 text-amber-300 border-amber-700/60'
+                          : 'bg-carbon-900 text-carbon-400 border-carbon-700'"
+                    >
+                      <template v-if="getHashDelta(conflictHashes[c.id]?.localHash, conflictHashes[c.id]?.remoteHash) === 'match'">
+                        Hash Match ({{ conflictHashes[c.id]?.algorithm?.toUpperCase() || 'HASH' }})
+                      </template>
+                      <template v-else-if="getHashDelta(conflictHashes[c.id]?.localHash, conflictHashes[c.id]?.remoteHash) === 'differ'">
+                        Hashes Differ ({{ conflictHashes[c.id]?.algorithm?.toUpperCase() || 'HASH' }})
+                      </template>
+                      <template v-else>
+                        No Common Hash
+                      </template>
+                    </span>
+
+                    <button
+                      type="button"
+                      data-testid="compare-hashes-btn"
+                      @click="openCompareModal(c)"
+                      class="px-2 py-0.5 rounded bg-carbon-900 hover:bg-carbon-800 text-electric-blue border border-carbon-700 transition-colors cursor-pointer flex items-center gap-1"
+                    >
+                      <i class="pi pi-arrows-h text-[10px]"></i>
+                      <span>Compare Hashes</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="preview-local-btn"
+                      @click="openPreviewModal(c, 'local')"
+                      class="px-2 py-0.5 rounded bg-carbon-900 hover:bg-carbon-800 text-indigo-300 border border-carbon-700 transition-colors cursor-pointer flex items-center gap-1"
+                    >
+                      <i class="pi pi-eye text-[10px]"></i>
+                      <span>Preview Local</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="preview-remote-btn"
+                      @click="openPreviewModal(c, 'remote')"
+                      class="px-2 py-0.5 rounded bg-carbon-900 hover:bg-carbon-800 text-emerald-300 border border-carbon-700 transition-colors cursor-pointer flex items-center gap-1"
+                    >
+                      <i class="pi pi-eye text-[10px]"></i>
+                      <span>Preview Remote</span>
+                    </button>
                     <span v-if="c.decision" class="text-electric-blue font-semibold">
                       Staged: {{ c.decision }}
                     </span>
@@ -1158,4 +1383,21 @@ function getRiskTierClass(risk?: string) {
       </div>
     </div>
   </Dialog>
+
+  <ModalCompare
+    :visible="compareModalVisible"
+    @update:visible="(val) => (compareModalVisible = val)"
+    :comparison="compareData"
+    :loading="compareLoading"
+    :error="compareError"
+  />
+
+  <ModalFilePreview
+    :visible="previewModalVisible"
+    @update:visible="(val) => (previewModalVisible = val)"
+    :preview="previewData"
+    :loading="previewLoading"
+    :error="previewError"
+    :profile-id="previewProfileId"
+  />
 </template>
