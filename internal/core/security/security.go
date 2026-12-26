@@ -70,6 +70,12 @@ func isRedactableValue(val reflect.Value) bool {
 // IsSensitiveKeyName checks if a string identifier hints at confidential data.
 func IsSensitiveKeyName(key string) bool {
 	upper := strings.ToUpper(key)
+	switch upper {
+	case "WEBHOOK_MODE", "WEBHOOK_FORMAT", "WEBHOOK_TAG", "WEBHOOK_TEMPLATE",
+		"WEBHOOK_TIMEOUT", "WEBHOOK_TIMEOUT_SEC", "WEBHOOK_ALERTS",
+		"FEATURE_WEBHOOK_ALERTS":
+		return false
+	}
 	if strings.HasPrefix(upper, "HAS_") || strings.HasPrefix(upper, "IS_") {
 		return false
 	}
