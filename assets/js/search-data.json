@@ -792,7 +792,7 @@
   },"113": {
     "doc": "Technical Reference",
     "title": "ConfigDaemonSettings",
-    "content": "ConfigDaemonSettings represents daemon scheduling, timeout, and backoff settings. | Setting Key | Type | Description | . | job_poll_initial_sleep_sec | float64 | - | . | job_poll_max_sleep_sec | float64 | - | . | job_poll_backoff_multiplier | float64 | - | . | job_timeout_seconds | int | - | . | lock_stale_timeout_seconds | int | - | . | rate_limit_backoff_hours | float64 | - | . | rate_limit_retry_after_backoff | bool | - | . | check_stale_locks | bool | - | . ",
+    "content": "ConfigDaemonSettings represents daemon scheduling, timeout, and backoff settings. | Setting Key | Type | Description | . | job_poll_initial_sleep_sec | float64 | - | . | job_poll_max_sleep_sec | float64 | - | . | job_poll_backoff_multiplier | float64 | - | . | job_timeout_seconds | int | - | . | lock_stale_timeout_seconds | int | - | . | rate_limit_backoff_hours | float64 | - | . | rate_limit_retry_after_backoff | bool | - | . | check_stale_locks | bool | - | . | min_free_space_gb | float64 | - | . | preflight_remote_probe | bool | - | . ",
     "url": "/rclone-bisync/technical-reference.html#configdaemonsettings",
     
     "relUrl": "/technical-reference.html#configdaemonsettings"
