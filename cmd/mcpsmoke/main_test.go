@@ -194,3 +194,51 @@ func TestRun_ErrorCases(t *testing.T) {
 		})
 	}
 }
+
+func TestRunMutateSuite_LifecycleAndSafety(t *testing.T) {
+	var createdID string
+	var deleted bool
+	issuedToken := "tok-123"
+
+	caller := func(name string, args map[string]any) (string, bool, error) {
+		switch name {
+		case "bisync_list_profiles":
+			if deleted {
+				return `{"profiles":[{"id":"prof_sandbox","remote":"testremote","local_path":"/tmp/local"}]}`, false, nil
+			}
+			if createdID != "" {
+				return fmt.Sprintf(`{"profiles":[{"id":"prof_sandbox","remote":"testremote","local_path":"/tmp/local"},{"id":%q}]}`, createdID), false, nil
+			}
+			return `{"profiles":[{"id":"prof_sandbox","remote":"testremote","local_path":"/tmp/local"}]}`, false, nil
+		case "bisync_create_profile":
+			createdID = "prof_temp"
+			return `{"id":"prof_temp","name":"mcpsmoke-temp"}`, false, nil
+		case "bisync_update_profile":
+			return fmt.Sprintf(`{"id":%q,"name":%q}`, args["profile_id"], args["name"]), false, nil
+		case "bisync_delete_profile":
+			tok, _ := args["confirmation_token"].(string)
+			if tok == "" {
+				return fmt.Sprintf(`{"status":"confirmation_required","token":%q}`, issuedToken), false, nil
+			}
+			if tok != issuedToken {
+				return "invalid token", true, nil
+			}
+			deleted = true
+			return `{"status":"success"}`, false, nil
+		case "bisync_delete_item":
+			if args["path"] == "RCLONE_TEST" {
+				return "canary protected", true, nil
+			}
+			return `{"status":"success"}`, false, nil
+		default:
+			return "unexpected tool: " + name, true, nil
+		}
+	}
+
+	if err := runMutateSuite(caller); err != nil {
+		t.Fatalf("expected runMutateSuite to pass, got: %v", err)
+	}
+	if !deleted {
+		t.Fatalf("expected temporary profile to be deleted")
+	}
+}

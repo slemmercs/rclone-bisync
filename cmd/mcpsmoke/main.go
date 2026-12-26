@@ -20,15 +20,20 @@ func main() {
 	sseURL := flag.String("url", "http://127.0.0.1:8086/sse", "MCP SSE endpoint URL")
 	apiKey := flag.String("api-key", "", "Optional X-API-Key header")
 	timeout := flag.Duration("timeout", 15*time.Second, "Overall smoke test timeout")
+	mutate := flag.Bool("mutate", false, "Run end-to-end mutating lifecycle tests (create, update, confirmation-gated delete, safety refusal)")
 	flag.Parse()
 
-	if err := run(*sseURL, *apiKey, *timeout); err != nil {
+	if err := runWithOptions(*sseURL, *apiKey, *timeout, *mutate); err != nil {
 		fmt.Fprintf(os.Stderr, "mcpsmoke FAILED: %v\n", err)
 		os.Exit(1)
 	}
 }
 
 func run(sseURL, apiKey string, timeout time.Duration) error {
+	return runWithOptions(sseURL, apiKey, timeout, false)
+}
+
+func runWithOptions(sseURL, apiKey string, timeout time.Duration, mutate bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
@@ -200,6 +205,63 @@ func run(sseURL, apiKey string, timeout time.Duration) error {
 	}
 	if err := json.Unmarshal([]byte(resEv.data), &resResp); err != nil {
 		return err
+	}
+
+	if mutate {
+		nextID := 4
+		callTool := func(name string, args map[string]any) (string, bool, error) {
+			id := nextID
+			nextID++
+			if args == nil {
+				args = map[string]any{}
+			}
+			if err := postRPC(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      id,
+				"method":  "tools/call",
+				"params": map[string]any{
+					"name":      name,
+					"arguments": args,
+				},
+			}); err != nil {
+				return "", false, fmt.Errorf("call %s: %w", name, err)
+			}
+			ev, err := waitEvent("message")
+			if err != nil {
+				return "", false, fmt.Errorf("wait %s response: %w", name, err)
+			}
+			var rpcResp struct {
+				Error *struct {
+					Code    int    `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+				Result struct {
+					IsError bool `json:"isError"`
+					Content []struct {
+						Type string `json:"type"`
+						Text string `json:"text"`
+					} `json:"content"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal([]byte(ev.data), &rpcResp); err != nil {
+				return "", false, fmt.Errorf("decode %s response: %w", name, err)
+			}
+			if rpcResp.Error != nil {
+				return rpcResp.Error.Message, true, nil
+			}
+			var text string
+			if len(rpcResp.Result.Content) > 0 {
+				text = rpcResp.Result.Content[0].Text
+			}
+			return text, rpcResp.Result.IsError, nil
+		}
+
+		if err := runMutateSuite(callTool); err != nil {
+			return fmt.Errorf("mutate suite failed: %w", err)
+		}
+		fmt.Printf("mcpsmoke OK: server=%s tools=%d resources=%d mutate=passed\n",
+			initResp.Result.ServerInfo.Name, len(toolsResp.Result.Tools), len(resResp.Result.Resources))
+		return nil
 	}
 
 	fmt.Printf("mcpsmoke OK: server=%s tools=%d resources=%d\n",
