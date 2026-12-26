@@ -15,9 +15,11 @@ import ModalFilePreview from './ModalFilePreview.vue'
 import {
   formatConflictModTime,
   formatShortHash,
+  formatSuggestedAction,
   getHashDelta,
   getLargerSide,
   getNewerSide,
+  joinRemotePath,
   normalizeProfileRemote,
 } from '../utils/conflict-metadata'
 import type { ActionDecision, ConflictCandidate, DeletionCandidate } from '../types/models'
@@ -54,26 +56,30 @@ const compareLoading = ref<boolean>(false)
 const compareError = ref<string | null>(null)
 const compareData = ref<FileCompareResponse | null>(null)
 const conflictHashes = ref<Record<string, CachedConflictHashes>>({})
+let compareSeq = 0
 
 const previewModalVisible = ref<boolean>(false)
 const previewLoading = ref<boolean>(false)
 const previewError = ref<string | null>(null)
 const previewData = ref<FilePreviewResponse | null>(null)
 const previewProfileId = ref<string | undefined>(undefined)
+let previewSeq = 0
 
 function resolveConflictProfileContext(c: ConflictCandidate) {
   const profileId = c.profile_id || session.value?.profile_id || reviewStore.targetProfileId || profilesStore.selectedProfileId || undefined
   const profile = profileId ? profilesStore.profiles.find((p) => p.id === profileId) : undefined
   const remote = normalizeProfileRemote(profile?.remote)
-  return { profileId, remote }
+  const remotePath = joinRemotePath(profile?.remote_path, c.path)
+  return { profileId, remote, remotePath }
 }
 
 async function openCompareModal(c: ConflictCandidate) {
-  const { profileId, remote } = resolveConflictProfileContext(c)
-  if (!remote) {
-    toast.warn('Remote endpoint is unavailable for this conflict profile.', 'Compare Unavailable')
+  const { profileId, remote, remotePath } = resolveConflictProfileContext(c)
+  if (!remote || !remotePath) {
+    toast.warn('Remote endpoint or path is unavailable for this conflict profile.', 'Compare Unavailable')
     return
   }
+  const reqId = ++compareSeq
   compareModalVisible.value = true
   compareLoading.value = true
   compareError.value = null
@@ -81,9 +87,13 @@ async function openCompareModal(c: ConflictCandidate) {
   try {
     const res = await explorerStore.compareFiles([
       { remote: 'local', path: c.path, profile_id: profileId },
-      { remote, path: c.path, profile_id: profileId },
-    ])
-    if (isUnmounted) return
+      { remote, path: remotePath, profile_id: profileId },
+    ], profileId)
+    if (isUnmounted || reqId !== compareSeq) return
+    if (res.status === 'error') {
+      compareError.value = res.error || 'Checksum comparison failed'
+      return
+    }
     compareData.value = res
     const localItem = res.items?.find((item) => item.remote === 'local')
     const remoteItem = res.items?.find((item) => item.remote !== 'local')
@@ -97,38 +107,40 @@ async function openCompareModal(c: ConflictCandidate) {
       },
     }
   } catch (err: any) {
-    if (!isUnmounted) {
+    if (!isUnmounted && reqId === compareSeq) {
       compareError.value = err?.message || 'Checksum comparison failed'
     }
   } finally {
-    if (!isUnmounted) {
+    if (!isUnmounted && reqId === compareSeq) {
       compareLoading.value = false
     }
   }
 }
 
 async function openPreviewModal(c: ConflictCandidate, side: 'local' | 'remote') {
-  const { profileId, remote } = resolveConflictProfileContext(c)
+  const { profileId, remote, remotePath } = resolveConflictProfileContext(c)
   const targetRemote = side === 'local' ? 'local' : remote
-  if (!targetRemote) {
-    toast.warn('Remote endpoint is unavailable for this conflict profile.', 'Preview Unavailable')
+  const targetPath = side === 'local' ? c.path : remotePath
+  if (!targetRemote || !targetPath) {
+    toast.warn('Remote endpoint or path is unavailable for this conflict profile.', 'Preview Unavailable')
     return
   }
+  const reqId = ++previewSeq
   previewProfileId.value = profileId
   previewModalVisible.value = true
   previewLoading.value = true
   previewError.value = null
   previewData.value = null
   try {
-    const res = await explorerStore.previewFile(targetRemote, c.path, profileId)
-    if (isUnmounted) return
+    const res = await explorerStore.previewFile(targetRemote, targetPath, profileId)
+    if (isUnmounted || reqId !== previewSeq) return
     previewData.value = res
   } catch (err: any) {
-    if (!isUnmounted) {
+    if (!isUnmounted && reqId === previewSeq) {
       previewError.value = err?.message || 'Failed to load file preview'
     }
   } finally {
-    if (!isUnmounted) {
+    if (!isUnmounted && reqId === previewSeq) {
       previewLoading.value = false
     }
   }
@@ -236,6 +248,7 @@ watch(
       selectedConflictIds.value.clear()
       selectedDeletionIds.value.clear()
       selectedResyncIds.value.clear()
+      conflictHashes.value = {}
       await Promise.all([
         reviewStore.fetchActiveReview(reviewStore.targetProfileId),
         telemetryStore.fetchPendingDeletions(),
@@ -257,6 +270,13 @@ watch(
 )
 
 const session = computed(() => reviewStore.session)
+
+watch(
+  () => session.value?.id,
+  () => {
+    conflictHashes.value = {}
+  }
+)
 
 const isResyncBaseline = computed(() => {
   return session.value?.condition === 'RESYNC_BASELINE' || telemetryStore.pendingDeletions?.condition === 'RESYNC_BASELINE'
@@ -784,9 +804,10 @@ function getRiskTierClass(risk?: string) {
                       <span
                         class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase flex items-center gap-1"
                         :class="getRiskBadgeClass(c.recommendation.risk || c.recommendation.risk_tier)"
+                        :title="`Advisory heuristic suggestion: ${formatSuggestedAction(c.recommendation.suggested_action)} (${Math.round(c.recommendation.confidence * 100)}% confidence)`"
                       >
                         <i class="pi pi-bolt text-[9px]"></i>
-                        {{ c.recommendation.suggested_action }} ({{ Math.round(c.recommendation.confidence * 100) }}%)
+                        Suggested: {{ formatSuggestedAction(c.recommendation.suggested_action) }} · {{ Math.round(c.recommendation.confidence * 100) }}% conf
                       </span>
                       <span
                         class="px-1.5 py-0.5 rounded text-[9px] font-mono border"
@@ -1045,21 +1066,41 @@ function getRiskTierClass(risk?: string) {
 
                     <div v-if="d.recommendation" class="flex items-center gap-1.5 flex-wrap">
                       <span
+                        data-testid="deletion-recommendation-badge"
                         class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase flex items-center gap-1"
                         :class="getRiskBadgeClass(d.recommendation.risk || d.recommendation.risk_tier)"
+                        :title="`Advisory heuristic suggestion: ${formatSuggestedAction(d.recommendation.suggested_action)} (${Math.round(d.recommendation.confidence * 100)}% confidence)${d.recommendation.primary_reason ? ' — ' + d.recommendation.primary_reason : ''}`"
                       >
                         <i class="pi pi-bolt text-[9px]"></i>
-                        {{ d.recommendation.suggested_action }} ({{ Math.round(d.recommendation.confidence * 100) }}%)
+                        Suggested: {{ formatSuggestedAction(d.recommendation.suggested_action) }} · {{ Math.round(d.recommendation.confidence * 100) }}% conf
+                      </span>
+                      <span
+                        class="px-1.5 py-0.5 rounded text-[9px] font-mono border"
+                        :class="getRiskTierClass(d.recommendation.risk || d.recommendation.risk_tier)"
+                      >
+                        {{ d.recommendation.risk || d.recommendation.risk_tier || 'LOW' }} RISK
                       </span>
                     </div>
                   </div>
 
                   <div class="text-[11px] text-carbon-500 font-mono flex items-center gap-3 flex-wrap">
                     <span>Source: {{ d.source }}</span>
-                    <span>Size: {{ d.size ? `${d.size} B` : '--' }}</span>
+                    <span>Size: {{ d.size ? formatBytes(d.size) : '--' }}</span>
                     <span v-if="d.decision" class="text-electric-blue font-semibold">
                       Staged: {{ d.decision }}
                     </span>
+                    <span
+                      v-if="d.decision && d.recommendation?.suggested_action && d.decision !== d.recommendation.suggested_action"
+                      data-testid="deletion-override-badge"
+                      class="px-1.5 py-0.2 rounded text-[10px] bg-amber-950/60 text-amber-300 border border-amber-700/60"
+                    >
+                      Overrides suggestion
+                    </span>
+                  </div>
+
+                  <div v-if="d.recommendation?.primary_reason" class="text-[11px] text-amber-300/80 italic font-sans flex items-center gap-1.5 pt-0.5">
+                    <i class="pi pi-info-circle text-[10px] text-amber-400 shrink-0"></i>
+                    <span>{{ d.recommendation.primary_reason }}</span>
                   </div>
                 </div>
               </div>

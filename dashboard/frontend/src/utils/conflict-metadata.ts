@@ -72,3 +72,36 @@ export function normalizeProfileRemote(remote?: string | null): string {
   if (!trimmed) return ''
   return trimmed.endsWith(':') ? trimmed : `${trimmed}:`
 }
+
+/**
+ * Joins a profile remote root prefix with a profile-relative path using forward slashes.
+ * Segments containing ".." are rejected to preserve confinement invariants.
+ */
+export function joinRemotePath(remoteRoot?: string | null, relPath?: string | null): string {
+  const cleanRel = (relPath || '').replace(/^\/+/, '').trim()
+  const cleanRoot = (remoteRoot || '').replace(/^\/+|\/+$/g, '').trim()
+  const parts = [cleanRoot, cleanRel].filter(Boolean)
+  const joined = parts.join('/')
+  if (joined.split('/').some((seg) => seg === '..')) return ''
+  return joined
+}
+
+/**
+ * Formats a heuristic action slug into a concise human-readable label.
+ */
+export function formatSuggestedAction(action?: string | null): string {
+  switch ((action || '').trim().toLowerCase()) {
+    case 'keep-local':
+      return 'Keep Local'
+    case 'keep-remote':
+      return 'Keep Remote'
+    case 'keep-both':
+      return 'Keep Both'
+    case 'accept-delete':
+      return 'Confirm Delete'
+    case 'restore-item':
+      return 'Restore Item'
+    default:
+      return (action || 'Review').replace(/-/g, ' ')
+  }
+}

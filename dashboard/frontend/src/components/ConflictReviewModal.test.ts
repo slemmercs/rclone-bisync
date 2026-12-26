@@ -687,7 +687,7 @@ describe('ConflictReviewModal (FINDING-FE-21)', () => {
     expect(compareSpy).toHaveBeenCalledWith([
       { remote: 'local', path: 'notes.txt', profile_id: 'prof_docs' },
       { remote: 'gdrive:', path: 'notes.txt', profile_id: 'prof_docs' },
-    ])
+    ], 'prof_docs')
     expect(wrapper.find('[data-testid="modal-compare-stub"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="conflict-hash-delta"]').text()).toContain('Hashes Differ (MD5)')
 
@@ -704,6 +704,177 @@ describe('ConflictReviewModal (FINDING-FE-21)', () => {
 
     expect((wrapper.vm as any).selectedConflictIds.has('cand-inspect-1')).toBe(true)
     expect(reviewStore.session?.conflicts[0].decision).toBe('keep-local')
+
+    wrapper.unmount()
+  })
+
+  it('handles HTTP 200 compare error envelopes without caching empty hashes and joins remote_path (BUG-2, BUG-5)', async () => {
+    const reviewStore = useReviewStore()
+    const { useProfilesStore } = await import('../stores/profiles')
+    const { useExplorerStore } = await import('../stores/explorer')
+    const profilesStore = useProfilesStore()
+    const explorerStore = useExplorerStore()
+
+    profilesStore.profiles = [
+      { id: 'prof_sub', name: 'Subfolder', remote: 'gdrive', remote_path: 'Backups/Work', local_path: '/tmp/work' } as any,
+    ]
+    profilesStore.selectedProfileId = 'prof_sub'
+    reviewStore.session = {
+      id: 'session-err-222',
+      profile_id: 'prof_sub',
+      status: 'REVIEWING',
+      conflicts: [
+        {
+          id: 'cand-err-1',
+          profile_id: 'prof_sub',
+          name: 'report.md',
+          path: 'docs/report.md',
+          local_size: 100,
+          local_mod_time: '2026-12-26T12:00:00Z',
+          remote_size: 100,
+          remote_mod_time: '2026-12-26T11:00:00Z',
+          condition: 'BOTH_MODIFIED',
+          resolved: false,
+        },
+      ],
+      deletions: [],
+    } as any
+
+    const compareSpy = vi.spyOn(explorerStore, 'compareFiles').mockResolvedValue({
+      status: 'error',
+      error: 'access denied',
+    } as any)
+
+    const wrapper = mount(ConflictReviewModal, {
+      props: { visible: true, initialTab: 'conflicts' },
+      global: {
+        plugins: [pinia, PrimeVue],
+        stubs: {
+          Dialog: { template: '<div class="dialog-stub"><slot name="header" /><slot /></div>' },
+          ModalCompare: {
+            props: ['visible', 'error'],
+            template: '<div v-if="visible" data-testid="modal-compare-err">{{ error }}</div>',
+          },
+          ModalFilePreview: true,
+        },
+      },
+    })
+
+    await wrapper.vm.$nextTick()
+    await wrapper.get('[data-testid="compare-hashes-btn"]').trigger('click')
+    await wrapper.vm.$nextTick()
+    await Promise.resolve()
+
+    expect(compareSpy).toHaveBeenCalledWith([
+      { remote: 'local', path: 'docs/report.md', profile_id: 'prof_sub' },
+      { remote: 'gdrive:', path: 'Backups/Work/docs/report.md', profile_id: 'prof_sub' },
+    ], 'prof_sub')
+    expect(wrapper.get('[data-testid="modal-compare-err"]').text()).toContain('access denied')
+    expect(wrapper.find('[data-testid="conflict-hash-delta"]').exists()).toBe(false)
+
+    wrapper.unmount()
+  })
+
+  it('ignores stale out-of-order preview responses (BUG-3)', async () => {
+    const reviewStore = useReviewStore()
+    const { useProfilesStore } = await import('../stores/profiles')
+    const { useExplorerStore } = await import('../stores/explorer')
+    const profilesStore = useProfilesStore()
+    const explorerStore = useExplorerStore()
+
+    profilesStore.profiles = [{ id: 'prof_race', name: 'Race', remote: 'gdrive', local_path: '/tmp/race' } as any]
+    reviewStore.session = {
+      id: 'session-race-222',
+      profile_id: 'prof_race',
+      status: 'REVIEWING',
+      conflicts: [
+        { id: 'c1', profile_id: 'prof_race', name: 'a.txt', path: 'a.txt', local_size: 10, local_mod_time: '', remote_size: 10, remote_mod_time: '', condition: 'BOTH_MODIFIED', resolved: false },
+        { id: 'c2', profile_id: 'prof_race', name: 'b.txt', path: 'b.txt', local_size: 20, local_mod_time: '', remote_size: 20, remote_mod_time: '', condition: 'BOTH_MODIFIED', resolved: false },
+      ],
+      deletions: [],
+    } as any
+
+    let resolveFirst!: (val: any) => void
+    const previewSpy = vi.spyOn(explorerStore, 'previewFile')
+      .mockImplementationOnce(() => new Promise((res) => { resolveFirst = res }))
+      .mockResolvedValueOnce({ remote: 'local', path: 'b.txt', name: 'b.txt', content: 'NEW_B' } as any)
+
+    const wrapper = mount(ConflictReviewModal, {
+      props: { visible: true, initialTab: 'conflicts' },
+      global: {
+        plugins: [pinia, PrimeVue],
+        stubs: {
+          Dialog: { template: '<div class="dialog-stub"><slot name="header" /><slot /></div>' },
+          ModalCompare: true,
+          ModalFilePreview: {
+            props: ['visible', 'preview'],
+            template: '<div v-if="visible" data-testid="modal-preview-race">{{ preview?.content }}</div>',
+          },
+        },
+      },
+    })
+
+    await wrapper.vm.$nextTick()
+    const btns = wrapper.findAll('[data-testid="preview-local-btn"]')
+    await btns[0].trigger('click')
+    await btns[1].trigger('click')
+    await wrapper.vm.$nextTick()
+    await Promise.resolve()
+
+    expect(previewSpy).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[data-testid="modal-preview-race"]').text()).toBe('NEW_B')
+
+    resolveFirst({ remote: 'local', path: 'a.txt', name: 'a.txt', content: 'STALE_A' })
+    await Promise.resolve()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('[data-testid="modal-preview-race"]').text()).toBe('NEW_B')
+
+    wrapper.unmount()
+  })
+
+  it('renders clear Suggested label, reason, formatted size, and Overrides suggestion badge for pending deletions', async () => {
+    const reviewStore = useReviewStore()
+    reviewStore.session = {
+      id: 'session-del-clarity',
+      profile_id: 'prof_sandbox',
+      status: 'REVIEWING',
+      conflicts: [],
+      deletions: [
+        {
+          id: 'del-1',
+          name: 'legacy_specs_2024.pdf',
+          path: 'documents/legacy_specs_2024.pdf',
+          source: 'remote',
+          size: 158290,
+          decision: 'accept-delete',
+          resolved: false,
+          recommendation: {
+            suggested_action: 'restore-item',
+            confidence: 0.75,
+            risk: 'MEDIUM',
+            primary_reason: 'Large document deleted remotely; consider keeping local copy.',
+          },
+        },
+      ],
+    } as any
+
+    const wrapper = mount(ConflictReviewModal, {
+      props: { visible: true, initialTab: 'deletions' },
+      global: {
+        plugins: [pinia, PrimeVue],
+        stubs: {
+          Dialog: { template: '<div class="dialog-stub"><slot name="header" /><slot /></div>' },
+        },
+      },
+    })
+
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.get('[data-testid="deletion-recommendation-badge"]').text()).toContain('Suggested: Restore Item · 75% conf')
+    expect(wrapper.get('[data-testid="deletion-override-badge"]').text()).toContain('Overrides suggestion')
+    expect(wrapper.text()).toContain('154.6 KB')
+    expect(wrapper.text()).toContain('Large document deleted remotely; consider keeping local copy.')
+    expect(wrapper.text()).toContain('MEDIUM RISK')
 
     wrapper.unmount()
   })

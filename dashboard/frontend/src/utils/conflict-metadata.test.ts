@@ -2,9 +2,11 @@ import { describe, it, expect } from 'vitest'
 import {
   formatConflictModTime,
   formatShortHash,
+  formatSuggestedAction,
   getHashDelta,
   getLargerSide,
   getNewerSide,
+  joinRemotePath,
   normalizeProfileRemote,
 } from './conflict-metadata'
 
@@ -51,5 +53,20 @@ describe('conflict-metadata', () => {
     expect(normalizeProfileRemote('gdrive')).toBe('gdrive:')
     expect(normalizeProfileRemote('gdrive:')).toBe('gdrive:')
     expect(normalizeProfileRemote('   ')).toBe('')
+  })
+
+  it('joins remote_path with relative path and rejects traversal segments (BUG-2)', () => {
+    expect(joinRemotePath('Backups/Work', 'docs/report.md')).toBe('Backups/Work/docs/report.md')
+    expect(joinRemotePath('/Backups/Work/', '/docs/report.md')).toBe('Backups/Work/docs/report.md')
+    expect(joinRemotePath('', 'docs/report.md')).toBe('docs/report.md')
+    expect(joinRemotePath('Backups', '../secret.txt')).toBe('')
+  })
+
+  it('formats heuristic action slugs into clear operator labels', () => {
+    expect(formatSuggestedAction('restore-item')).toBe('Restore Item')
+    expect(formatSuggestedAction('accept-delete')).toBe('Confirm Delete')
+    expect(formatSuggestedAction('keep-local')).toBe('Keep Local')
+    expect(formatSuggestedAction('keep-remote')).toBe('Keep Remote')
+    expect(formatSuggestedAction('keep-both')).toBe('Keep Both')
   })
 })
