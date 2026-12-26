@@ -249,3 +249,16 @@ func TestClassifyError_GoldenLogMatrix(t *testing.T) {
 		t.Fatal("no golden log fixtures found under testdata/")
 	}
 }
+
+func TestClassifyError_PreflightDiskSpace(t *testing.T) {
+	cases := []string{
+		`insufficient disk space on "/data": available 2.50 GB, required 10.00 GB (MIN_FREE_SPACE_GB)`,
+		`Sync aborted: LOW_DISK_SPACE`,
+	}
+	for _, msg := range cases {
+		cat, _ := ClassifyErrorWithReason(msg)
+		if cat != CategoryDiskFull {
+			t.Errorf("expected %s for %q, got %s", CategoryDiskFull, msg, cat)
+		}
+	}
+}

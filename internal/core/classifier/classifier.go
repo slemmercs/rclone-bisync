@@ -94,7 +94,7 @@ var classificationRules = []ClassificationRule{
 	{
 		Category: CategoryDiskFull,
 		Reason:   "no disk space available",
-		Pattern:  regexp.MustCompile(`(?i)\b(no space left on device|disk full)\b`),
+		Pattern:  regexp.MustCompile(`(?i)\b(no space left on device|disk full|insufficient disk space|low_disk_space)\b`),
 	},
 
 	// 9. Conflicts (isolated word, not flags or options)
