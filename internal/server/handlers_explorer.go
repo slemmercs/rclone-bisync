@@ -375,7 +375,7 @@ func (s *Server) handleBrowseCompare(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	localBase := s.resolveLocalPath(req.ProfileID)
+	localBase := s.resolveLocalPath(resolveCompareProfileID(req.ProfileID, req.Items))
 	for _, item := range req.Items {
 		if err := s.checkExplorerLocalPathPolicy(item.Remote, item.Path, localBase); err != nil {
 			writeJSON(w, http.StatusOK, models.FileCompareResponse{

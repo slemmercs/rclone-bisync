@@ -143,9 +143,11 @@ export const useExplorerStore = defineStore('explorer', () => {
     return await api.get<FilePreviewResponse>(`/api/explorer/preview?${params.toString()}`)
   }
 
-  async function compareFiles(compareItems: CompareItemRequest[]): Promise<FileCompareResponse> {
+  async function compareFiles(compareItems: CompareItemRequest[], profileId?: string): Promise<FileCompareResponse> {
+    const resolvedProfileId = profileId || compareItems.find((item) => item.profile_id)?.profile_id
     return await api.post<FileCompareResponse>('/api/browse/compare', {
       items: compareItems,
+      ...(resolvedProfileId ? { profile_id: resolvedProfileId } : {}),
     })
   }
 

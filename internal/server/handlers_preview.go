@@ -28,6 +28,10 @@ func (s *Server) handleExplorerPreview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	localBase := s.resolveLocalPath(profileID)
+	if err := s.checkExplorerLocalPathPolicy(remote, path, localBase); err != nil {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+		return
+	}
 	resp, err := s.ExplorerService.PreviewItem(r.Context(), remote, path, localBase)
 	if err != nil {
 		status := http.StatusInternalServerError
@@ -65,6 +69,10 @@ func (s *Server) handleExplorerDownload(w http.ResponseWriter, r *http.Request) 
 	}
 
 	localBase := s.resolveLocalPath(profileID)
+	if err := s.checkExplorerLocalPathPolicy(remote, path, localBase); err != nil {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+		return
+	}
 	stream, name, size, err := s.ExplorerService.DownloadStream(r.Context(), remote, path, localBase)
 	if err != nil {
 		status := http.StatusInternalServerError

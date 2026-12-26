@@ -349,6 +349,10 @@ func TestScheduler_FairQueueAndClustering(t *testing.T) {
 	var activeConcurrent int64
 	var maxConcurrentObserved int64
 	p1p2Barrier := make(chan struct{})
+	var closeBarrierOnce sync.Once
+	closeBarrier := func() {
+		closeBarrierOnce.Do(func() { close(p1p2Barrier) })
+	}
 
 	executor := func(ctx context.Context, p *Profile, opts SyncOptions) error {
 		cur := atomic.AddInt64(&activeConcurrent, 1)
@@ -379,6 +383,7 @@ func TestScheduler_FairQueueAndClustering(t *testing.T) {
 		t.Fatalf("failed to start scheduler: %v", err)
 	}
 	defer sched.Stop()
+	defer closeBarrier()
 
 	// Enqueue P1 and P2 (compatible)
 	var wg sync.WaitGroup
@@ -392,8 +397,14 @@ func TestScheduler_FairQueueAndClustering(t *testing.T) {
 		_ = sched.TriggerSync(context.Background(), "prof-c2", false)
 	}()
 
-	// Wait for both to be running concurrently
-	time.Sleep(100 * time.Millisecond)
+	// Wait deterministically for both to be running concurrently (avoids flaky CI sleep)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if atomic.LoadInt64(&activeConcurrent) == 2 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if atomic.LoadInt64(&activeConcurrent) != 2 {
 		t.Fatalf("expected P1 and P2 to execute concurrently in parallel, got %d", atomic.LoadInt64(&activeConcurrent))
 	}
@@ -411,7 +422,7 @@ func TestScheduler_FairQueueAndClustering(t *testing.T) {
 	}
 
 	// Release P1 & P2
-	close(p1p2Barrier)
+	closeBarrier()
 	wg.Wait()
 
 	// Wait for P3 to finish

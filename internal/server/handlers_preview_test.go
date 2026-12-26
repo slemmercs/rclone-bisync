@@ -321,3 +321,43 @@ func TestIsSafeInlineMimeAndSanitizeHeaderFilename(t *testing.T) {
 		t.Errorf("expected fallback 'download' for dot filename, got %q", got)
 	}
 }
+
+func TestExplorerPreviewAndDownload_LocalPathPolicyEnforced(t *testing.T) {
+	srv, _, tmpDir := setupTestServerWithProfilesAndExplorer(t)
+	allowedDir := t.TempDir()
+
+	// Create a real file inside tmpDir (which is NOT inside allowedDir)
+	secretPath := filepath.Join(tmpDir, "policy-blocked.txt")
+	if err := os.WriteFile(secretPath, []byte("restricted"), 0600); err != nil {
+		t.Fatalf("failed to write test file: %v", err)
+	}
+
+	cfg := srv.currentConfig()
+	if cfg == nil {
+		t.Fatalf("expected non-nil server config")
+	}
+	origAllowed := cfg.AllowedLocalRoots
+	origLocal := cfg.LocalPath
+	cfg.LocalPath = tmpDir
+	cfg.AllowedLocalRoots = []string{allowedDir}
+	defer func() {
+		cfg.AllowedLocalRoots = origAllowed
+		cfg.LocalPath = origLocal
+	}()
+
+	// Preview must fail closed with 403 Forbidden
+	reqPrev := httptest.NewRequest(http.MethodGet, "/api/explorer/preview?remote=local&path=policy-blocked.txt", nil)
+	recPrev := httptest.NewRecorder()
+	srv.ServeHTTP(recPrev, reqPrev)
+	if recPrev.Code != http.StatusForbidden {
+		t.Errorf("SEC-P1-01: expected 403 for preview outside AllowedLocalRoots, got %d: %s", recPrev.Code, recPrev.Body.String())
+	}
+
+	// Download must fail closed with 403 Forbidden
+	reqDown := httptest.NewRequest(http.MethodGet, "/api/explorer/download?remote=local&path=policy-blocked.txt", nil)
+	recDown := httptest.NewRecorder()
+	srv.ServeHTTP(recDown, reqDown)
+	if recDown.Code != http.StatusForbidden {
+		t.Errorf("SEC-P1-01: expected 403 for download outside AllowedLocalRoots, got %d: %s", recDown.Code, recDown.Body.String())
+	}
+}

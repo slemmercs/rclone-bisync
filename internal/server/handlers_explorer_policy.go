@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/slemmercs/rclone-bisync/internal/core/pathguard"
+	"github.com/slemmercs/rclone-bisync/internal/models"
 	"github.com/slemmercs/rclone-bisync/internal/services"
 )
 
@@ -32,4 +33,16 @@ func (s *Server) checkExplorerLocalPathPolicy(remote, relPath, localBase string)
 	}
 	absTarget := filepath.Join(localBase, resolvedRel)
 	return pathguard.ValidateLocalPathPolicy(absTarget, protectedDirs, allowedRoots)
+}
+
+func resolveCompareProfileID(topLevel string, items []models.CompareItemRequest) string {
+	if topLevel != "" {
+		return topLevel
+	}
+	for _, item := range items {
+		if item.ProfileID != "" {
+			return item.ProfileID
+		}
+	}
+	return ""
 }

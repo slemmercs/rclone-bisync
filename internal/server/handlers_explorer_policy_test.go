@@ -136,3 +136,87 @@ func TestExplorerHandlers_EnforceProtectedDirsAndAllowedRoots(t *testing.T) {
 		}
 	})
 }
+
+func TestResolveCompareProfileIDAndBrowseCompareEdgeCases(t *testing.T) {
+	// Direct unit checks for resolveCompareProfileID
+	if got := resolveCompareProfileID("top", []models.CompareItemRequest{{ProfileID: "item"}}); got != "top" {
+		t.Fatalf("expected top-level profile id 'top', got %q", got)
+	}
+	if got := resolveCompareProfileID("", []models.CompareItemRequest{{}, {ProfileID: "p2"}}); got != "p2" {
+		t.Fatalf("expected fallback profile id 'p2', got %q", got)
+	}
+	if got := resolveCompareProfileID("", []models.CompareItemRequest{{}}); got != "" {
+		t.Fatalf("expected empty profile id, got %q", got)
+	}
+
+	srv, defaultLocal, _ := setupTestServerWithProfilesAndExplorer(t)
+	cfg := srv.currentConfig().Clone()
+	cfg.AllowedLocalRoots = []string{filepath.Join(defaultLocal, "allowed")}
+	srv.Config = cfg
+
+	// 1) Invalid JSON -> 400
+	req := httptest.NewRequest(http.MethodPost, "/api/browse/compare", strings.NewReader("{bad"))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Dashboard-Request", "1")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid JSON, got %d", rec.Code)
+	}
+
+	// 2) <2 items -> 200 status=error
+	body, _ := json.Marshal(map[string]any{"items": []models.CompareItemRequest{{Remote: "local", Path: "a.txt"}}})
+	req = httptest.NewRequest(http.MethodPost, "/api/browse/compare", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Dashboard-Request", "1")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "At least two items") {
+		t.Fatalf("expected min items error, got %s", rec.Body.String())
+	}
+
+	// 3) >50 items -> 400
+	many := make([]models.CompareItemRequest, 51)
+	for i := range many {
+		many[i] = models.CompareItemRequest{Remote: "gdrive", Path: "f.txt"}
+	}
+	body, _ = json.Marshal(map[string]any{"items": many})
+	req = httptest.NewRequest(http.MethodPost, "/api/browse/compare", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Dashboard-Request", "1")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for >50 items, got %d", rec.Code)
+	}
+
+	// 4) Policy rejection on local item -> 200 status=error
+	body, _ = json.Marshal(map[string]any{
+		"items": []models.CompareItemRequest{
+			{Remote: "local", Path: "outside.txt", ProfileID: ""},
+			{Remote: "gdrive", Path: "outside.txt"},
+		},
+	})
+	req = httptest.NewRequest(http.MethodPost, "/api/browse/compare", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Dashboard-Request", "1")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "outside ALLOWED_LOCAL_ROOTS") {
+		t.Fatalf("expected ALLOWED_LOCAL_ROOTS error, got %s", rec.Body.String())
+	}
+
+	// 5) Nil ExplorerService -> 500
+	nilSrv := &Server{Config: &config.Config{LocalPath: defaultLocal}}
+	rec = httptest.NewRecorder()
+	nilSrv.handleBrowseCompare(rec, httptest.NewRequest(http.MethodPost, "/api/browse/compare", nil))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 when ExplorerService is nil, got %d", rec.Code)
+	}
+
+	// 6) explorerPathPolicy with nil config
+	pDirs, roots := (&Server{}).explorerPathPolicy()
+	if roots != nil || len(pDirs) == 0 {
+		t.Fatalf("expected default protected dirs and nil roots for nil config, got pDirs=%v roots=%v", pDirs, roots)
+	}
+}
