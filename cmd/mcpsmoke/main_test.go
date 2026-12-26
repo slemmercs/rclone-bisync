@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -9,6 +10,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	mcpserver "github.com/mark3labs/mcp-go/server"
+	bisyncmcp "github.com/slemmercs/rclone-bisync/internal/mcp"
 )
 
 type stubMCPConfig struct {
@@ -117,6 +121,26 @@ func newStubMCPServer(t *testing.T, cfg stubMCPConfig) *httptest.Server {
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
 	return ts
+}
+
+func TestRun_AgainstRealMCPServer(t *testing.T) {
+	srv, err := bisyncmcp.NewServer(nil, bisyncmcp.ServerConfig{
+		Version:  "smoke-test",
+		ReadOnly: true,
+	})
+	if err != nil {
+		t.Fatalf("NewServer failed: %v", err)
+	}
+	sseSrv := mcpserver.NewSSEServer(srv.MCPServer())
+	ts := httptest.NewServer(sseSrv)
+	t.Cleanup(func() {
+		_ = sseSrv.Shutdown(context.Background())
+		ts.Close()
+	})
+
+	if err := run(ts.URL+"/sse", "", 5*time.Second); err != nil {
+		t.Fatalf("mcpsmoke failed against real internal/mcp SSE server: %v", err)
+	}
 }
 
 func TestRun_SuccessWithAPIKey(t *testing.T) {
