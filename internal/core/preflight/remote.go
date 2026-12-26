@@ -3,12 +3,32 @@ package preflight
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/core/classifier"
 	"github.com/slemmercs/rclone-bisync/internal/core/client"
+	"github.com/slemmercs/rclone-bisync/internal/core/security"
 )
+
+var (
+	querySecretRegex  = regexp.MustCompile(`([?&](?:token|access_token|refresh_token|key|api_key|sig|signature|x-amz-signature|x-amz-security-token|password|secret|auth)=)[^&\s"'<>]+`)
+	bearerHeaderRegex = regexp.MustCompile(`(?i)(Bearer\s+)[A-Za-z0-9\-._~+/]+=*`)
+)
+
+func sanitizeProbeError(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	for _, pat := range security.SensitiveValueRegexes {
+		s = pat.ReplaceAllString(s, security.RedactedString)
+	}
+	s = querySecretRegex.ReplaceAllString(s, "${1}"+security.RedactedString)
+	s = bearerHeaderRegex.ReplaceAllString(s, "${1}"+security.RedactedString)
+	return s
+}
 
 // DefaultRemoteProbeTimeout bounds the lightweight pre-flight remote reachability probe.
 const DefaultRemoteProbeTimeout = 5 * time.Second
@@ -106,6 +126,7 @@ func ProbeRemoteHealth(ctx context.Context, remotePath string, probeClient Remot
 
 func classifyProbeFailure(remote, rawErr string) RemoteProbeResult {
 	cat, reason := classifier.ClassifyErrorWithReason(rawErr)
+	safeErr := sanitizeProbeError(rawErr)
 	var guidance string
 	switch cat {
 	case classifier.CategoryPermission:
@@ -117,9 +138,9 @@ func classifyProbeFailure(remote, rawErr string) RemoteProbeResult {
 	case classifier.CategoryDaemonError:
 		guidance = fmt.Sprintf("Rclone daemon error probing remote '%s' — verify daemon health", remote)
 	default:
-		guidance = fmt.Sprintf("Remote '%s' pre-flight probe failed: %s", remote, rawErr)
+		guidance = fmt.Sprintf("Remote '%s' pre-flight probe failed (%s)", remote, reason)
 	}
-	err := fmt.Errorf("%s (%s)", guidance, rawErr)
+	err := fmt.Errorf("%s (%s)", guidance, safeErr)
 	return RemoteProbeResult{
 		Remote:   remote,
 		OK:       false,

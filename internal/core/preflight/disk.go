@@ -2,6 +2,7 @@ package preflight
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 
@@ -9,6 +10,9 @@ import (
 )
 
 const bytesPerGB = 1024 * 1024 * 1024
+
+// MaxMinFreeSpaceGB is the largest finite GB value representable in uint64 bytes without overflow.
+const MaxMinFreeSpaceGB = float64(math.MaxUint64) / float64(bytesPerGB)
 
 // StatfsFunc returns available free bytes on the filesystem hosting path.
 // Callers may inject a fake in unit tests.
@@ -37,9 +41,14 @@ func DefaultStatfs(path string) (uint64, error) {
 	return stat.Bavail * uint64(stat.Bsize), nil
 }
 
-// resolveExistingDir walks up from dir until an existing directory is found, falling back to "/".
+// resolveExistingDir resolves relative paths against cwd and walks up until an existing directory is found.
 func resolveExistingDir(dir string) string {
 	targetDir := dir
+	if targetDir != "" && !filepath.IsAbs(targetDir) {
+		if abs, err := filepath.Abs(targetDir); err == nil {
+			targetDir = abs
+		}
+	}
 	for targetDir != "" && targetDir != "/" && targetDir != "." {
 		if fi, err := os.Stat(targetDir); err == nil && fi.IsDir() {
 			return targetDir
@@ -63,8 +72,20 @@ func CheckFreeDiskSpace(dir string, minFreeGB float64, statfsFn StatfsFunc) Disk
 		TargetDir: dir,
 		OK:        true,
 	}
+	if math.IsNaN(minFreeGB) || math.IsInf(minFreeGB, 0) || minFreeGB > MaxMinFreeSpaceGB {
+		res.OK = false
+		res.Err = fmt.Errorf("invalid min_free_space_gb threshold: %v", minFreeGB)
+		res.Message = res.Err.Error()
+		return res
+	}
 	if minFreeGB <= 0 {
 		res.Message = "pre-flight disk space check disabled"
+		return res
+	}
+	if dir == "" {
+		res.OK = false
+		res.Err = fmt.Errorf("cannot check free disk space: local directory path is empty")
+		res.Message = res.Err.Error()
 		return res
 	}
 	if statfsFn == nil {
@@ -73,7 +94,13 @@ func CheckFreeDiskSpace(dir string, minFreeGB float64, statfsFn StatfsFunc) Disk
 
 	resolved := resolveExistingDir(dir)
 	res.ResolvedDir = resolved
-	required := uint64(minFreeGB * float64(bytesPerGB))
+	reqFloat := minFreeGB * float64(bytesPerGB)
+	var required uint64
+	if reqFloat >= float64(math.MaxUint64) {
+		required = math.MaxUint64
+	} else {
+		required = uint64(reqFloat)
+	}
 	res.RequiredBytes = required
 
 	avail, err := statfsFn(resolved)

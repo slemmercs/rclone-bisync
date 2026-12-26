@@ -47,6 +47,16 @@ func (r *SyncRunner) emitPreflightWebhook(ctx context.Context, runID, event, tit
 	if noNotify || r.Notifier == nil || !r.Notifier.HasWebhook() {
 		return
 	}
+	errType := strings.ToUpper(event)
+	if r.Config != nil && r.Config.NotificationStateFile != "" {
+		ns := state.LoadNotificationState(r.Config.NotificationStateFile)
+		if !r.Notifier.ShouldNotifyError(errType, ns.LastErrorType, ns.LastErrorTimestamp) {
+			return
+		}
+		ns.LastErrorType = errType
+		ns.LastErrorTimestamp = float64(time.Now().Unix())
+		_ = state.WriteNotificationState(r.Config.NotificationStateFile, ns)
+	}
 	notifierRef := r.Notifier
 	loggerRef := r.Logger
 	profID, profName := r.profileIdentity()
@@ -59,8 +69,13 @@ func (r *SyncRunner) emitPreflightWebhook(ctx context.Context, runID, event, tit
 		ProfileName: profName,
 		RunID:       runID,
 	}
-	wCtx := context.WithoutCancel(ctx)
+	timeout := 15 * time.Second
+	if notifierRef.WebhookTimeoutSec > 0 {
+		timeout = time.Duration(notifierRef.WebhookTimeoutSec)*time.Second + 2*time.Second
+	}
+	wCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	go func() {
+		defer cancel()
 		if werr := notifierRef.SendWebhookEvent(wCtx, evt); werr != nil && loggerRef != nil {
 			loggerRef.Warn(fmt.Sprintf("[%s] %v", profID, werr))
 		}

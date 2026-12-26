@@ -133,12 +133,13 @@
           <input
             type="number"
             data-testid="min-free-space-gb"
-            v-model.number="form.min_free_space_gb"
+            :value="form.min_free_space_gb ?? 0"
+            @input="onMinFreeSpaceInput"
             min="0"
             step="0.5"
             class="w-full bg-carbon-canvas border border-carbon-border rounded-lg px-3 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-electric-blue"
           />
-          <span class="text-[10px] text-slate-500 mt-1 block">Checked before acquiring the profile lock (`MIN_FREE_SPACE_GB`). Set to 0 to disable.</span>
+          <span class="text-[10px] text-slate-500 mt-1 block">Checked before acquiring the profile lock (<code class="text-slate-400">MIN_FREE_SPACE_GB</code>). Set to 0 to disable.</span>
         </div>
 
         <label class="flex items-start gap-2.5 cursor-pointer p-3 rounded-lg bg-carbon-canvas border border-carbon-border sm:mt-5">
@@ -150,7 +151,7 @@
           />
           <div>
             <span class="text-xs font-semibold text-slate-200 block">Remote OAuth / Health Probe</span>
-            <span class="text-[10px] text-slate-500">Probe remote reachability & token validity before sync (`PREFLIGHT_REMOTE_PROBE`).</span>
+            <span class="text-[10px] text-slate-500">Probe remote reachability & token validity before sync (<code class="text-slate-400">PREFLIGHT_REMOTE_PROBE</code>).</span>
           </div>
         </label>
       </div>
@@ -162,4 +163,14 @@
 import type { ConfigDaemonSettings } from '../../types/models'
 
 const form = defineModel<ConfigDaemonSettings>({ required: true })
+
+function onMinFreeSpaceInput(e: Event) {
+  const raw = (e.target as HTMLInputElement).value.trim()
+  if (raw === '') {
+    form.value.min_free_space_gb = 0
+    return
+  }
+  const parsed = Number(raw)
+  form.value.min_free_space_gb = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0
+}
 </script>

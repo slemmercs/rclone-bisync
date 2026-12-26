@@ -3,6 +3,8 @@ package preflight
 import (
 	"context"
 	"errors"
+	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -142,5 +144,52 @@ func TestProbeRemoteHealth(t *testing.T) {
 	res = ProbeRemoteHealth(ctx, "gdrive:docs", &fakeProbeClient{aboutErr: errors.New("unsupported"), listErr: "HTTP 429 Too Many Requests"}, 0)
 	if res.OK || res.Category != classifier.CategoryRateLimit {
 		t.Fatalf("expected rate limit classification, got %+v", res)
+	}
+}
+
+func TestCheckFreeDiskSpace_RejectsInvalidAndEmpty(t *testing.T) {
+	invalid := []float64{math.NaN(), math.Inf(1), math.Inf(-1), 1e12}
+	for _, threshold := range invalid {
+		res := CheckFreeDiskSpace(t.TempDir(), threshold, func(string) (uint64, error) {
+			return 100 * bytesPerGB, nil
+		})
+		if res.OK || res.Err == nil {
+			t.Fatalf("expected error for threshold %v, got %+v", threshold, res)
+		}
+	}
+
+	res := CheckFreeDiskSpace("", 1, func(string) (uint64, error) {
+		return 100 * bytesPerGB, nil
+	})
+	if res.OK || res.Err == nil {
+		t.Fatalf("expected error for empty dir when enabled, got %+v", res)
+	}
+}
+
+func TestResolveExistingDir_RelativePath(t *testing.T) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	resolved := resolveExistingDir("nonexistent-subdir-xyz/nested")
+	if resolved != cwd {
+		t.Fatalf("expected relative missing path to resolve to cwd %q, got %q", cwd, resolved)
+	}
+}
+
+func TestProbeRemoteHealth_RedactsRawErrorSecrets(t *testing.T) {
+	ctx := context.Background()
+	raw := "GET https://example.test/api?token=supersecret123&x-amz-signature=sigabc failed: Bearer eyJhbGciOiJIUzI1NiJ9.abc ya29.fake-oauth-token-12345"
+	res := ProbeRemoteHealth(ctx, "gdrive:docs", &fakeProbeClient{aboutErr: errors.New("unsupported"), listErr: raw}, 0)
+	if res.OK {
+		t.Fatalf("expected probe failure, got %+v", res)
+	}
+	for _, leak := range []string{"supersecret123", "sigabc", "eyJhbGciOiJIUzI1NiJ9.abc", "ya29.fake-oauth-token-12345"} {
+		if strings.Contains(res.Message, leak) {
+			t.Fatalf("res.Message leaked secret %q: %s", leak, res.Message)
+		}
+		if strings.Contains(res.Err.Error(), leak) {
+			t.Fatalf("res.Err leaked secret %q: %s", leak, res.Err.Error())
+		}
 	}
 }
