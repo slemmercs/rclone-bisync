@@ -106,14 +106,6 @@
             <span class="text-[10px] text-slate-500">Suppress repetitive error spam.</span>
           </div>
         </label>
-
-        <label class="flex items-center gap-2.5 cursor-pointer p-2.5 rounded-lg bg-carbon-canvas border border-carbon-border sm:col-span-2">
-          <input type="checkbox" v-model="formFeatures.webhook_alerts" class="rounded bg-carbon-surface border-carbon-border text-electric-blue" />
-          <div>
-            <span class="text-xs font-semibold text-slate-200 block">External Webhook Alerts</span>
-            <span class="text-[10px] text-slate-500">Dispatch sync failure alerts to configured webhook endpoint.</span>
-          </div>
-        </label>
       </div>
     </div>
   </div>

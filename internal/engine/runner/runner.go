@@ -123,6 +123,7 @@ func NewSyncRunnerWithDeps(
 		Headers:       cfg.WebhookHeaders,
 		Template:      cfg.WebhookTemplate,
 	})
+	dispatcher.EnabledWebhookAlerts = cfg.Features["webhook_alerts"]
 	dispatcher.SetWatchdog(cfg.WatchdogPingURL, cfg.WatchdogTimeoutSec)
 	ownsLogger := false
 	if runLogger == nil {
@@ -202,13 +203,17 @@ func (r *SyncRunner) RunWithError(
 	startTime := time.Now()
 	r.prepareRun(runID)
 
+	if err := r.checkDiskPreflight(ctx, runID, origin, noNotify, startTime); err != nil {
+		return false, err
+	}
+
 	releaseLock, err := r.acquireLockStage(runID, origin, startTime)
 	if err != nil {
 		return false, err
 	}
 	defer releaseLock()
 
-	if err := r.preflightStage(runID, origin, force, startTime); err != nil {
+	if err := r.preflightStage(ctx, runID, origin, force, noNotify, startTime); err != nil {
 		return false, err
 	}
 

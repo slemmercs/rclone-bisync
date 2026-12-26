@@ -509,6 +509,8 @@ export interface ConfigDaemonSettings {
   rate_limit_backoff_hours: number
   rate_limit_retry_after_backoff?: boolean
   check_stale_locks?: boolean
+  min_free_space_gb?: number
+  preflight_remote_probe?: boolean
 }
 
 export interface ConfigLoggingSettings {

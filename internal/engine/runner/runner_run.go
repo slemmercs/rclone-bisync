@@ -3,11 +3,13 @@ package runner
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/core/classifier"
 	"github.com/slemmercs/rclone-bisync/internal/core/compiler"
 	"github.com/slemmercs/rclone-bisync/internal/core/notifier"
+	"github.com/slemmercs/rclone-bisync/internal/core/preflight"
 	"github.com/slemmercs/rclone-bisync/internal/core/state"
 	"github.com/slemmercs/rclone-bisync/internal/engine"
 	"github.com/slemmercs/rclone-bisync/internal/models"
@@ -41,13 +43,84 @@ func (r *SyncRunner) acquireLockStage(runID, origin string, startTime time.Time)
 	return func() { _ = r.LockMgr.Release() }, nil
 }
 
-func (r *SyncRunner) preflightStage(runID, origin string, force bool, startTime time.Time) error {
+func (r *SyncRunner) emitPreflightWebhook(ctx context.Context, runID, event, title, msg string, noNotify bool) {
+	if noNotify || r.Notifier == nil || !r.Notifier.HasWebhook() {
+		return
+	}
+	errType := strings.ToUpper(event)
+	if r.Config != nil && r.Config.NotificationStateFile != "" {
+		ns := state.LoadNotificationState(r.Config.NotificationStateFile)
+		if !r.Notifier.ShouldNotifyError(errType, ns.LastErrorType, ns.LastErrorTimestamp) {
+			return
+		}
+		ns.LastErrorType = errType
+		ns.LastErrorTimestamp = float64(time.Now().Unix())
+		_ = state.WriteNotificationState(r.Config.NotificationStateFile, ns)
+	}
+	notifierRef := r.Notifier
+	loggerRef := r.Logger
+	profID, profName := r.profileIdentity()
+	evt := notifier.WebhookEvent{
+		Event:       event,
+		Severity:    "failure",
+		Title:       r.notificationTitle(title),
+		Message:     msg,
+		ProfileID:   profID,
+		ProfileName: profName,
+		RunID:       runID,
+	}
+	timeout := 15 * time.Second
+	if notifierRef.WebhookTimeoutSec > 0 {
+		timeout = time.Duration(notifierRef.WebhookTimeoutSec)*time.Second + 2*time.Second
+	}
+	wCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	go func() {
+		defer cancel()
+		if werr := notifierRef.SendWebhookEvent(wCtx, evt); werr != nil && loggerRef != nil {
+			loggerRef.Warn(fmt.Sprintf("[%s] %v", profID, werr))
+		}
+	}()
+}
+
+// checkDiskPreflight verifies local disk space before acquiring the profile lock.
+func (r *SyncRunner) checkDiskPreflight(ctx context.Context, runID, origin string, noNotify bool, startTime time.Time) error {
+	if r.Config == nil || r.Config.MinFreeSpaceGB <= 0 {
+		return nil
+	}
+	res := preflight.CheckFreeDiskSpace(r.Config.LocalPath, r.Config.MinFreeSpaceGB, nil)
+	if res.OK {
+		return nil
+	}
+	if r.FSM != nil {
+		_, _ = r.FSM.Transition(engine.StateAborted, runID, res.Message, "LOW_DISK_SPACE")
+	}
+	r.recordAbort(runID, origin, fmt.Sprintf("Sync aborted: %s", res.Message), "LOW_DISK_SPACE", "error", startTime)
+	r.emitPreflightWebhook(ctx, runID, "low_disk_space", "Sync Aborted - Low Disk Space", res.Message, noNotify)
+	return res.Err
+}
+
+func (r *SyncRunner) preflightStage(ctx context.Context, runID, origin string, force, noNotify bool, startTime time.Time) error {
 	if !force && r.Config != nil && state.IsRateLimitActive(r.Config.RateLimitBackoffFile) {
 		if r.FSM != nil {
 			_, _ = r.FSM.Transition(engine.StateAborted, runID, "rate limit backoff is active", "RATE_LIMIT_BACKOFF")
 		}
 		r.recordAbort(runID, origin, "Sync skipped: rate limit backoff is active (use --force to override)", "RATE_LIMIT_BACKOFF", "warn", startTime)
 		return fmt.Errorf("rate limit backoff is active (use --force to override)")
+	}
+	if r.Config != nil && r.Config.PreflightRemoteProbe && r.Config.RemotePath != "" {
+		res := preflight.ProbeRemoteHealth(ctx, r.Config.RemotePath, r.Client, preflight.DefaultRemoteProbeTimeout)
+		if !res.OK {
+			errCode := "REMOTE_UNREACHABLE"
+			if res.Category == classifier.CategoryPermission {
+				errCode = "REMOTE_AUTH_FAILED"
+			}
+			if r.FSM != nil {
+				_, _ = r.FSM.Transition(engine.StateAborted, runID, res.Message, errCode)
+			}
+			r.recordAbort(runID, origin, fmt.Sprintf("Sync aborted: %s", res.Message), errCode, "error", startTime)
+			r.emitPreflightWebhook(ctx, runID, strings.ToLower(errCode), "Sync Aborted - Remote Health Check Failed", res.Message, noNotify)
+			return res.Err
+		}
 	}
 	return nil
 }

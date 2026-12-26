@@ -82,6 +82,10 @@ func buildConfigResponse(cfg *config.Config, globals models.GlobalDefaults) mode
 		}
 		daemonSettings.RateLimitRetryAfterBackoff = cfg.RateLimitRetryAfterBackoff
 		daemonSettings.CheckStaleLocks = cfg.CheckStaleLocks
+		if cfg.MinFreeSpaceGB >= 0 {
+			daemonSettings.MinFreeSpaceGB = cfg.MinFreeSpaceGB
+		}
+		daemonSettings.PreflightRemoteProbe = cfg.PreflightRemoteProbe
 
 		if cfg.MaxLogSizeMB > 0 {
 			loggingSettings.MaxLogSizeMB = cfg.MaxLogSizeMB

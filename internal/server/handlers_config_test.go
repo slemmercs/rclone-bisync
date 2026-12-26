@@ -651,3 +651,31 @@ func TestConfigUpdateSections_NotificationsAndDaemon(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyDaemonPatch_MinFreeSpaceValidation(t *testing.T) {
+	cfg := &config.Config{MinFreeSpaceGB: 5}
+	env := map[string]string{}
+
+	if err := applyDaemonPatch(cfg, &models.ConfigDaemonPatch{
+		MinFreeSpaceGB: models.Ptr(-1.0),
+	}, env); err == nil {
+		t.Fatalf("expected error for negative min_free_space_gb")
+	}
+	if err := applyDaemonPatch(cfg, &models.ConfigDaemonPatch{
+		MinFreeSpaceGB: models.Ptr(1e12),
+	}, env); err == nil {
+		t.Fatalf("expected error for overflow min_free_space_gb")
+	}
+	if cfg.MinFreeSpaceGB != 5 {
+		t.Fatalf("expected existing MinFreeSpaceGB preserved on error, got %v", cfg.MinFreeSpaceGB)
+	}
+
+	if err := applyDaemonPatch(cfg, &models.ConfigDaemonPatch{
+		MinFreeSpaceGB: models.Ptr(12.5),
+	}, env); err != nil {
+		t.Fatalf("unexpected error for valid min_free_space_gb: %v", err)
+	}
+	if cfg.MinFreeSpaceGB != 12.5 || env["MIN_FREE_SPACE_GB"] != "12.5" {
+		t.Fatalf("expected MinFreeSpaceGB updated to 12.5, got cfg=%v env=%q", cfg.MinFreeSpaceGB, env["MIN_FREE_SPACE_GB"])
+	}
+}

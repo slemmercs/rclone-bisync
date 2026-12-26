@@ -21,6 +21,7 @@ DEV_MODE=false
 PROXY_ONLY=false
 FRESH_MODE=false
 SMOKE_MCP=false
+SMOKE_MCP_MUTATE=false
 
 print_usage() {
     cat <<EOF
@@ -42,6 +43,7 @@ Options:
       --rc-port <port>     Rclone RC daemon port (default: 5575)
       --vite-port <port>   Vite frontend dev server port (default: 5173)
       --smoke-mcp          Start sandbox, run MCP SSE protocol smoke test (cmd/mcpsmoke), and exit
+      --smoke-mcp-mutate   Start sandbox, run MCP mutating lifecycle smoke test (cmd/mcpsmoke --mutate), and exit
 
 Examples:
   ./scripts/run-sandbox.sh                               # Seeded sandbox dashboard
@@ -113,6 +115,11 @@ while [[ $# -gt 0 ]]; do
             ;;
         --smoke-mcp)
             SMOKE_MCP=true
+            shift
+            ;;
+        --smoke-mcp-mutate)
+            SMOKE_MCP=true
+            SMOKE_MCP_MUTATE=true
             shift
             ;;
         --port)
@@ -629,7 +636,11 @@ if [[ "$SMOKE_MCP" == "true" ]]; then
         echo "❌ Sandbox dashboard/MCP did not become ready in time."
         exit 1
     fi
-    (cd "$REPO_ROOT" && go run ./cmd/mcpsmoke --url "http://127.0.0.1:$MCP_PORT/sse")
+    SMOKE_ARGS=(--url "http://127.0.0.1:$MCP_PORT/sse")
+    if [[ "$SMOKE_MCP_MUTATE" == "true" ]]; then
+        SMOKE_ARGS+=(--mutate --timeout 45s)
+    fi
+    (cd "$REPO_ROOT" && go run ./cmd/mcpsmoke "${SMOKE_ARGS[@]}")
     exit 0
 fi
 

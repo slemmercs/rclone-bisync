@@ -174,9 +174,9 @@ func (d *Dispatcher) effectiveWebhookConfig() WebhookConfig {
 	return cfg
 }
 
-// HasWebhook returns true when a webhook endpoint URL is configured.
+// HasWebhook returns true when webhook alerts are enabled and a webhook endpoint URL is configured.
 func (d *Dispatcher) HasWebhook() bool {
-	if d == nil {
+	if d == nil || !d.EnabledWebhookAlerts {
 		return false
 	}
 	return strings.TrimSpace(d.effectiveWebhookConfig().URL) != ""
@@ -185,7 +185,7 @@ func (d *Dispatcher) HasWebhook() bool {
 // SendWebhookEvent delivers a structured event using Apprise API preset or custom template mode.
 // Errors are sanitized so URLs, tokens, headers, and Apprise target URLs are never leaked.
 func (d *Dispatcher) SendWebhookEvent(ctx context.Context, evt WebhookEvent) error {
-	if d == nil {
+	if d == nil || !d.EnabledWebhookAlerts {
 		return nil
 	}
 	return d.SendWebhookEventWithConfig(ctx, d.effectiveWebhookConfig(), evt)

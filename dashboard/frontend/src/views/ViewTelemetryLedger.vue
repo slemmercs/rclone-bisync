@@ -88,6 +88,17 @@
           {{ logsStore.areAllClustersExpanded ? 'Collapse All' : 'Expand All' }}
         </button>
 
+        <!-- Refresh Button -->
+        <button
+          @click="reloadLogs(logsStore.ledgerPage)"
+          :disabled="logsStore.loading"
+          class="text-[11px] font-mono px-2 py-0.5 rounded bg-carbon-elevated hover:bg-slate-700 text-slate-300 border border-carbon-border transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-40"
+          title="Refresh unified log ledger"
+        >
+          <i class="pi pi-refresh text-xs" :class="{ 'pi-spin': logsStore.loading }"></i>
+          <span>Refresh</span>
+        </button>
+
         <!-- Daemon Stream Modal Button -->
         <button
           @click="logsStore.openDaemonModal(null)"
@@ -289,11 +300,12 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, watch } from 'vue'
 import { useLogsStore } from '../stores/logs'
 import { useProfilesStore } from '../stores/profiles'
 import { useExplorerStore } from '../stores/explorer'
 import { useAppStore } from '../stores/app'
+import { useTelemetryStore } from '../stores/telemetry'
 import { useToastNotification } from '../composables/useToastNotification'
 import { useLogClipboardExport, getAuditActionBadgeClass } from '../composables/useLogFilteringAndExport'
 import type { LogEntry } from '../types/logs'
@@ -303,6 +315,7 @@ const logsStore = useLogsStore()
 const profilesStore = useProfilesStore()
 const explorerStore = useExplorerStore()
 const appStore = useAppStore()
+const telemetryStore = useTelemetryStore()
 const { copySingleLog } = useLogClipboardExport()
 const toast = useToastNotification()
 
@@ -342,9 +355,20 @@ function reloadLogs(page = 1) {
 }
 
 onMounted(() => {
-  if (logsStore.rawBisyncLogs.length === 0) {
-    reloadLogs(1)
-  }
+  reloadLogs(1)
 })
+
+// Auto-refresh page 1 when a running sync completes or a new metric sample lands.
+watch(
+  () => [telemetryStore.isSyncing, telemetryStore.metrics.length, telemetryStore.metrics[telemetryStore.metrics.length - 1]?.timestamp] as const,
+  ([syncing, len, latestTs], [prevSyncing, prevLen, prevTs]) => {
+    if (logsStore.ledgerPage !== 1 || logsStore.loading) return
+    const syncFinished = prevSyncing && !syncing
+    const newMetric = len > prevLen || (latestTs && latestTs !== prevTs)
+    if (syncFinished || newMetric) {
+      reloadLogs(1)
+    }
+  },
+)
 </script>
 

@@ -112,7 +112,9 @@ func buildConfigPatch(cur *config.Config, req models.UpdateConfigRequest) (*conf
 		}
 	}
 
-	applyDaemonPatch(next, req.Daemon, envUpdates)
+	if err := applyDaemonPatch(next, req.Daemon, envUpdates); err != nil {
+		return nil, nil, err
+	}
 	applyLoggingPatch(next, req.Logging, envUpdates)
 	applyCleanupPatch(next, req.Cleanup, envUpdates)
 	applyTelemetryPatch(next, req.Telemetry, envUpdates)

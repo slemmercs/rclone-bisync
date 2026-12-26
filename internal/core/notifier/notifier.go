@@ -27,6 +27,7 @@ type Dispatcher struct {
 	WatchdogPingURL           string
 	WatchdogTimeoutSec        int
 	EnabledSmartNotifications bool
+	EnabledWebhookAlerts      bool
 	ErrorRepeatHours          float64
 	IconPath                  string
 	expireMs                  int // Optional expire-time in ms (used in tests so critical notifications auto-dismiss)
@@ -50,6 +51,7 @@ func NewDispatcher(appName, webhookURL string, webhookTimeoutSec int, smartNotif
 		WebhookURL:                webhookURL,
 		WebhookTimeoutSec:         webhookTimeoutSec,
 		EnabledSmartNotifications: smartNotifications,
+		EnabledWebhookAlerts:      true,
 		ErrorRepeatHours:          errorRepeatHours,
 		IconPath:                  iconPath,
 		httpClient: &http.Client{
@@ -143,7 +145,7 @@ func (d *Dispatcher) ShouldNotifyError(errType string, lastErrorType string, las
 
 // SendWebhook delivers a sanitized JSON payload to the configured webhook endpoint.
 func (d *Dispatcher) SendWebhook(eventType string, data map[string]interface{}) error {
-	if d.WebhookURL == "" {
+	if !d.EnabledWebhookAlerts || d.WebhookURL == "" {
 		return nil
 	}
 

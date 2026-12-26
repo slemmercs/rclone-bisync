@@ -252,6 +252,38 @@ func TestRedactSecrets_PointerValues(t *testing.T) {
 	}
 }
 
+func TestIsSensitiveKeyName_WebhookMetadataVsSecrets(t *testing.T) {
+	nonSecret := []string{
+		"webhook_mode",
+		"webhook_format",
+		"webhook_tag",
+		"webhook_template",
+		"webhook_timeout",
+		"webhook_timeout_sec",
+		"webhook_alerts",
+		"FEATURE_WEBHOOK_ALERTS",
+	}
+	for _, k := range nonSecret {
+		if IsSensitiveKeyName(k) {
+			t.Errorf("expected non-secret webhook metadata key %q NOT to be sensitive", k)
+		}
+	}
+
+	secret := []string{
+		"webhook_url",
+		"webhook_urls",
+		"webhook_headers",
+		"WEBHOOK_URL",
+		"auth_token_format",
+		"secret_tag",
+	}
+	for _, k := range secret {
+		if !IsSensitiveKeyName(k) {
+			t.Errorf("expected secret key %q to remain sensitive", k)
+		}
+	}
+}
+
 func TestIsSensitiveKeyNamePrefixSuffix(t *testing.T) {
 	// Prefix ignore cases
 	if IsSensitiveKeyName("has_password") {

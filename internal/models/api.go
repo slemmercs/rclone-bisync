@@ -117,6 +117,8 @@ type ConfigDaemonSettings struct {
 	RateLimitBackoffHours      float64 `json:"rate_limit_backoff_hours"`
 	RateLimitRetryAfterBackoff bool    `json:"rate_limit_retry_after_backoff,omitempty"`
 	CheckStaleLocks            bool    `json:"check_stale_locks,omitempty"`
+	MinFreeSpaceGB             float64 `json:"min_free_space_gb"`
+	PreflightRemoteProbe       bool    `json:"preflight_remote_probe"`
 }
 
 // ConfigLoggingSettings represents log file size and backup retention.

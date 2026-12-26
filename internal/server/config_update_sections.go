@@ -2,18 +2,20 @@ package server
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
 
 	"github.com/slemmercs/rclone-bisync/internal/config"
 	"github.com/slemmercs/rclone-bisync/internal/core/notifier"
+	"github.com/slemmercs/rclone-bisync/internal/core/preflight"
 	"github.com/slemmercs/rclone-bisync/internal/models"
 )
 
-func applyDaemonPatch(cfg *config.Config, d *models.ConfigDaemonPatch, envUpdates map[string]string) {
+func applyDaemonPatch(cfg *config.Config, d *models.ConfigDaemonPatch, envUpdates map[string]string) error {
 	if d == nil || cfg == nil {
-		return
+		return nil
 	}
 	if d.JobTimeoutSeconds != nil && *d.JobTimeoutSeconds > 0 {
 		cfg.JobTimeoutSeconds = *d.JobTimeoutSeconds
@@ -47,6 +49,19 @@ func applyDaemonPatch(cfg *config.Config, d *models.ConfigDaemonPatch, envUpdate
 		cfg.RateLimitRetryAfterBackoff = *d.RateLimitRetryAfterBackoff
 		envUpdates["RATE_LIMIT_RETRY_AFTER_BACKOFF"] = strconv.FormatBool(*d.RateLimitRetryAfterBackoff)
 	}
+	if d.MinFreeSpaceGB != nil {
+		v := *d.MinFreeSpaceGB
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > preflight.MaxMinFreeSpaceGB {
+			return fmt.Errorf("invalid min_free_space_gb: must be a finite number between 0 and %.0f", preflight.MaxMinFreeSpaceGB)
+		}
+		cfg.MinFreeSpaceGB = v
+		envUpdates["MIN_FREE_SPACE_GB"] = strconv.FormatFloat(v, 'f', -1, 64)
+	}
+	if d.PreflightRemoteProbe != nil {
+		cfg.PreflightRemoteProbe = *d.PreflightRemoteProbe
+		envUpdates["PREFLIGHT_REMOTE_PROBE"] = strconv.FormatBool(*d.PreflightRemoteProbe)
+	}
+	return nil
 }
 
 func applyLoggingPatch(cfg *config.Config, l *models.ConfigLoggingPatch, envUpdates map[string]string) {

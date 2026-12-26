@@ -76,6 +76,11 @@ type Config struct {
 	ValidateConfigOnStartup bool
 	RequireLocalPathExists  bool
 
+	// MinFreeSpaceGB configures the pre-flight local disk free-space threshold before lock acquisition (0 disables).
+	MinFreeSpaceGB float64
+	// PreflightRemoteProbe enables a lightweight pre-flight OAuth/reachability check before launching bisync.
+	PreflightRemoteProbe bool
+
 	DebugMode          bool
 	MCPReadOnly        bool
 	MCPEnabled         bool
@@ -302,6 +307,9 @@ func LoadConfig(searchDirs ...string) (*Config, error) {
 
 		ValidateConfigOnStartup: getEnvBool("VALIDATE_CONFIG_ON_STARTUP", true),
 		RequireLocalPathExists:  getEnvBool("REQUIRE_LOCAL_PATH_EXISTS", true),
+
+		MinFreeSpaceGB:       getEnvFloat("MIN_FREE_SPACE_GB", 0),
+		PreflightRemoteProbe: getEnvBool("PREFLIGHT_REMOTE_PROBE", false),
 
 		DebugMode:          getEnvBool("DEBUG_MODE", false),
 		MCPReadOnly:        getEnvBool("MCP_READ_ONLY", false),
