@@ -230,6 +230,10 @@ func TestRunMutateSuite_LifecycleAndSafety(t *testing.T) {
 			if args["path"] == "RCLONE_TEST" {
 				return "canary protected", true, nil
 			}
+			tok, _ := args["confirmation_token"].(string)
+			if tok == "" {
+				return `{"status":"confirmation_required","token":"tok-del-item"}`, false, nil
+			}
 			return `{"status":"success"}`, false, nil
 		case "bisync_inspect_conflict_session":
 			return `{"active":true,"session":{"id":"rev-sandbox-2026","profile_id":"prof_sandbox","deletions":[{"id":"del-cand-1"}]}}`, false, nil
@@ -252,6 +256,39 @@ func TestRunMutateSuite_LifecycleAndSafety(t *testing.T) {
 			if resync && !dryRun {
 				return `{"status":"confirmation_required","token":"tok-resync"}`, false, nil
 			}
+			return `{"status":"success"}`, false, nil
+		case "bisync_rollback_profile":
+			tok, _ := args["confirmation_token"].(string)
+			if tok == "" {
+				return `{"status":"confirmation_required","token":"tok-rb"}`, false, nil
+			}
+			return `{"status":"success"}`, false, nil
+		case "bisync_mkdir", "bisync_copy_item", "bisync_move_item":
+			return `{"status":"success"}`, false, nil
+		case "bisync_explore_path":
+			return `{"items":[{"name":"sample.txt","is_dir":false}]}`, false, nil
+		case "bisync_purge_dir":
+			tok, _ := args["confirmation_token"].(string)
+			if tok == "" {
+				return `{"status":"confirmation_required","token":"tok-purge"}`, false, nil
+			}
+			return `{"status":"success"}`, false, nil
+		case "bisync_create_remote", "bisync_create_crypt_remote":
+			return `{"status":"success"}`, false, nil
+		case "bisync_delete_remote":
+			tok, _ := args["confirmation_token"].(string)
+			if tok == "" {
+				return `{"status":"confirmation_required","token":"tok-rem"}`, false, nil
+			}
+			return `{"status":"success"}`, false, nil
+		case "bisync_hasher_command":
+			return "not a hasher remote", true, nil
+		case "bisync_dedupe_by_hash":
+			if args["mode"] == "list" {
+				return `{"status":"success","duplicates":[]}`, false, nil
+			}
+			return `{"status":"confirmation_required","token":"tok-dedupe"}`, false, nil
+		case "bisync_simulate_filters", "bisync_verify_integrity":
 			return `{"status":"success"}`, false, nil
 		default:
 			return "unexpected tool: " + name, true, nil

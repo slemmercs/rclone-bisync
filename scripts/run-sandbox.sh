@@ -638,7 +638,7 @@ if [[ "$SMOKE_MCP" == "true" ]]; then
     fi
     SMOKE_ARGS=(--url "http://127.0.0.1:$MCP_PORT/sse")
     if [[ "$SMOKE_MCP_MUTATE" == "true" ]]; then
-        SMOKE_ARGS+=(--mutate)
+        SMOKE_ARGS+=(--mutate --timeout 45s)
     fi
     (cd "$REPO_ROOT" && go run ./cmd/mcpsmoke "${SMOKE_ARGS[@]}")
     exit 0

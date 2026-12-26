@@ -96,6 +96,11 @@ func runMutateSuite(call toolCaller) error {
 		return fmt.Errorf("bisync_update_profile expected updated name, got: %s", updateText)
 	}
 
+	// 3b. Roll back the temporary profile from v2 to v1 via confirmation ticket.
+	if err := runProfileRollbackCheck(call, created.ID); err != nil {
+		return err
+	}
+
 	// 4. Verify delete requires a confirmation ticket.
 	gateText, isErr, err := call("bisync_delete_profile", map[string]any{
 		"profile_id": created.ID,
@@ -151,7 +156,23 @@ func runMutateSuite(call toolCaller) error {
 		return fmt.Errorf("expected bisync_delete_item on RCLONE_TEST to be rejected")
 	}
 
-	return runReviewAndPresyncSuite(call)
+	if err := runReviewAndPresyncSuite(call); err != nil {
+		return err
+	}
+	if err := runExplorerOpsSuite(call, listPayload.Profiles[0].ID); err != nil {
+		return err
+	}
+	if err := runRemoteOpsSuite(call, seedRemote); err != nil {
+		return err
+	}
+	execProfileID := listPayload.Profiles[0].ID
+	for _, p := range listPayload.Profiles {
+		if p.ID == "prof_backup" {
+			execProfileID = p.ID
+			break
+		}
+	}
+	return runExecutionOpsSuite(call, seedRemote, execProfileID)
 }
 
 func runReviewAndPresyncSuite(call toolCaller) error {
