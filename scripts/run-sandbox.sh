@@ -266,6 +266,7 @@ printf "Quarterly Report duplicate test data\n" > "$SANDBOX_DIR/remote_storage/d
 printf "DEDUPLICATION_CRYPTOGRAPHIC_HASH_EXACT_MATCH_2026\n" > "$SANDBOX_DIR/remote_storage/duplicates/hash_match_file.bin"
 printf "Remote version of conflict file with differing size.\nModified remotely at %s\nAdditional remote metadata line.\n" "$(date -u)" > "$SANDBOX_DIR/remote_storage/conflict_candidate.txt"
 touch "$SANDBOX_DIR/remote_storage/RCLONE_TEST"
+touch "$SANDBOX_DIR/remote_storage/projects/RCLONE_TEST"
 
 # Duplicate files for dedupe testing (cross-folder hash collisions)
 printf "Quarterly Report duplicate test data\n" > "$SANDBOX_DIR/remote_storage/duplicates/report_copy.txt"
