@@ -158,3 +158,41 @@ func TestHandleBackupExport_RecordsContextActorInAudit(t *testing.T) {
 		t.Fatalf("expected audit actor 'api-key-test', got %+v", events)
 	}
 }
+
+func TestHandleBackupRestore_ValidationErrors(t *testing.T) {
+	dir := t.TempDir()
+	srv := NewServer(&config.Config{BaseDir: dir}, nil, nil)
+
+	// Empty archive_b64 -> 400
+	req := httptest.NewRequest(http.MethodPost, "/api/backup/restore", bytes.NewBufferString(`{"passphrase":"correct-horse-battery-staple"}`))
+	rr := httptest.NewRecorder()
+	srv.handleBackupRestore(rr, req)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for empty archive_b64, got %d", rr.Code)
+	}
+
+	// Invalid base64 -> 400
+	req = httptest.NewRequest(http.MethodPost, "/api/backup/restore", bytes.NewBufferString(`{"passphrase":"correct-horse-battery-staple","archive_b64":"!!!not-b64!!!"}`))
+	rr = httptest.NewRecorder()
+	srv.handleBackupRestore(rr, req)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid base64, got %d", rr.Code)
+	}
+
+	// Valid base64 but corrupt archive -> 400
+	req = httptest.NewRequest(http.MethodPost, "/api/backup/restore", bytes.NewBufferString(`{"passphrase":"correct-horse-battery-staple","archive_b64":"YWJjZA=="}`))
+	rr = httptest.NewRecorder()
+	srv.handleBackupRestore(rr, req)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for corrupt archive, got %d", rr.Code)
+	}
+
+	// Nil config -> 503
+	nilSrv := &Server{}
+	req = httptest.NewRequest(http.MethodPost, "/api/backup/restore", bytes.NewBufferString(`{}`))
+	rr = httptest.NewRecorder()
+	nilSrv.handleBackupRestore(rr, req)
+	if rr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for nil config, got %d", rr.Code)
+	}
+}

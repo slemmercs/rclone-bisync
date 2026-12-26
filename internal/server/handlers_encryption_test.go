@@ -176,6 +176,22 @@ func TestHandleSaveDaemonPassphrase(t *testing.T) {
 	if wFail.Code != http.StatusBadRequest {
 		t.Fatalf("expected status 400 when decryption fails, got %d", wFail.Code)
 	}
+
+	// Case 5: Invalid JSON on set/remove + failing runner on set
+	for _, path := range []string{"/api/config/encryption/set", "/api/config/encryption/remove"} {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{bad"))
+		w := httptest.NewRecorder()
+		s.Mux.ServeHTTP(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for invalid JSON on %s, got %d", path, w.Code)
+		}
+	}
+	reqSetFail := httptest.NewRequest(http.MethodPost, "/api/config/encryption/set", strings.NewReader(`{"password":"secret"}`))
+	wSetFail := httptest.NewRecorder()
+	s.Mux.ServeHTTP(wSetFail, reqSetFail)
+	if wSetFail.Code < 400 {
+		t.Fatalf("expected error status for failing runner on set, got %d", wSetFail.Code)
+	}
 }
 
 func TestHandleConfigEncryption_NilService(t *testing.T) {

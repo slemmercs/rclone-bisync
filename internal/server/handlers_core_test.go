@@ -178,3 +178,33 @@ func TestCoreEndpoints_NilService(t *testing.T) {
 		t.Errorf("expected 503 Service Unavailable, got %d", w.Code)
 	}
 }
+
+func TestCoreEndpoints_RCError(t *testing.T) {
+	mockRC := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"rc boom"}`))
+	}))
+	defer mockRC.Close()
+
+	srv := setupTestServerWithCore(mockRC.URL)
+	for _, tc := range []struct {
+		method, path, body string
+	}{
+		{http.MethodGet, "/api/core/bwlimit", ""},
+		{http.MethodPost, "/api/core/bwlimit", `{"rate":"10M"}`},
+		{http.MethodGet, "/api/core/stats", ""},
+	} {
+		var rBody *bytes.Buffer
+		if tc.body != "" {
+			rBody = bytes.NewBufferString(tc.body)
+		} else {
+			rBody = &bytes.Buffer{}
+		}
+		req := httptest.NewRequest(tc.method, tc.path, rBody)
+		w := httptest.NewRecorder()
+		srv.Mux.ServeHTTP(w, req)
+		if w.Code < 400 {
+			t.Errorf("%s %s expected error status, got %d", tc.method, tc.path, w.Code)
+		}
+	}
+}
