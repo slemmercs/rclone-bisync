@@ -120,6 +120,41 @@
         </label>
       </div>
     </div>
+
+    <!-- Card 4: Pre-Flight Health Gates -->
+    <div class="p-4 bg-carbon-surface border border-carbon-border rounded-xl space-y-3">
+      <div>
+        <h4 class="text-xs font-bold text-white">Pre-Flight Health Gates</h4>
+        <p class="text-[11px] text-slate-400 mt-0.5">Fail fast before launching bisync when local disk space is low or remote OAuth credentials expire.</p>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1 items-start">
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 mb-1">Min Free Disk Space (GB)</label>
+          <input
+            type="number"
+            data-testid="min-free-space-gb"
+            v-model.number="form.min_free_space_gb"
+            min="0"
+            step="0.5"
+            class="w-full bg-carbon-canvas border border-carbon-border rounded-lg px-3 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-electric-blue"
+          />
+          <span class="text-[10px] text-slate-500 mt-1 block">Checked before acquiring the profile lock (`MIN_FREE_SPACE_GB`). Set to 0 to disable.</span>
+        </div>
+
+        <label class="flex items-start gap-2.5 cursor-pointer p-3 rounded-lg bg-carbon-canvas border border-carbon-border sm:mt-5">
+          <input
+            type="checkbox"
+            data-testid="preflight-remote-probe"
+            v-model="form.preflight_remote_probe"
+            class="rounded bg-carbon-surface border-carbon-border text-electric-blue mt-0.5"
+          />
+          <div>
+            <span class="text-xs font-semibold text-slate-200 block">Remote OAuth / Health Probe</span>
+            <span class="text-[10px] text-slate-500">Probe remote reachability & token validity before sync (`PREFLIGHT_REMOTE_PROBE`).</span>
+          </div>
+        </label>
+      </div>
+    </div>
   </div>
 </template>
 

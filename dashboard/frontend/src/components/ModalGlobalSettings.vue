@@ -91,6 +91,7 @@
         <SettingsAlertsTab
           v-else-if="activeTab === 'notifications'"
           v-model="formNotifications"
+          v-model:formFeatures="formFeatures"
         />
 
         <!-- TAB 7: ENCRYPTION -->

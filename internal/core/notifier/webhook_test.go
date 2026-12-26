@@ -138,3 +138,48 @@ func TestValidateWebhookTemplate(t *testing.T) {
 		t.Fatal("expected invalid template error")
 	}
 }
+
+func TestWebhookAlertsToggle_GatesDelivery(t *testing.T) {
+	called := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called++
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	d := NewDispatcher("BisyncHub", srv.URL, 5, false, 1.0, "")
+	d.EnabledWebhookAlerts = false
+
+	if d.HasWebhook() {
+		t.Fatal("expected HasWebhook() to be false when EnabledWebhookAlerts is false")
+	}
+	if err := d.SendWebhook("sync_failed", map[string]interface{}{"k": "v"}); err != nil {
+		t.Fatalf("expected nil error when disabled: %v", err)
+	}
+	if err := d.SendWebhookEvent(context.Background(), WebhookEvent{Event: "sync_failed"}); err != nil {
+		t.Fatalf("expected nil error when disabled: %v", err)
+	}
+	if called != 0 {
+		t.Fatalf("expected 0 outbound webhook calls while disabled, got %d", called)
+	}
+
+	// SendWebhookEventWithConfig (used by POST /api/notifications/test) still works for testing before enabling.
+	if err := d.SendWebhookEventWithConfig(context.Background(), WebhookConfig{Mode: WebhookModeApprise, URL: srv.URL}, WebhookEvent{Event: "test"}); err != nil {
+		t.Fatalf("expected SendWebhookEventWithConfig to succeed: %v", err)
+	}
+	if called != 1 {
+		t.Fatalf("expected 1 test call, got %d", called)
+	}
+
+	// Once enabled, HasWebhook() and SendWebhookEvent() deliver normally.
+	d.EnabledWebhookAlerts = true
+	if !d.HasWebhook() {
+		t.Fatal("expected HasWebhook() to be true when enabled and URL is set")
+	}
+	if err := d.SendWebhookEvent(context.Background(), WebhookEvent{Event: "sync_failed"}); err != nil {
+		t.Fatalf("expected SendWebhookEvent to succeed when enabled: %v", err)
+	}
+	if called != 2 {
+		t.Fatalf("expected 2 calls after enabling, got %d", called)
+	}
+}

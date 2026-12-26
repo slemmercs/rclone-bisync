@@ -73,6 +73,19 @@
       </div>
 
       <div class="space-y-3 pt-1">
+        <label class="flex items-center gap-2.5 cursor-pointer p-2.5 rounded-lg bg-carbon-canvas border border-carbon-border">
+          <input
+            type="checkbox"
+            data-testid="webhook-alerts-enabled"
+            v-model="formFeatures.webhook_alerts"
+            class="rounded bg-carbon-surface border-carbon-border text-electric-blue"
+          />
+          <div>
+            <span class="text-xs font-semibold text-slate-200 block">Enable External Webhook Alerts</span>
+            <span class="text-[10px] text-slate-500">Master switch for dispatching sync & pre-flight alerts to the webhook endpoint below.</span>
+          </div>
+        </label>
+
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label class="block text-xs font-semibold text-slate-300 mb-1">Provider Mode</label>
@@ -185,9 +198,10 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { api } from '../../api/client'
-import type { ConfigNotificationSettings } from '../../types/models'
+import type { ConfigNotificationSettings, ConfigFeatureSettings } from '../../types/models'
 
 const form = defineModel<ConfigNotificationSettings>({ required: true })
+const formFeatures = defineModel<ConfigFeatureSettings>('formFeatures', { required: true })
 
 const testingWebhook = ref(false)
 const testResult = ref<{ ok: boolean; message: string } | null>(null)

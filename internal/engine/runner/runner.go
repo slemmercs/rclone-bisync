@@ -123,6 +123,7 @@ func NewSyncRunnerWithDeps(
 		Headers:       cfg.WebhookHeaders,
 		Template:      cfg.WebhookTemplate,
 	})
+	dispatcher.EnabledWebhookAlerts = cfg.Features["webhook_alerts"]
 	dispatcher.SetWatchdog(cfg.WatchdogPingURL, cfg.WatchdogTimeoutSec)
 	ownsLogger := false
 	if runLogger == nil {

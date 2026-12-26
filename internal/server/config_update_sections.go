@@ -47,6 +47,14 @@ func applyDaemonPatch(cfg *config.Config, d *models.ConfigDaemonPatch, envUpdate
 		cfg.RateLimitRetryAfterBackoff = *d.RateLimitRetryAfterBackoff
 		envUpdates["RATE_LIMIT_RETRY_AFTER_BACKOFF"] = strconv.FormatBool(*d.RateLimitRetryAfterBackoff)
 	}
+	if d.MinFreeSpaceGB != nil && *d.MinFreeSpaceGB >= 0 {
+		cfg.MinFreeSpaceGB = *d.MinFreeSpaceGB
+		envUpdates["MIN_FREE_SPACE_GB"] = strconv.FormatFloat(*d.MinFreeSpaceGB, 'f', -1, 64)
+	}
+	if d.PreflightRemoteProbe != nil {
+		cfg.PreflightRemoteProbe = *d.PreflightRemoteProbe
+		envUpdates["PREFLIGHT_REMOTE_PROBE"] = strconv.FormatBool(*d.PreflightRemoteProbe)
+	}
 }
 
 func applyLoggingPatch(cfg *config.Config, l *models.ConfigLoggingPatch, envUpdates map[string]string) {

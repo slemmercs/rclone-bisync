@@ -46,6 +46,8 @@ export const useSettingsStore = defineStore('settings', () => {
     rate_limit_backoff_hours: 1,
     rate_limit_retry_after_backoff: true,
     check_stale_locks: true,
+    min_free_space_gb: 0,
+    preflight_remote_probe: false,
   })
 
   const loggingSettings = ref<ConfigLoggingSettings>({
