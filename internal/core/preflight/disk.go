@@ -1,0 +1,102 @@
+package preflight
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"golang.org/x/sys/unix"
+)
+
+const bytesPerGB = 1024 * 1024 * 1024
+
+// StatfsFunc returns available free bytes on the filesystem hosting path.
+// Callers may inject a fake in unit tests.
+type StatfsFunc func(path string) (uint64, error)
+
+// DiskSpaceResult describes the outcome of a pre-flight free-disk-space check.
+type DiskSpaceResult struct {
+	TargetDir      string `json:"target_dir"`
+	ResolvedDir    string `json:"resolved_dir"`
+	AvailableBytes uint64 `json:"available_bytes"`
+	RequiredBytes  uint64 `json:"required_bytes"`
+	OK             bool   `json:"ok"`
+	Message        string `json:"message"`
+	Err            error  `json:"-"`
+}
+
+// DefaultStatfs queries available unprivileged disk space using unix.Statfs.
+func DefaultStatfs(path string) (uint64, error) {
+	var stat unix.Statfs_t
+	if err := unix.Statfs(path, &stat); err != nil {
+		return 0, err
+	}
+	if stat.Bsize <= 0 {
+		return 0, fmt.Errorf("invalid disk block size reported by filesystem: %d", stat.Bsize)
+	}
+	return stat.Bavail * uint64(stat.Bsize), nil
+}
+
+// resolveExistingDir walks up from dir until an existing directory is found, falling back to "/".
+func resolveExistingDir(dir string) string {
+	targetDir := dir
+	for targetDir != "" && targetDir != "/" && targetDir != "." {
+		if fi, err := os.Stat(targetDir); err == nil && fi.IsDir() {
+			return targetDir
+		}
+		parent := filepath.Dir(targetDir)
+		if parent == targetDir {
+			break
+		}
+		targetDir = parent
+	}
+	if targetDir == "" || targetDir == "." {
+		return "/"
+	}
+	return targetDir
+}
+
+// CheckFreeDiskSpace verifies that the filesystem hosting dir has at least minFreeGB free.
+// Setting minFreeGB <= 0 disables the check and returns OK: true immediately.
+func CheckFreeDiskSpace(dir string, minFreeGB float64, statfsFn StatfsFunc) DiskSpaceResult {
+	res := DiskSpaceResult{
+		TargetDir: dir,
+		OK:        true,
+	}
+	if minFreeGB <= 0 {
+		res.Message = "pre-flight disk space check disabled"
+		return res
+	}
+	if statfsFn == nil {
+		statfsFn = DefaultStatfs
+	}
+
+	resolved := resolveExistingDir(dir)
+	res.ResolvedDir = resolved
+	required := uint64(minFreeGB * float64(bytesPerGB))
+	res.RequiredBytes = required
+
+	avail, err := statfsFn(resolved)
+	if err != nil {
+		res.OK = false
+		res.Err = fmt.Errorf("failed to check free disk space on %q: %w", resolved, err)
+		res.Message = res.Err.Error()
+		return res
+	}
+	res.AvailableBytes = avail
+
+	if avail < required {
+		availGB := float64(avail) / float64(bytesPerGB)
+		res.OK = false
+		res.Err = fmt.Errorf(
+			"insufficient disk space on %q: available %.2f GB, required %.2f GB (MIN_FREE_SPACE_GB)",
+			resolved, availGB, minFreeGB,
+		)
+		res.Message = res.Err.Error()
+		return res
+	}
+
+	availGB := float64(avail) / float64(bytesPerGB)
+	res.Message = fmt.Sprintf("disk space OK on %q: %.2f GB available (min %.2f GB)", resolved, availGB, minFreeGB)
+	return res
+}
