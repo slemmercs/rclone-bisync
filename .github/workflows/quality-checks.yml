@@ -1,0 +1,295 @@
+name: Shared Quality Checks
+
+on:
+  workflow_call:
+    inputs:
+      min_coverage:
+        description: "Minimum Go unit test coverage percentage"
+        type: string
+        required: false
+        default: "80.0"
+      run_race:
+        description: "Enable Go race detector during unit tests"
+        type: boolean
+        required: false
+        default: false
+      upload_coverage:
+        description: "Upload coverage.out artifact after passing tests"
+        type: boolean
+        required: false
+        default: false
+      test_timeout_minutes:
+        description: "Timeout in minutes for the unit test job"
+        type: number
+        required: false
+        default: 15
+      lint_timeout_minutes:
+        description: "Timeout in minutes for the static analysis and security job"
+        type: number
+        required: false
+        default: 15
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  fmt:
+    name: Code Formatting & Shells
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+          check-latest: true
+          cache: true
+
+      - name: Run Formatting Check
+        run: |
+          chmod +x scripts/check.sh
+          ./scripts/check.sh fmt
+
+  lint:
+    name: Static Analysis & Security
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.lint_timeout_minutes }}
+
+    env:
+      GOFLAGS: "-mod=readonly"
+      GOTOOLCHAIN: local
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+          check-latest: true
+          cache: true
+
+      - name: Install Analysis Tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y tidy
+          go install honnef.co/go/tools/cmd/staticcheck@latest
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          go install github.com/betterleaks/betterleaks@latest
+
+      - name: Run Static Analysis & Secret Scan
+        run: |
+          chmod +x scripts/check.sh
+          ./scripts/check.sh lint
+
+  frontend:
+    name: Frontend Unit Tests & Contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+          check-latest: true
+          cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: "dashboard/frontend/package-lock.json"
+
+      - name: Install Frontend Dependencies
+        working-directory: dashboard/frontend
+        run: npm ci
+
+      - name: Run TypeScript Contracts & Vitest Tests
+        run: |
+          chmod +x scripts/check.sh
+          ./scripts/check.sh contracts -v
+          ./scripts/check.sh frontend -v
+
+  loc:
+    name: Lines of Code Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Run LOC Audit
+        run: |
+          chmod +x scripts/check.sh
+          ./scripts/check.sh loc
+
+  licenses:
+    name: License Compliance & Copyleft Guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+          check-latest: true
+          cache: true
+
+      - name: Run License Audit
+        run: |
+          chmod +x scripts/check.sh
+          ./scripts/check.sh licenses
+
+  test:
+    name: Unit Tests & Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.test_timeout_minutes }}
+
+    env:
+      GOFLAGS: "-mod=readonly"
+      GOTOOLCHAIN: local
+      MIN_COVERAGE: ${{ inputs.min_coverage }}
+      RUN_RACE: ${{ inputs.run_race }}
+      COVERAGE_FILE: "coverage.out"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+          check-latest: true
+          cache: true
+
+      - name: Install Rclone
+        run: |
+          curl -sSL https://rclone.org/install.sh | sudo bash || (sudo apt-get update && sudo apt-get install -y rclone)
+
+      - name: Run Unit Tests
+        run: |
+          chmod +x scripts/check.sh
+          ./scripts/check.sh test
+
+      - name: Upload Coverage Report
+        if: ${{ success() && inputs.upload_coverage }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-coverage
+          path: coverage.out
+          if-no-files-found: ignore
+          retention-days: 14
+
+  build:
+    name: Cross Builds & CLI Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+          check-latest: true
+          cache: true
+
+      - name: Run Build Verification
+        run: |
+          chmod +x scripts/check.sh
+          ./scripts/check.sh build
+
+  e2e-smoke:
+    name: Cockpit SPA Smoke Test (chromedp)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      REQUIRE_CHROME: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+          check-latest: true
+          cache: true
+
+      - name: Ensure Chrome/Chromium is installed
+        run: |
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium
+          fi
+
+      - name: Run Cockpit SPA Headless Chrome Smoke Test
+        run: go test -count=1 -v ./tests/e2e/... -run TestCockpitSPA_HeadlessChromeSmoke
+
+  mcp-smoke:
+    name: MCP Server & SSE Smoke Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: "go.mod"
+          check-latest: true
+          cache: true
+
+      - name: Run MCP Unit & SSE Smoke Tests
+        run: go test -count=1 -race -v ./internal/mcp/... ./cmd/mcpsmoke/...
+
+      - name: Install Rclone
+        run: |
+          curl -sSL https://rclone.org/install.sh | sudo bash || (sudo apt-get update && sudo apt-get install -y rclone)
+
+      - name: Run Sandbox MCP Mutating Smoke Test
+        run: ./scripts/run-sandbox.sh --smoke-mcp-mutate
