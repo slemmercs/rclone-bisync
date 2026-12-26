@@ -198,18 +198,19 @@ func TestRun_ErrorCases(t *testing.T) {
 func TestRunMutateSuite_LifecycleAndSafety(t *testing.T) {
 	var createdID string
 	var deleted bool
+	var staged bool
 	issuedToken := "tok-123"
 
 	caller := func(name string, args map[string]any) (string, bool, error) {
 		switch name {
 		case "bisync_list_profiles":
 			if deleted {
-				return `{"profiles":[{"id":"prof_sandbox","remote":"testremote","local_path":"/tmp/local"}]}`, false, nil
+				return `{"profiles":[{"id":"prof_sandbox","remote":"testremote","local_path":"/tmp/local"},{"id":"prof_backup","remote":"backup_remote","local_path":"/tmp/projects"}]}`, false, nil
 			}
 			if createdID != "" {
-				return fmt.Sprintf(`{"profiles":[{"id":"prof_sandbox","remote":"testremote","local_path":"/tmp/local"},{"id":%q}]}`, createdID), false, nil
+				return fmt.Sprintf(`{"profiles":[{"id":"prof_sandbox","remote":"testremote","local_path":"/tmp/local"},{"id":"prof_backup","remote":"backup_remote","local_path":"/tmp/projects"},{"id":%q}]}`, createdID), false, nil
 			}
-			return `{"profiles":[{"id":"prof_sandbox","remote":"testremote","local_path":"/tmp/local"}]}`, false, nil
+			return `{"profiles":[{"id":"prof_sandbox","remote":"testremote","local_path":"/tmp/local"},{"id":"prof_backup","remote":"backup_remote","local_path":"/tmp/projects"}]}`, false, nil
 		case "bisync_create_profile":
 			createdID = "prof_temp"
 			return `{"id":"prof_temp","name":"mcpsmoke-temp"}`, false, nil
@@ -230,6 +231,28 @@ func TestRunMutateSuite_LifecycleAndSafety(t *testing.T) {
 				return "canary protected", true, nil
 			}
 			return `{"status":"success"}`, false, nil
+		case "bisync_inspect_conflict_session":
+			return `{"active":true,"session":{"id":"rev-sandbox-2026","profile_id":"prof_sandbox","deletions":[{"id":"del-cand-1"}]}}`, false, nil
+		case "bisync_resolve_review":
+			execFlag, _ := args["execute"].(bool)
+			if execFlag {
+				if !staged {
+					return "no staged decisions found", true, nil
+				}
+				return `{"status":"confirmation_required","token":"tok-rev"}`, false, nil
+			}
+			staged = true
+			return `{"status":"success","staged":1}`, false, nil
+		case "bisync_trigger_sync":
+			if args["profile_id"] == "prof_sandbox" {
+				return "sync blocked by active review session", true, nil
+			}
+			resync, _ := args["resync"].(bool)
+			dryRun, _ := args["dry_run"].(bool)
+			if resync && !dryRun {
+				return `{"status":"confirmation_required","token":"tok-resync"}`, false, nil
+			}
+			return `{"status":"success"}`, false, nil
 		default:
 			return "unexpected tool: " + name, true, nil
 		}
@@ -240,5 +263,8 @@ func TestRunMutateSuite_LifecycleAndSafety(t *testing.T) {
 	}
 	if !deleted {
 		t.Fatalf("expected temporary profile to be deleted")
+	}
+	if !staged {
+		t.Fatalf("expected review candidate to be staged")
 	}
 }
