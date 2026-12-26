@@ -41,6 +41,28 @@ const editingProfile = ref<Partial<Profile>>(JSON.parse(JSON.stringify(props.pro
 const excludeInput = ref((props.profile.exclude_patterns || []).join(', '))
 const showFilterSimulator = ref(false)
 const cliCopied = ref(false)
+const activeSection = ref<'general' | 'safety' | 'advanced'>('general')
+const cliExpanded = ref(false)
+
+const hasMissingRequiredGeneral = computed(() => {
+  return (
+    !editingProfile.value.name?.trim() ||
+    !editingProfile.value.local_path?.trim() ||
+    !editingProfile.value.remote?.trim()
+  )
+})
+
+const advancedFlagsCount = computed(() => {
+  let count = 0
+  if (editingProfile.value.flags?.custom_flags?.trim()) count++
+  const provOpts = editingProfile.value.flags?.provider_options || {}
+  for (const opt of activeProviderOptions.value) {
+    const val = provOpts[opt.key]
+    if (opt.type === 'bool' && (val === true || val === 'true')) count++
+    else if (opt.type !== 'bool' && val && val !== opt.default) count++
+  }
+  return count
+})
 
 const selectedRemoteInfo = computed(() => {
   const r = (editingProfile.value.remote || '').replace(/:+$/, '').trim().toLowerCase()
@@ -196,8 +218,94 @@ function handleSave() {
 </script>
 
 <template>
-  <div class="space-y-4 max-h-[75vh] overflow-y-auto pr-1 text-xs">
-    <!-- Identity & Remote Target -->
+  <div class="flex flex-col max-h-[75vh] text-xs">
+    <!-- Sub-tab Navigation -->
+    <div
+      role="tablist"
+      aria-label="Profile configuration sections"
+      class="flex items-center gap-1 p-1 mb-3 bg-carbon-bg border border-carbon-border rounded-xl shrink-0"
+    >
+      <button
+        type="button"
+        role="tab"
+        data-testid="form-section-tab-general"
+        :aria-selected="activeSection === 'general'"
+        @click="activeSection = 'general'"
+        class="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
+        :class="
+          activeSection === 'general'
+            ? 'bg-carbon-elevated text-white border border-carbon-border shadow-sm'
+            : 'text-slate-400 hover:text-white border border-transparent'
+        "
+      >
+        <i class="pi pi-sliders-h text-[11px]"></i>
+        <span>General</span>
+        <span
+          v-if="hasMissingRequiredGeneral"
+          data-testid="tab-dot-general-error"
+          title="Required field missing"
+          class="w-1.5 h-1.5 rounded-full bg-rose-400"
+        ></span>
+        <span
+          v-else-if="isSwitchingEncryption"
+          data-testid="tab-dot-general-warning"
+          title="Switching encryption target requires --resync"
+          class="w-1.5 h-1.5 rounded-full bg-amber-400"
+        ></span>
+      </button>
+
+      <button
+        type="button"
+        role="tab"
+        data-testid="form-section-tab-safety"
+        :aria-selected="activeSection === 'safety'"
+        @click="activeSection = 'safety'"
+        class="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
+        :class="
+          activeSection === 'safety'
+            ? 'bg-carbon-elevated text-white border border-carbon-border shadow-sm'
+            : 'text-slate-400 hover:text-white border border-transparent'
+        "
+      >
+        <i class="pi pi-shield text-[11px]"></i>
+        <span>Safety &amp; Filters</span>
+        <span
+          v-if="isModifyingExcludesWithBaseline"
+          data-testid="tab-dot-safety-warning"
+          title="Filter changes require --resync"
+          class="w-1.5 h-1.5 rounded-full bg-amber-400"
+        ></span>
+      </button>
+
+      <button
+        type="button"
+        role="tab"
+        data-testid="form-section-tab-advanced"
+        :aria-selected="activeSection === 'advanced'"
+        @click="activeSection = 'advanced'"
+        class="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer"
+        :class="
+          activeSection === 'advanced'
+            ? 'bg-carbon-elevated text-white border border-carbon-border shadow-sm'
+            : 'text-slate-400 hover:text-white border border-transparent'
+        "
+      >
+        <i class="pi pi-cog text-[11px]"></i>
+        <span>Advanced</span>
+        <span
+          v-if="advancedFlagsCount > 0"
+          class="px-1.5 py-0.2 rounded-full bg-electric-blue/20 text-electric-400 font-mono text-[10px]"
+        >
+          {{ advancedFlagsCount }}
+        </span>
+      </button>
+    </div>
+
+    <!-- Scrollable Tab Content -->
+    <div class="flex-1 overflow-y-auto pr-1 space-y-4 min-h-0">
+      <!-- ==================== SECTION: GENERAL ==================== -->
+      <div v-show="activeSection === 'general'" data-testid="form-section-general" class="space-y-4">
+        <!-- Identity & Remote Target -->
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div>
         <label class="block text-slate-300 font-semibold mb-1">Profile Name <span class="text-rose-400">*</span></label>
@@ -406,7 +514,11 @@ function handleSave() {
       </div>
     </div>
 
-    <!-- Safety & Excludes -->
+      </div>
+
+      <!-- ==================== SECTION: SAFETY & FILTERS ==================== -->
+      <div v-show="activeSection === 'safety'" data-testid="form-section-safety" class="space-y-4">
+        <!-- Safety & Excludes -->
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-carbon-surface/60 border border-carbon-border rounded-xl">
       <div class="space-y-2.5">
         <div>
@@ -527,7 +639,11 @@ function handleSave() {
       @apply-excludes="handleApplyExcludes"
     />
 
-    <!-- Dynamic Target Provider Options (Tier 1 Providers) -->
+      </div>
+
+      <!-- ==================== SECTION: ADVANCED ==================== -->
+      <div v-show="activeSection === 'advanced'" data-testid="form-section-advanced" class="space-y-4">
+        <!-- Dynamic Target Provider Options (Tier 1 Providers) -->
     <div v-if="activeProviderOptions.length > 0" class="p-3 bg-carbon-surface/60 border border-carbon-border rounded-xl space-y-2.5">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2">
@@ -587,40 +703,65 @@ function handleSave() {
       :remote-type="activeRemoteType"
     />
 
-    <!-- Synthesized Real-Time CLI Preview -->
-    <div class="p-3 bg-carbon-bg border border-carbon-border rounded-xl space-y-1.5">
-      <div class="flex items-center justify-between text-[11px] text-slate-400">
-        <span class="font-semibold text-slate-300">Live Compiled CLI Preview</span>
-        <button
-          type="button"
-          @click="copyCli()"
-          class="text-electric-blue hover:underline cursor-pointer flex items-center gap-1 font-mono"
-        >
-          <i :class="cliCopied ? 'pi pi-check text-emerald-400' : 'pi pi-copy text-xs'"></i>
-          <span>{{ cliCopied ? 'Copied!' : 'Copy CLI' }}</span>
-        </button>
-      </div>
-      <div class="font-mono text-[11px] p-2 bg-carbon-surface rounded-lg border border-carbon-border text-emerald-300 break-all select-all">
-        {{ synthesizedCliPreview }}
       </div>
     </div>
 
-    <!-- Action Buttons -->
-    <div class="sticky bottom-0 -mx-1 px-3 py-2.5 bg-carbon-surface/95 backdrop-blur-md border-t border-carbon-border flex items-center justify-end gap-2 z-10 shadow-lg">
-      <button
-        type="button"
-        @click="emit('cancel')"
-        class="px-3 py-1.5 bg-carbon-elevated text-slate-300 rounded-lg text-xs cursor-pointer hover:bg-carbon-border transition"
-      >
-        Cancel
-      </button>
-      <button
-        type="button"
-        @click="handleSave()"
-        class="px-4 py-1.5 bg-electric-blue hover:bg-electric-blue/90 text-white rounded-lg text-xs font-semibold cursor-pointer transition shadow-sm"
-      >
-        Save Configuration
-      </button>
+    <!-- Pinned Footer: Compact/Expandable CLI Preview + Actions -->
+    <div class="shrink-0 mt-3 pt-2.5 border-t border-carbon-border space-y-2.5 bg-carbon-surface">
+      <div class="bg-carbon-bg border border-carbon-border rounded-xl px-3 py-2 space-y-1.5">
+        <div class="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+          <button
+            type="button"
+            data-testid="toggle-cli-preview-btn"
+            @click="cliExpanded = !cliExpanded"
+            class="flex items-center gap-1.5 font-semibold text-slate-300 hover:text-white cursor-pointer"
+          >
+            <i :class="cliExpanded ? 'pi pi-chevron-down' : 'pi pi-chevron-right'" class="text-[10px]"></i>
+            <span>Live Compiled CLI Preview</span>
+          </button>
+          <div class="flex items-center gap-3 min-w-0">
+            <span
+              v-if="!cliExpanded"
+              class="hidden md:inline font-mono text-[10px] text-emerald-300/80 truncate max-w-[26rem]"
+              :title="synthesizedCliPreview"
+            >
+              {{ synthesizedCliPreview }}
+            </span>
+            <button
+              type="button"
+              @click="copyCli()"
+              class="text-electric-blue hover:underline cursor-pointer flex items-center gap-1 font-mono shrink-0"
+            >
+              <i :class="cliCopied ? 'pi pi-check text-emerald-400' : 'pi pi-copy text-xs'"></i>
+              <span>{{ cliCopied ? 'Copied!' : 'Copy CLI' }}</span>
+            </button>
+          </div>
+        </div>
+        <div
+          v-show="cliExpanded"
+          class="font-mono text-[11px] p-2 bg-carbon-surface rounded-lg border border-carbon-border text-emerald-300 break-all select-all"
+        >
+          {{ synthesizedCliPreview }}
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="flex items-center justify-end gap-2">
+        <button
+          type="button"
+          @click="emit('cancel')"
+          class="px-3 py-1.5 bg-carbon-elevated text-slate-300 rounded-lg text-xs cursor-pointer hover:bg-carbon-border transition"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          @click="handleSave()"
+          class="px-4 py-1.5 bg-electric-blue hover:bg-electric-blue/90 text-white rounded-lg text-xs font-semibold cursor-pointer transition shadow-sm"
+        >
+          Save Configuration
+        </button>
+      </div>
     </div>
   </div>
 </template>
