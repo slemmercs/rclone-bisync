@@ -11,7 +11,7 @@ Implement one-click composable filter presets in `FilterSimulatorPanel.vue` and 
   - **Scope**: `dashboard/frontend/src/data/filter-presets.ts`, `dashboard/frontend/src/data/filter-presets.test.ts`
   - **Verification**: `npm --prefix dashboard/frontend run test:run -- src/data/filter-presets.test.ts`
 
-- [ ] Task 2: Add preset toggle chips & `--resync` warning to `FilterSimulatorPanel.vue` with component tests
+- [x] Task 2: Add preset toggle chips & `--resync` warning to `FilterSimulatorPanel.vue` with component tests
   - **Scope**: `dashboard/frontend/src/components/profiles/FilterSimulatorPanel.vue`, `dashboard/frontend/src/components/profiles/FilterSimulatorPanel.test.ts`
   - **Verification**: `npm --prefix dashboard/frontend run test:run -- src/components/profiles/FilterSimulatorPanel.test.ts`
 
@@ -26,4 +26,5 @@ Implement one-click composable filter presets in `FilterSimulatorPanel.vue` and 
 ## Status Updates
 
 - 2026-12-26: Created branch `feat/221-filter-presets-resync-warning` and initialized plan for issue #221.
-- 2026-12-26: Completed Task 1 (`filter-presets.ts` + `filter-presets.test.ts`); pending vitest output check.
+- 2026-12-26: Completed Task 1 (`filter-presets.ts` + `filter-presets.test.ts`); 6/6 tests passed (`3d99095`).
+- 2026-12-26: Completed Task 2 (`FilterSimulatorPanel.vue` + `FilterSimulatorPanel.test.ts`); 4/4 tests passed.

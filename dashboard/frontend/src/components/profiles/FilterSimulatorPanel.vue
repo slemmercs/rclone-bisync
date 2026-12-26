@@ -1,16 +1,32 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useProfilesStore } from '../../stores/profiles'
+import { useReviewStore } from '../../stores/review'
 import type { FilterSimulationResponse } from '../../types/models'
 import { formatBytes } from '../../composables/useFormatters'
 import { splitExcludePatterns } from '../../utils/globUtils'
+import {
+  FILTER_PRESETS,
+  type FilterPreset,
+  mergeExcludePatterns,
+  removeExcludePatterns,
+  hasAllPatterns,
+  hasExcludeChanges,
+} from '../../data/filter-presets'
 
 const props = defineProps<{
   profileId: string
   initialExcludes?: string[]
+  baselineExcludes?: string[]
+  hasSyncBaseline?: boolean
+}>()
+
+const emit = defineEmits<{
+  (e: 'apply-excludes', patterns: string[]): void
 }>()
 
 const profilesStore = useProfilesStore()
+const reviewStore = useReviewStore()
 const filterRulesInput = ref('+ *.png\n+ *.jpg\n- *.tmp\n- *.bak')
 const excludeInput = ref((props.initialExcludes || []).join('\n'))
 const subpath = ref('')
@@ -18,6 +34,37 @@ const remoteSide = ref(false)
 const loading = ref(false)
 const error = ref<string | null>(null)
 const result = ref<FilterSimulationResponse | null>(null)
+
+const currentExcludePatterns = computed(() => splitExcludePatterns(excludeInput.value))
+
+const hasResyncWarning = computed(() => {
+  if (!props.hasSyncBaseline) return false
+  return hasExcludeChanges(props.baselineExcludes ?? [], currentExcludePatterns.value)
+})
+
+const canApplyExcludes = computed(() =>
+  hasExcludeChanges(props.initialExcludes ?? [], currentExcludePatterns.value)
+)
+
+function isPresetActive(preset: FilterPreset): boolean {
+  return hasAllPatterns(currentExcludePatterns.value, preset.patterns)
+}
+
+async function togglePreset(preset: FilterPreset) {
+  const next = isPresetActive(preset)
+    ? removeExcludePatterns(currentExcludePatterns.value, preset.patterns)
+    : mergeExcludePatterns(currentExcludePatterns.value, preset.patterns)
+  excludeInput.value = next.join('\n')
+  await runSimulation()
+}
+
+function applyExcludesToProfile() {
+  emit('apply-excludes', currentExcludePatterns.value)
+}
+
+function openResyncPreview() {
+  reviewStore.openModal(props.profileId, 'resync')
+}
 
 async function runSimulation() {
   loading.value = true
@@ -54,6 +101,63 @@ async function runSimulation() {
       </label>
     </div>
 
+    <!-- Filter Preset Templates -->
+    <div class="space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[10px] font-semibold uppercase tracking-wide text-carbon-400">Presets</span>
+        <button
+          v-if="canApplyExcludes"
+          type="button"
+          data-testid="apply-excludes-btn"
+          @click="applyExcludesToProfile"
+          class="text-[10px] text-electric-400 hover:underline cursor-pointer flex items-center gap-1"
+        >
+          <i class="pi pi-check text-[9px]"></i>
+          <span>Apply excludes to profile</span>
+        </button>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        <button
+          v-for="preset in FILTER_PRESETS"
+          :key="preset.id"
+          type="button"
+          :data-testid="`preset-chip-${preset.id}`"
+          :title="preset.description"
+          @click="togglePreset(preset)"
+          class="px-2 py-1 rounded-md border text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer"
+          :class="isPresetActive(preset)
+            ? 'bg-electric-500/20 border-electric-400 text-electric-200'
+            : 'bg-carbon-950 border-carbon-700 text-carbon-300 hover:border-carbon-500'"
+        >
+          <i :class="isPresetActive(preset) ? 'pi pi-check text-[9px]' : 'pi pi-plus text-[9px]'"></i>
+          <span>{{ preset.label }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- --resync Invalidation Warning -->
+    <div
+      v-if="hasResyncWarning"
+      data-testid="simulator-resync-warning"
+      class="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-300 space-y-1"
+    >
+      <div class="flex items-center gap-1.5 font-bold text-amber-200 text-[11px]">
+        <i class="pi pi-exclamation-triangle text-amber-400 text-xs"></i>
+        <span>Filter changes require --resync on the next run</span>
+      </div>
+      <p class="text-[11px] leading-relaxed text-amber-300/90">
+        This profile has existing sync history. Modifying exclude patterns invalidates the prior bisync listing.
+        <button
+          type="button"
+          data-testid="simulator-resync-preview-btn"
+          @click="openResyncPreview"
+          class="underline font-semibold text-amber-200 hover:text-white cursor-pointer ml-1"
+        >
+          Open --resync preview
+        </button>
+      </p>
+    </div>
+
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
       <div>
         <label class="block text-[10px] font-semibold text-carbon-400 mb-0.5">Filter Rules (+/-)</label>
@@ -61,7 +165,7 @@ async function runSimulation() {
       </div>
       <div>
         <label class="block text-[10px] font-semibold text-carbon-400 mb-0.5">Exclude Patterns</label>
-        <textarea v-model="excludeInput" rows="3" placeholder="node_modules/&#10;*.bak" class="w-full bg-carbon-950 border border-carbon-800 rounded p-1.5 font-mono text-xs text-carbon-200 focus:outline-none focus:border-electric-500"></textarea>
+        <textarea v-model="excludeInput" data-testid="simulator-exclude-input" rows="3" placeholder="node_modules/&#10;*.bak" class="w-full bg-carbon-950 border border-carbon-800 rounded p-1.5 font-mono text-xs text-carbon-200 focus:outline-none focus:border-electric-500"></textarea>
       </div>
     </div>
 
