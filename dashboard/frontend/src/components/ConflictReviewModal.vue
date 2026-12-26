@@ -42,32 +42,74 @@ const selectedResyncIds = ref<Set<string>>(new Set())
 
 // Poll while awaiting async resync dry-run preview token
 let resyncPollTimer: ReturnType<typeof setInterval> | null = null
+let resyncPollAttempts = 0
+let pollInFlight = false
+let isUnmounted = false
+const MAX_RESYNC_POLL_ATTEMPTS = 20 // 30s at 1.5s interval
 const awaitingResyncPreview = ref<boolean>(false)
+const resyncPollTimedOut = ref<boolean>(false)
+const retryingResyncPreview = ref<boolean>(false)
 
-function stopResyncPolling() {
+function stopResyncPolling(timedOut = false) {
   if (resyncPollTimer !== null) {
     clearInterval(resyncPollTimer)
     resyncPollTimer = null
   }
   awaitingResyncPreview.value = false
+  resyncPollTimedOut.value = timedOut
 }
 
 function startResyncPolling() {
-  if (resyncPollTimer !== null) return
+  if (resyncPollTimer !== null || isUnmounted || !props.visible) return
+  resyncPollAttempts = 0
+  resyncPollTimedOut.value = false
   awaitingResyncPreview.value = true
   resyncPollTimer = setInterval(async () => {
-    if (!props.visible || resyncConfirmationToken.value) {
-      stopResyncPolling()
+    if (isUnmounted || !props.visible || resyncConfirmationToken.value) {
+      stopResyncPolling(false)
       return
     }
-    await Promise.all([
-      reviewStore.fetchActiveReview(reviewStore.targetProfileId),
-      telemetryStore.fetchPendingDeletions(),
-    ])
+    if (pollInFlight) return
+    resyncPollAttempts++
+    if (resyncPollAttempts >= MAX_RESYNC_POLL_ATTEMPTS) {
+      stopResyncPolling(true)
+      return
+    }
+    pollInFlight = true
+    try {
+      await Promise.all([
+        reviewStore.fetchActiveReview(reviewStore.targetProfileId),
+        telemetryStore.fetchPendingDeletions(),
+      ])
+    } finally {
+      pollInFlight = false
+    }
   }, 1500)
 }
 
+async function retryResyncPreview() {
+  if (retryingResyncPreview.value) return
+  const targetProfileId = reviewStore.targetProfileId || profilesStore.selectedProfileId
+  if (!targetProfileId) {
+    toast.error('No profile selected for resync preview.', 'Resync Preview Error')
+    return
+  }
+  retryingResyncPreview.value = true
+  try {
+    await profilesStore.triggerResyncPreview(targetProfileId)
+    if (isUnmounted || !props.visible) return
+    startResyncPolling()
+  } catch (err: any) {
+    if (!isUnmounted) {
+      toast.error(err?.message || 'Failed to enqueue --resync dry-run preview', 'Resync Preview Error')
+    }
+  } finally {
+    retryingResyncPreview.value = false
+  }
+}
+
 onBeforeUnmount(() => {
+  isUnmounted = true
   stopResyncPolling()
 })
 
@@ -164,11 +206,14 @@ const resyncItems = computed<Array<{ id: string; name: string; path: string; typ
   }
 
   if (list.length === 0 && telemetryStore.pendingDeletions?.files) {
+    const seen = new Set<string>()
     for (let i = 0; i < telemetryStore.pendingDeletions.files.length; i++) {
-      const f = telemetryStore.pendingDeletions.files[i]
+      const f = telemetryStore.pendingDeletions.files[i]?.trim()
+      if (!f || seen.has(f)) continue
+      seen.add(f)
       list.push({
-        id: `resync-file-${i}`,
-        name: f.split('/').pop() || f,
+        id: `resync-file-${seen.size - 1}`,
+        name: f,
         path: f,
         type: 'conflict',
         isSynthetic: true,
@@ -921,7 +966,8 @@ function getRiskTierClass(risk?: string) {
                   </div>
 
                   <div class="text-[11px] text-carbon-500 font-mono flex items-center gap-3 flex-wrap">
-                    <span>Size: {{ r.size ? `${r.size} B` : '--' }}</span>
+                    <span v-if="!r.isSynthetic || r.size">Size: {{ r.size ? `${r.size} B` : '--' }}</span>
+                    <span v-else class="text-carbon-400">Path-only telemetry preview (size unavailable without an active review session)</span>
                     <span v-if="r.decision" class="text-cyan-300 font-semibold">
                       Staged: {{ r.decision }}
                     </span>
@@ -930,7 +976,10 @@ function getRiskTierClass(risk?: string) {
               </div>
 
               <div v-if="r.isSynthetic" class="flex items-center shrink-0">
-                <span class="preview-only-badge px-2 py-1 rounded bg-carbon-900 border border-amber-500/30 text-[10px] text-amber-400 font-mono flex items-center gap-1">
+                <span
+                  class="preview-only-badge px-2 py-1 rounded bg-carbon-900 border border-amber-500/30 text-[10px] text-amber-400 font-mono flex items-center gap-1"
+                  title="Read-only preview from telemetry. Per-item decisions require an active server review session."
+                >
                   <i class="pi pi-eye text-[9px]"></i> Preview Only
                 </span>
               </div>
@@ -972,6 +1021,20 @@ function getRiskTierClass(risk?: string) {
             <span v-else-if="awaitingResyncPreview && !resyncConfirmationToken" class="text-cyan-300 font-medium">
               Running baseline dry-run preview... waiting for confirmation token.
             </span>
+            <div v-else-if="resyncPollTimedOut && !resyncConfirmationToken" class="space-y-2">
+              <p class="text-amber-300 font-medium">
+                Timed out waiting for a --resync confirmation token.
+              </p>
+              <button
+                type="button"
+                data-testid="retry-resync-preview-btn"
+                :disabled="retryingResyncPreview"
+                @click="retryResyncPreview"
+                class="px-3 py-1 rounded bg-cyan-700 hover:bg-cyan-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {{ retryingResyncPreview ? 'Starting preview...' : 'Run --resync preview' }}
+              </button>
+            </div>
             <span v-else>
               No active resync baseline differences detected.
             </span>

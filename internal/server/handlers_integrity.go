@@ -1,16 +1,36 @@
 package server
 
 import (
+	"context"
 	"errors"
-
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/slemmercs/rclone-bisync/internal/models"
 	"github.com/slemmercs/rclone-bisync/internal/profiles"
 )
+
+const resyncPreviewTimeout = 30 * time.Second
+
+var syncErrorCodePattern = regexp.MustCompile(`\[([A-Z0-9_]{3,64})\]`)
+
+func sanitizeResyncPreviewError(err error) string {
+	if err == nil {
+		return "Resync dry-run preview failed"
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "Resync dry-run preview timed out; inspect daemon logs for details"
+	}
+	if match := syncErrorCodePattern.FindStringSubmatch(err.Error()); len(match) == 2 {
+		return fmt.Sprintf("Resync dry-run preview failed [%s]; inspect daemon logs for details", match[1])
+	}
+	return "Resync dry-run preview failed; inspect daemon logs for details"
+}
 
 // handleProfileVerify initiates an asynchronous deep integrity verification check for a profile.
 func (s *Server) handleProfileVerify(w http.ResponseWriter, r *http.Request) {
@@ -87,9 +107,14 @@ func (s *Server) handleProfileFilterSimulate(w http.ResponseWriter, r *http.Requ
 		})
 		return
 	}
-	if req.ProfileID == "" {
-		req.ProfileID = id
+	if req.ProfileID != "" && req.ProfileID != id {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
+			Status: "error",
+			Error:  "profile_id in request body does not match URL path parameter",
+		})
+		return
 	}
+	req.ProfileID = id
 
 	cleanSub, err := sanitizeSubPath(req.SubPath)
 	if err != nil {
@@ -233,17 +258,26 @@ func (s *Server) handleProfileResyncPreview(w http.ResponseWriter, r *http.Reque
 		Origin: origin,
 	}
 
-	err := s.ProfileService.TriggerSyncWithOptions(r.Context(), id, opts)
+	ctx, cancel := context.WithTimeout(r.Context(), resyncPreviewTimeout)
+	defer cancel()
+
+	err := s.ProfileService.TriggerSyncWithOptions(ctx, id, opts)
 	if err != nil {
 		status := http.StatusInternalServerError
+		msg := ""
 		if errors.Is(err, profiles.ErrProfileNotFound) || errors.Is(err, profiles.ErrProfileNotActive) {
 			status = http.StatusNotFound
+			msg = err.Error()
 		} else if errors.Is(err, profiles.ErrSyncInProgress) {
 			status = http.StatusConflict
+			msg = err.Error()
+		} else {
+			slog.Error("resync dry-run preview failed", "profile_id", id, "origin", origin, "error", err)
+			msg = sanitizeResyncPreviewError(err)
 		}
 		writeJSON(w, status, models.ErrorResponse{
 			Status: "error",
-			Error:  err.Error(),
+			Error:  msg,
 		})
 		return
 	}

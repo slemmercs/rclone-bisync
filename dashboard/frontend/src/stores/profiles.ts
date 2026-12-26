@@ -218,6 +218,14 @@ export const useProfilesStore = defineStore('profiles', () => {
     return api.post<FilterSimulationResponse>(`/api/profiles/${encodeURIComponent(pId)}/filters/simulate`, req)
   }
 
+  async function triggerResyncPreview(
+    profileId: string
+  ): Promise<{ status: string; profile_id: string; msg: string }> {
+    return api.post<{ status: string; profile_id: string; msg: string }>(
+      `/api/profiles/${encodeURIComponent(profileId)}/resync/preview`
+    )
+  }
+
   function openProfileManager(tab: 'list' | 'create' | 'edit' | 'history' = 'list', profile: Profile | null = null) {
     profileManagerTab.value = tab
     editingProfile.value = profile
@@ -261,5 +269,6 @@ export const useProfilesStore = defineStore('profiles', () => {
     triggerIntegrityCheck,
     fetchIntegrityStatus,
     simulateFilters,
+    triggerResyncPreview,
   }
 })

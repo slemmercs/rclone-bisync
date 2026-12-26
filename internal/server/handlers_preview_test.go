@@ -300,3 +300,24 @@ func TestHandlePreviewAndDownload_DuplicateConflict(t *testing.T) {
 		t.Fatalf("expected status 409 Conflict for duplicate file download, got %d: %s", wDown.Code, wDown.Body.String())
 	}
 }
+
+func TestIsSafeInlineMimeAndSanitizeHeaderFilename(t *testing.T) {
+	safe := []string{"application/pdf", "image/png", "image/jpeg; charset=binary", "text/plain", "audio/mpeg", "video/mp4"}
+	for _, m := range safe {
+		if !isSafeInlineMime(m) {
+			t.Errorf("expected %q to be safe inline MIME", m)
+		}
+	}
+	unsafe := []string{"text/html", "application/xml", "image/svg+xml", "application/octet-stream", ""}
+	for _, m := range unsafe {
+		if isSafeInlineMime(m) {
+			t.Errorf("expected %q to be rejected as inline MIME", m)
+		}
+	}
+	if got := sanitizeHeaderFilename(""); got != "download" {
+		t.Errorf("expected fallback 'download' for empty filename, got %q", got)
+	}
+	if got := sanitizeHeaderFilename("."); got != "download" {
+		t.Errorf("expected fallback 'download' for dot filename, got %q", got)
+	}
+}

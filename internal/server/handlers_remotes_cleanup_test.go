@@ -157,3 +157,27 @@ func TestHandleRemoteCleanup_ConcurrentLocked(t *testing.T) {
 		t.Fatalf("expected 409 conflict when cleanup already running, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestExtractTrashedBytes(t *testing.T) {
+	tests := []struct {
+		name  string
+		about map[string]interface{}
+		want  int64
+	}{
+		{name: "nil map", about: nil, want: 0},
+		{name: "missing key", about: map[string]interface{}{"free": 100}, want: 0},
+		{name: "float64 positive", about: map[string]interface{}{"trashed": float64(4096)}, want: 4096},
+		{name: "float64 zero", about: map[string]interface{}{"trashed": float64(0)}, want: 0},
+		{name: "int64 positive", about: map[string]interface{}{"trashed": int64(2048)}, want: 2048},
+		{name: "int positive", about: map[string]interface{}{"trashed": int(1024)}, want: 1024},
+		{name: "negative ignored", about: map[string]interface{}{"trashed": int(-5)}, want: 0},
+		{name: "unsupported type", about: map[string]interface{}{"trashed": "512"}, want: 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := extractTrashedBytes(tc.about); got != tc.want {
+				t.Fatalf("extractTrashedBytes() = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}

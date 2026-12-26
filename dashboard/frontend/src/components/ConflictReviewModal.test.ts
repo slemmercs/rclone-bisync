@@ -390,4 +390,154 @@ describe('ConflictReviewModal (FINDING-FE-21)', () => {
       vi.useRealTimers()
     }
   })
+
+  it('deduplicates synthetic resync fallback items and displays full relative paths without misleading Size: --', async () => {
+    const reviewStore = useReviewStore()
+    const telemetryStore = useTelemetryStore()
+
+    reviewStore.session = null
+    telemetryStore.pendingDeletions = {
+      count: 4,
+      total_count: 4,
+      files: [
+        'archive/obsolete_metrics.csv',
+        'archive/obsolete_metrics.csv',
+        '  ',
+        'documents/legacy_specs_2024.pdf',
+      ],
+      condition: 'RESYNC_BASELINE',
+    } as any
+
+    const wrapper = mount(ConflictReviewModal, {
+      props: {
+        visible: true,
+        initialTab: 'resync',
+      },
+      global: {
+        plugins: [pinia, PrimeVue],
+        stubs: {
+          Dialog: {
+            template: '<div class="dialog-stub"><slot name="header" /><slot /></div>',
+          },
+        },
+      },
+    })
+
+    await wrapper.vm.$nextTick()
+
+    const badges = wrapper.findAll('.preview-only-badge')
+    expect(badges.length).toBe(2)
+    expect(badges[0].attributes('title')).toContain('Read-only preview from telemetry')
+    expect(wrapper.text()).toContain('archive/obsolete_metrics.csv')
+    expect(wrapper.text()).toContain('documents/legacy_specs_2024.pdf')
+    expect(wrapper.text()).toContain('Path-only telemetry preview')
+    expect(wrapper.text()).not.toContain('Size: --')
+  })
+
+  it('does not start polling if modal closes while retryResyncPreview is pending (SEC-P2-01)', async () => {
+    vi.useFakeTimers()
+    try {
+      const reviewStore = useReviewStore()
+      const telemetryStore = useTelemetryStore()
+      const { useProfilesStore } = await import('../stores/profiles')
+      const profilesStore = useProfilesStore()
+
+      reviewStore.session = null
+      reviewStore.targetProfileId = 'prof_sandbox'
+      telemetryStore.pendingDeletions = null
+
+      let resolvePreview!: () => void
+      vi.spyOn(profilesStore, 'triggerResyncPreview').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolvePreview = () => resolve({ status: 'ok', profile_id: 'prof_sandbox', msg: 'queued' })
+          })
+      )
+      const fetchReviewSpy = vi.spyOn(reviewStore, 'fetchActiveReview').mockResolvedValue(undefined as any)
+      const fetchPendingSpy = vi.spyOn(telemetryStore, 'fetchPendingDeletions').mockResolvedValue(null as any)
+
+      const wrapper = mount(ConflictReviewModal, {
+        props: {
+          visible: true,
+          initialTab: 'resync',
+        },
+        global: {
+          plugins: [pinia, PrimeVue],
+          stubs: {
+            Dialog: {
+              template: '<div class="dialog-stub"><slot name="header" /><slot /></div>',
+            },
+          },
+        },
+      })
+
+      await wrapper.vm.$nextTick()
+      const retryPromise = (wrapper.vm as any).retryResyncPreview()
+      await wrapper.setProps({ visible: false })
+      await wrapper.vm.$nextTick()
+
+      fetchReviewSpy.mockClear()
+      fetchPendingSpy.mockClear()
+
+      resolvePreview()
+      await retryPromise
+      await vi.advanceTimersByTimeAsync(4500)
+
+      expect(fetchReviewSpy).not.toHaveBeenCalled()
+      expect(fetchPendingSpy).not.toHaveBeenCalled()
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('skips overlapping poll ticks while a previous resync poll is still in flight (SEC-P2-02)', async () => {
+    vi.useFakeTimers()
+    try {
+      const reviewStore = useReviewStore()
+      const telemetryStore = useTelemetryStore()
+
+      reviewStore.session = null
+      telemetryStore.pendingDeletions = null
+
+      let resolvePoll!: () => void
+      vi.spyOn(reviewStore, 'fetchActiveReview').mockResolvedValue(undefined as any)
+      const fetchPendingSpy = vi.spyOn(telemetryStore, 'fetchPendingDeletions').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolvePoll = () => resolve(null as any)
+          })
+      )
+
+      const wrapper = mount(ConflictReviewModal, {
+        props: {
+          visible: true,
+          initialTab: 'resync',
+        },
+        global: {
+          plugins: [pinia, PrimeVue],
+          stubs: {
+            Dialog: {
+              template: '<div class="dialog-stub"><slot name="header" /><slot /></div>',
+            },
+          },
+        },
+      })
+
+      await wrapper.vm.$nextTick()
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(fetchPendingSpy).toHaveBeenCalledTimes(1)
+
+      // Advance two more ticks while first request is still pending
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(fetchPendingSpy).toHaveBeenCalledTimes(1)
+
+      resolvePoll()
+      await Promise.resolve()
+      await Promise.resolve()
+      wrapper.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
