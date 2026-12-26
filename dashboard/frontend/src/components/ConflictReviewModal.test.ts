@@ -390,4 +390,47 @@ describe('ConflictReviewModal (FINDING-FE-21)', () => {
       vi.useRealTimers()
     }
   })
+
+  it('deduplicates synthetic resync fallback items and displays full relative paths without misleading Size: --', async () => {
+    const reviewStore = useReviewStore()
+    const telemetryStore = useTelemetryStore()
+
+    reviewStore.session = null
+    telemetryStore.pendingDeletions = {
+      count: 4,
+      total_count: 4,
+      files: [
+        'archive/obsolete_metrics.csv',
+        'archive/obsolete_metrics.csv',
+        '  ',
+        'documents/legacy_specs_2024.pdf',
+      ],
+      condition: 'RESYNC_BASELINE',
+    } as any
+
+    const wrapper = mount(ConflictReviewModal, {
+      props: {
+        visible: true,
+        initialTab: 'resync',
+      },
+      global: {
+        plugins: [pinia, PrimeVue],
+        stubs: {
+          Dialog: {
+            template: '<div class="dialog-stub"><slot name="header" /><slot /></div>',
+          },
+        },
+      },
+    })
+
+    await wrapper.vm.$nextTick()
+
+    const badges = wrapper.findAll('.preview-only-badge')
+    expect(badges.length).toBe(2)
+    expect(badges[0].attributes('title')).toContain('Read-only preview from telemetry')
+    expect(wrapper.text()).toContain('archive/obsolete_metrics.csv')
+    expect(wrapper.text()).toContain('documents/legacy_specs_2024.pdf')
+    expect(wrapper.text()).toContain('Path-only telemetry preview')
+    expect(wrapper.text()).not.toContain('Size: --')
+  })
 })

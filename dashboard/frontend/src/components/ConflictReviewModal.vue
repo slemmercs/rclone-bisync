@@ -194,11 +194,14 @@ const resyncItems = computed<Array<{ id: string; name: string; path: string; typ
   }
 
   if (list.length === 0 && telemetryStore.pendingDeletions?.files) {
+    const seen = new Set<string>()
     for (let i = 0; i < telemetryStore.pendingDeletions.files.length; i++) {
-      const f = telemetryStore.pendingDeletions.files[i]
+      const f = telemetryStore.pendingDeletions.files[i]?.trim()
+      if (!f || seen.has(f)) continue
+      seen.add(f)
       list.push({
-        id: `resync-file-${i}`,
-        name: f.split('/').pop() || f,
+        id: `resync-file-${seen.size - 1}`,
+        name: f,
         path: f,
         type: 'conflict',
         isSynthetic: true,
@@ -951,7 +954,8 @@ function getRiskTierClass(risk?: string) {
                   </div>
 
                   <div class="text-[11px] text-carbon-500 font-mono flex items-center gap-3 flex-wrap">
-                    <span>Size: {{ r.size ? `${r.size} B` : '--' }}</span>
+                    <span v-if="!r.isSynthetic || r.size">Size: {{ r.size ? `${r.size} B` : '--' }}</span>
+                    <span v-else class="text-carbon-400">Path-only telemetry preview (size unavailable without an active review session)</span>
                     <span v-if="r.decision" class="text-cyan-300 font-semibold">
                       Staged: {{ r.decision }}
                     </span>
@@ -960,7 +964,10 @@ function getRiskTierClass(risk?: string) {
               </div>
 
               <div v-if="r.isSynthetic" class="flex items-center shrink-0">
-                <span class="preview-only-badge px-2 py-1 rounded bg-carbon-900 border border-amber-500/30 text-[10px] text-amber-400 font-mono flex items-center gap-1">
+                <span
+                  class="preview-only-badge px-2 py-1 rounded bg-carbon-900 border border-amber-500/30 text-[10px] text-amber-400 font-mono flex items-center gap-1"
+                  title="Read-only preview from telemetry. Per-item decisions require an active server review session."
+                >
                   <i class="pi pi-eye text-[9px]"></i> Preview Only
                 </span>
               </div>
