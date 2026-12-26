@@ -32,6 +32,7 @@ const excludeInput = ref((props.initialExcludes || []).join('\n'))
 const subpath = ref('')
 const remoteSide = ref(false)
 const loading = ref(false)
+const requestingPreview = ref(false)
 const error = ref<string | null>(null)
 const result = ref<FilterSimulationResponse | null>(null)
 let simSeq = 0
@@ -82,8 +83,18 @@ function applyExcludesToProfile() {
   emit('apply-excludes', currentExcludePatterns.value)
 }
 
-function openResyncPreview() {
-  reviewStore.openModal(props.profileId, 'resync')
+async function openResyncPreview() {
+  if (requestingPreview.value) return
+  requestingPreview.value = true
+  error.value = null
+  try {
+    await profilesStore.triggerResyncPreview(props.profileId)
+    reviewStore.openModal(props.profileId, 'resync')
+  } catch (err: any) {
+    error.value = err?.message || 'Failed to enqueue --resync dry-run preview'
+  } finally {
+    requestingPreview.value = false
+  }
 }
 
 async function runSimulation() {
@@ -177,10 +188,11 @@ async function runSimulation() {
         <button
           type="button"
           data-testid="simulator-resync-preview-btn"
+          :disabled="requestingPreview"
           @click="openResyncPreview"
-          class="underline font-semibold text-amber-200 hover:text-white cursor-pointer ml-1"
+          class="underline font-semibold text-amber-200 hover:text-white cursor-pointer ml-1 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          Open --resync preview
+          {{ requestingPreview ? 'Starting preview...' : 'Open --resync preview' }}
         </button>
       </p>
     </div>

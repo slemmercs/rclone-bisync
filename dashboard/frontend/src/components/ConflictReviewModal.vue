@@ -42,22 +42,34 @@ const selectedResyncIds = ref<Set<string>>(new Set())
 
 // Poll while awaiting async resync dry-run preview token
 let resyncPollTimer: ReturnType<typeof setInterval> | null = null
+let resyncPollAttempts = 0
+const MAX_RESYNC_POLL_ATTEMPTS = 20 // 30s at 1.5s interval
 const awaitingResyncPreview = ref<boolean>(false)
+const resyncPollTimedOut = ref<boolean>(false)
+const retryingResyncPreview = ref<boolean>(false)
 
-function stopResyncPolling() {
+function stopResyncPolling(timedOut = false) {
   if (resyncPollTimer !== null) {
     clearInterval(resyncPollTimer)
     resyncPollTimer = null
   }
   awaitingResyncPreview.value = false
+  resyncPollTimedOut.value = timedOut
 }
 
 function startResyncPolling() {
   if (resyncPollTimer !== null) return
+  resyncPollAttempts = 0
+  resyncPollTimedOut.value = false
   awaitingResyncPreview.value = true
   resyncPollTimer = setInterval(async () => {
     if (!props.visible || resyncConfirmationToken.value) {
-      stopResyncPolling()
+      stopResyncPolling(false)
+      return
+    }
+    resyncPollAttempts++
+    if (resyncPollAttempts >= MAX_RESYNC_POLL_ATTEMPTS) {
+      stopResyncPolling(true)
       return
     }
     await Promise.all([
@@ -65,6 +77,24 @@ function startResyncPolling() {
       telemetryStore.fetchPendingDeletions(),
     ])
   }, 1500)
+}
+
+async function retryResyncPreview() {
+  if (retryingResyncPreview.value) return
+  const targetProfileId = reviewStore.targetProfileId || profilesStore.selectedProfileId
+  if (!targetProfileId) {
+    toast.error('No profile selected for resync preview.', 'Resync Preview Error')
+    return
+  }
+  retryingResyncPreview.value = true
+  try {
+    await profilesStore.triggerResyncPreview(targetProfileId)
+    startResyncPolling()
+  } catch (err: any) {
+    toast.error(err?.message || 'Failed to enqueue --resync dry-run preview', 'Resync Preview Error')
+  } finally {
+    retryingResyncPreview.value = false
+  }
 }
 
 onBeforeUnmount(() => {
@@ -972,6 +1002,20 @@ function getRiskTierClass(risk?: string) {
             <span v-else-if="awaitingResyncPreview && !resyncConfirmationToken" class="text-cyan-300 font-medium">
               Running baseline dry-run preview... waiting for confirmation token.
             </span>
+            <div v-else-if="resyncPollTimedOut && !resyncConfirmationToken" class="space-y-2">
+              <p class="text-amber-300 font-medium">
+                Timed out waiting for a --resync confirmation token.
+              </p>
+              <button
+                type="button"
+                data-testid="retry-resync-preview-btn"
+                :disabled="retryingResyncPreview"
+                @click="retryResyncPreview"
+                class="px-3 py-1 rounded bg-cyan-700 hover:bg-cyan-600 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {{ retryingResyncPreview ? 'Starting preview...' : 'Run --resync preview' }}
+              </button>
+            </div>
             <span v-else>
               No active resync baseline differences detected.
             </span>

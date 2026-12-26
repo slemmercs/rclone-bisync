@@ -2,6 +2,8 @@
 import { ref, computed, watch } from 'vue'
 import { useRemotesStore } from '../../stores/remotes'
 import { useReviewStore } from '../../stores/review'
+import { useProfilesStore } from '../../stores/profiles'
+import { useToastNotification } from '../../composables/useToastNotification'
 import type { Profile } from '../../types/models'
 import { PROVIDER_OPTIONS_SCHEMA, type ProviderOptionSchema } from '../../data/provider-options-schema'
 import { splitExcludePatterns } from '../../utils/globUtils'
@@ -31,6 +33,9 @@ const emit = defineEmits<{
 
 const remotesStore = useRemotesStore()
 const reviewStore = useReviewStore()
+const profilesStore = useProfilesStore()
+const toast = useToastNotification()
+const requestingPreview = ref(false)
 
 const editingProfile = ref<Partial<Profile>>(JSON.parse(JSON.stringify(props.profile)))
 const excludeInput = ref((props.profile.exclude_patterns || []).join(', '))
@@ -104,8 +109,18 @@ function handleApplyExcludes(patterns: string[]) {
   excludeInput.value = patterns.join(', ')
 }
 
-function openResyncPreview() {
-  reviewStore.openModal(editingProfile.value.id || props.profile.id || 'default', 'resync')
+async function openResyncPreview() {
+  if (requestingPreview.value) return
+  const targetId = editingProfile.value.id || props.profile.id || 'default'
+  requestingPreview.value = true
+  try {
+    await profilesStore.triggerResyncPreview(targetId)
+    reviewStore.openModal(targetId, 'resync')
+  } catch (err: any) {
+    toast.error(err?.message || 'Failed to enqueue --resync dry-run preview', 'Resync Preview Error')
+  } finally {
+    requestingPreview.value = false
+  }
 }
 
 watch(
@@ -493,10 +508,11 @@ function handleSave() {
         <button
           type="button"
           data-testid="form-resync-preview-btn"
+          :disabled="requestingPreview"
           @click="openResyncPreview"
-          class="underline font-semibold text-amber-200 hover:text-white cursor-pointer ml-1"
+          class="underline font-semibold text-amber-200 hover:text-white cursor-pointer ml-1 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          Open --resync preview
+          {{ requestingPreview ? 'Starting preview...' : 'Open --resync preview' }}
         </button>
       </p>
     </div>

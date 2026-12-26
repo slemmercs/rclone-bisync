@@ -3,11 +3,13 @@ import { mount, flushPromises } from '@vue/test-utils'
 import FilterSimulatorPanel from './FilterSimulatorPanel.vue'
 
 const simulateFiltersMock = vi.fn()
+const triggerResyncPreviewMock = vi.fn()
 const openModalMock = vi.fn()
 
 vi.mock('../../stores/profiles', () => ({
   useProfilesStore: () => ({
     simulateFilters: simulateFiltersMock,
+    triggerResyncPreview: triggerResyncPreviewMock,
   }),
 }))
 
@@ -26,6 +28,11 @@ describe('FilterSimulatorPanel', () => {
       excluded_count: 1,
       skipped_count: 0,
       items: [],
+    })
+    triggerResyncPreviewMock.mockResolvedValue({
+      status: 'resync_preview_scheduled',
+      profile_id: 'prof_1',
+      msg: 'Resync preview dry-run enqueued',
     })
   })
 
@@ -87,7 +94,33 @@ describe('FilterSimulatorPanel', () => {
     expect(wrapper.find('[data-testid="simulator-resync-warning"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="simulator-resync-warning"]').text()).toContain('Save configuration first')
     await wrapper.get('[data-testid="simulator-resync-preview-btn"]').trigger('click')
+    await flushPromises()
+    expect(triggerResyncPreviewMock).toHaveBeenCalledWith('prof_1')
     expect(openModalMock).toHaveBeenCalledWith('prof_1', 'resync')
+    expect(triggerResyncPreviewMock.mock.invocationCallOrder[0]).toBeLessThan(
+      openModalMock.mock.invocationCallOrder[0]
+    )
+  })
+
+  it('shows error and does not open review modal when triggerResyncPreview fails', async () => {
+    triggerResyncPreviewMock.mockRejectedValueOnce(new Error('sync already in progress'))
+    const wrapper = mount(FilterSimulatorPanel, {
+      props: {
+        profileId: 'prof_1',
+        initialExcludes: ['*.bak'],
+        baselineExcludes: ['*.bak'],
+        hasSyncBaseline: true,
+      },
+    })
+
+    await wrapper.get('[data-testid="preset-chip-git-build"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="simulator-resync-preview-btn"]').trigger('click')
+    await flushPromises()
+
+    expect(triggerResyncPreviewMock).toHaveBeenCalledWith('prof_1')
+    expect(openModalMock).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('sync already in progress')
   })
 
   it('hides --resync warning for profiles without sync baseline', async () => {
