@@ -85,6 +85,7 @@ describe('FilterSimulatorPanel', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="simulator-resync-warning"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="simulator-resync-warning"]').text()).toContain('Save configuration first')
     await wrapper.get('[data-testid="simulator-resync-preview-btn"]').trigger('click')
     expect(openModalMock).toHaveBeenCalledWith('prof_1', 'resync')
   })
@@ -103,5 +104,60 @@ describe('FilterSimulatorPanel', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="simulator-resync-warning"]').exists()).toBe(false)
+  })
+
+  it('SEC-P2-01: ignores stale out-of-order simulation responses and disables chips while loading', async () => {
+    let resolveFirst!: (val: any) => void
+    let resolveSecond!: (val: any) => void
+    simulateFiltersMock
+      .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r }))
+      .mockImplementationOnce(() => new Promise((r) => { resolveSecond = r }))
+
+    const wrapper = mount(FilterSimulatorPanel, {
+      props: {
+        profileId: 'prof_1',
+        initialExcludes: [],
+      },
+    })
+
+    const firstRun = wrapper.get('button.bg-electric-600').trigger('click')
+    await wrapper.vm.$nextTick()
+    expect((wrapper.get('[data-testid="preset-chip-office-lockfiles"]').element as HTMLButtonElement).disabled).toBe(true)
+
+    const secondRun = (wrapper.vm as any).runSimulation()
+    resolveSecond({ valid: true, included_count: 9, excluded_count: 0, skipped_count: 0, items: [] })
+    await secondRun
+    await flushPromises()
+    expect(wrapper.text()).toContain('9 Inc')
+
+    resolveFirst({ valid: true, included_count: 1, excluded_count: 0, skipped_count: 0, items: [] })
+    await firstRun
+    await flushPromises()
+    expect(wrapper.text()).toContain('9 Inc')
+    expect(wrapper.text()).not.toContain('1 Inc')
+  })
+
+  it('SEC-P2-02: resets excludes and clears stale results when profileId or initialExcludes change', async () => {
+    const wrapper = mount(FilterSimulatorPanel, {
+      props: {
+        profileId: 'prof_1',
+        initialExcludes: ['*.tmp'],
+      },
+    })
+
+    await wrapper.get('[data-testid="preset-chip-office-lockfiles"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('2 Inc')
+
+    await wrapper.setProps({ profileId: 'prof_2', initialExcludes: ['*.bak'] })
+    await flushPromises()
+
+    const textarea = wrapper.get('[data-testid="simulator-exclude-input"]').element as HTMLTextAreaElement
+    expect(textarea.value).toBe('*.bak')
+    expect(wrapper.text()).not.toContain('2 Inc')
+
+    await wrapper.setProps({ initialExcludes: ['*.bak', '*.log'] })
+    await flushPromises()
+    expect(textarea.value).toBe('*.bak\n*.log')
   })
 })

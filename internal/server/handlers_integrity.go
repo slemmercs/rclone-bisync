@@ -87,9 +87,14 @@ func (s *Server) handleProfileFilterSimulate(w http.ResponseWriter, r *http.Requ
 		})
 		return
 	}
-	if req.ProfileID == "" {
-		req.ProfileID = id
+	if req.ProfileID != "" && req.ProfileID != id {
+		writeJSON(w, http.StatusBadRequest, models.ErrorResponse{
+			Status: "error",
+			Error:  "profile_id in request body does not match URL path parameter",
+		})
+		return
 	}
+	req.ProfileID = id
 
 	cleanSub, err := sanitizeSubPath(req.SubPath)
 	if err != nil {

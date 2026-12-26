@@ -65,7 +65,5 @@ export function hasExcludeChanges(original: string[], current: string[]): boolea
 }
 
 export function profileHasSyncBaseline(profile?: Partial<Profile> | null): boolean {
-  const state = profile?.state
-  if (!state) return false
-  return Boolean(state.last_sync || state.last_run_time || state.last_run_id)
+  return Boolean(profile?.state?.last_sync)
 }

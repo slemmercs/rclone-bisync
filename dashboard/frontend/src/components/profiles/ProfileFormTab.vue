@@ -489,7 +489,7 @@ function handleSave() {
         <span>Filter Changes Require Resync (--resync)</span>
       </div>
       <p class="text-[11px] leading-relaxed text-amber-300/90 font-sans">
-        This profile has an existing sync baseline. Modifying exclude patterns invalidates the prior bisync listing and requires a <strong>--resync</strong> on the next run.
+        This profile has an existing sync baseline. Save configuration first, then run <strong>--resync</strong> preview so the dry-run reflects the new exclude rules.
         <button
           type="button"
           data-testid="form-resync-preview-btn"

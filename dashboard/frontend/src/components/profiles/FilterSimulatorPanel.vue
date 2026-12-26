@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useProfilesStore } from '../../stores/profiles'
 import { useReviewStore } from '../../stores/review'
 import type { FilterSimulationResponse } from '../../types/models'
@@ -34,6 +34,26 @@ const remoteSide = ref(false)
 const loading = ref(false)
 const error = ref<string | null>(null)
 const result = ref<FilterSimulationResponse | null>(null)
+let simSeq = 0
+
+watch(
+  () => props.profileId,
+  () => {
+    simSeq++
+    loading.value = false
+    error.value = null
+    result.value = null
+    excludeInput.value = (props.initialExcludes || []).join('\n')
+  }
+)
+
+watch(
+  () => props.initialExcludes,
+  (next) => {
+    excludeInput.value = (next || []).join('\n')
+  },
+  { deep: true }
+)
 
 const currentExcludePatterns = computed(() => splitExcludePatterns(excludeInput.value))
 
@@ -67,22 +87,28 @@ function openResyncPreview() {
 }
 
 async function runSimulation() {
+  const seq = ++simSeq
   loading.value = true
   error.value = null
   const filterRules = filterRulesInput.value.split('\n').map((s) => s.trim()).filter(Boolean)
   const excludePatterns = splitExcludePatterns(excludeInput.value)
   try {
-    result.value = await profilesStore.simulateFilters({
+    const resp = await profilesStore.simulateFilters({
       profile_id: props.profileId,
       sub_path: subpath.value.trim(),
       remote_side: remoteSide.value,
       filter_rules: filterRules,
       exclude_patterns: excludePatterns,
     })
+    if (seq !== simSeq) return
+    result.value = resp
   } catch (err: any) {
+    if (seq !== simSeq) return
     error.value = err.message || 'Simulation failed'
   } finally {
-    loading.value = false
+    if (seq === simSeq) {
+      loading.value = false
+    }
   }
 }
 </script>
@@ -121,10 +147,11 @@ async function runSimulation() {
           v-for="preset in FILTER_PRESETS"
           :key="preset.id"
           type="button"
+          :disabled="loading"
           :data-testid="`preset-chip-${preset.id}`"
           :title="preset.description"
           @click="togglePreset(preset)"
-          class="px-2 py-1 rounded-md border text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer"
+          class="px-2 py-1 rounded-md border text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           :class="isPresetActive(preset)
             ? 'bg-electric-500/20 border-electric-400 text-electric-200'
             : 'bg-carbon-950 border-carbon-700 text-carbon-300 hover:border-carbon-500'"
@@ -146,7 +173,7 @@ async function runSimulation() {
         <span>Filter changes require --resync on the next run</span>
       </div>
       <p class="text-[11px] leading-relaxed text-amber-300/90">
-        This profile has existing sync history. Modifying exclude patterns invalidates the prior bisync listing.
+        This profile has existing sync history. Save configuration first, then run <strong>--resync</strong> preview so the dry-run reflects the new exclude rules.
         <button
           type="button"
           data-testid="simulator-resync-preview-btn"

@@ -128,6 +128,15 @@ func TestHandler_IntegrityEndpoints(t *testing.T) {
 		t.Fatalf("expected 400 Bad Request for path traversal in sub_path, got %d", w.Code)
 	}
 
+	// 5b. POST /api/profiles/{id}/filters/simulate with mismatched body profile_id should be rejected with 400 Bad Request
+	w = doJSONReq(s, http.MethodPost, "/api/profiles/prof-integrity/filters/simulate", map[string]any{
+		"profile_id":   "other-profile",
+		"filter_rules": []string{"+ *.pdf"},
+	}, true)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 Bad Request for mismatched profile_id override, got %d: %s", w.Code, w.Body.String())
+	}
+
 	// 6. POST /api/profiles/{id}/resync/preview
 	w = doJSONReq(s, http.MethodPost, "/api/profiles/prof-integrity/resync/preview", nil, true)
 	if w.Code != http.StatusOK {

@@ -49,11 +49,20 @@ describe('filter-presets', () => {
     expect(hasExcludeChanges(['*.tmp', '*.bak'], ['*.tmp'])).toBe(true)
   })
 
-  it('detects whether a profile has an active sync baseline', () => {
+  it('detects whether a profile has an active sync baseline from canonical state.last_sync', () => {
     expect(profileHasSyncBaseline(undefined)).toBe(false)
     expect(profileHasSyncBaseline({ id: 'new' })).toBe(false)
     expect(profileHasSyncBaseline({ id: 'a', state: { last_sync: '2026-12-20T10:00:00Z' } })).toBe(true)
-    expect(profileHasSyncBaseline({ id: 'b', state: { last_run_time: '2026-12-20T10:00:00Z' } })).toBe(true)
-    expect(profileHasSyncBaseline({ id: 'c', state: { last_run_id: 'sync_123' } })).toBe(true)
+    expect(profileHasSyncBaseline({ id: 'b', state: { last_run_time: '2026-12-20T10:00:00Z' } })).toBe(false)
+    expect(profileHasSyncBaseline({ id: 'c', state: { last_run_id: 'sync_123' } })).toBe(false)
+  })
+
+  it('SEC-P3-01: keeps all preset patterns free of flag prefixes, newlines, and delimiters', () => {
+    for (const preset of FILTER_PRESETS) {
+      for (const pattern of preset.patterns) {
+        expect(pattern.startsWith('-')).toBe(false)
+        expect(pattern).not.toMatch(/[\r\n,]/)
+      }
+    }
   })
 })
