@@ -194,3 +194,48 @@ func TestTransferHandlers_RejectUnknownFieldsAndTrailingTokens(t *testing.T) {
 		}
 	}
 }
+
+func TestTransferHandlers_UnavailableAndNotFound(t *testing.T) {
+	// 503 when TransferOrchestrator is nil
+	srvNil := NewServer(&config.Config{}, nil, nil)
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/transfers/missing"},
+		{http.MethodPost, "/api/transfers/missing/cancel"},
+	} {
+		rec := httptest.NewRecorder()
+		srvNil.Mux.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s %s with nil orchestrator: expected 503, got %d", tc.method, tc.path, rec.Code)
+		}
+	}
+
+	// 404 when job does not exist
+	store, err := transfer.OpenStore(filepath.Join(t.TempDir(), "transfers.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	srv := NewServer(&config.Config{}, nil, nil)
+	srv.TransferOrchestrator = transfer.NewOrchestrator(transfer.Config{
+		Store:        store,
+		RC:           &stubTransferRC{},
+		PollInterval: 5 * time.Millisecond,
+	})
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/api/transfers/does-not-exist"},
+		{http.MethodPost, "/api/transfers/does-not-exist/cancel"},
+	} {
+		rec := httptest.NewRecorder()
+		srv.Mux.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s %s for missing job: expected 404, got %d (%s)", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+	}
+}

@@ -214,27 +214,30 @@ func TestHandler_IntegrityEndpoints_ErrorBranches(t *testing.T) {
 	s2.ServeHTTP(w, req2)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for bad global json body, got %d", w.Code)
+	}
 
-		// 404 for unknown profile in resync preview
-		w = doJSONReq(s2, http.MethodPost, "/api/profiles/nonexistent/resync/preview", nil, true)
-		if w.Code != http.StatusNotFound {
-			t.Fatalf("expected 404 for unknown profile in resync preview, got %d", w.Code)
-		}
+	// 404 for unknown profile in resync preview
+	w = doJSONReq(s2, http.MethodPost, "/api/profiles/nonexistent/resync/preview", nil, true)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown profile in resync preview, got %d", w.Code)
+	}
 
-		// 400 for bad json in verify
-		req3 := httptest.NewRequest(http.MethodPost, "/api/profiles/test/verify", bytes.NewReader([]byte("bad-json")))
-		req3.Header.Set("Content-Type", "application/json")
-		req3.Header.Set("X-Dashboard-Request", "1")
-		w = httptest.NewRecorder()
-		s2.ServeHTTP(w, req3)
-		if w.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400 for bad json in verify, got %d", w.Code)
-		}
-
+	// 400 for bad json in verify
+	req3 := httptest.NewRequest(http.MethodPost, "/api/profiles/test/verify", bytes.NewReader([]byte("bad-json")))
+	req3.Header.Set("Content-Type", "application/json")
+	req3.Header.Set("X-Dashboard-Request", "1")
+	w = httptest.NewRecorder()
+	s2.ServeHTTP(w, req3)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for bad json in verify, got %d", w.Code)
 	}
 }
 
 func TestSanitizeResyncPreviewError_NoLeak(t *testing.T) {
+	if got := sanitizeResyncPreviewError(nil); got != "Resync dry-run preview failed" {
+		t.Fatalf("expected default nil message, got %q", got)
+	}
+
 	rawErr := errors.New(`profile prof_sandbox: sync execution failed [CHECK_ACCESS_FAILED]: {"msg":"Synching Path1 /tmp/rclone-bisync-sandbox-123/remote_storage/","source":"bisync/operations.go:254"}`)
 	got := sanitizeResyncPreviewError(rawErr)
 	if !strings.Contains(got, "CHECK_ACCESS_FAILED") {
@@ -252,5 +255,72 @@ func TestSanitizeResyncPreviewError_NoLeak(t *testing.T) {
 	genericMsg := sanitizeResyncPreviewError(errors.New("secret path /home/user/.config/rclone.conf"))
 	if strings.Contains(genericMsg, "/home/user") {
 		t.Fatalf("generic sanitized error leaked host path: %q", genericMsg)
+	}
+}
+
+func TestSanitizeSubPath(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		want    string
+		wantErr bool
+	}{
+		{name: "empty", input: "", want: ""},
+		{name: "root slash", input: "/", want: ""},
+		{name: "valid nested", input: "/docs/2026/", want: "docs/2026"},
+		{name: "parent traversal", input: "../etc/passwd", wantErr: true},
+		{name: "backslash traversal", input: `docs\..\..\secret`, wantErr: true},
+		{name: "dot dot clean", input: "foo/../../bar", wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := sanitizeSubPath(tc.input)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error for %q, got %q", tc.input, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error for %q: %v", tc.input, err)
+			}
+			if got != tc.want {
+				t.Fatalf("sanitizeSubPath(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDecodeOptionalJSONBody(t *testing.T) {
+	type payload struct {
+		Name string `json:"name"`
+	}
+
+	// Nil body
+	rNil := httptest.NewRequest(http.MethodPost, "/", nil)
+	rNil.Body = nil
+	if err := decodeOptionalJSONBody(httptest.NewRecorder(), rNil, &payload{}); err != nil {
+		t.Fatalf("expected nil error for nil body, got %v", err)
+	}
+
+	// Empty body (EOF)
+	rEmpty := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(nil))
+	if err := decodeOptionalJSONBody(httptest.NewRecorder(), rEmpty, &payload{}); err != nil {
+		t.Fatalf("expected nil error for empty body, got %v", err)
+	}
+
+	// Valid body
+	var out payload
+	rValid := httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(`{"name":"ok"}`))
+	if err := decodeOptionalJSONBody(httptest.NewRecorder(), rValid, &out); err != nil || out.Name != "ok" {
+		t.Fatalf("expected valid decode ok, got out=%+v err=%v", out, err)
+	}
+
+	// Reject unknown fields and trailing tokens/content
+	for _, body := range []string{`{"unknown":1}`, `{"name":"a"}{"name":"b"}`, `{"name":"a"} garbage`, `{bad`} {
+		req := httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(body))
+		if err := decodeOptionalJSONBody(httptest.NewRecorder(), req, &payload{}); err == nil {
+			t.Fatalf("expected error for %q, got nil", body)
+		}
 	}
 }

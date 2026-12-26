@@ -139,4 +139,39 @@ func TestRemoteMgmt_ServiceUnavailable(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503 Service Unavailable, got %d", rec.Code)
 	}
+
+	// DELETE /api/remotes/test with nil RemoteWizardService -> 503
+	reqDel := httptest.NewRequest(http.MethodDelete, "/api/remotes/test", nil)
+	recDel := httptest.NewRecorder()
+	srv.Mux.ServeHTTP(recDel, reqDel)
+	if recDel.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 for DELETE remote without service, got %d", recDel.Code)
+	}
+}
+
+func TestDeleteRemote_ValidationAndInvalidToken(t *testing.T) {
+	cfg := &config.Config{}
+	cl := client.NewRcloneClient("http://127.0.0.1:1", "", "")
+	srv := &Server{
+		Config:              cfg,
+		RemoteWizardService: services.NewRemoteWizardService(cfg, cl, nil, nil, nil),
+		Mux:                 http.NewServeMux(),
+	}
+	srv.routes()
+
+	// Empty name after trimming colon -> 400
+	reqEmpty := httptest.NewRequest(http.MethodDelete, "/api/remotes/:", nil)
+	recEmpty := httptest.NewRecorder()
+	srv.Mux.ServeHTTP(recEmpty, reqEmpty)
+	if recEmpty.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for empty remote name, got %d (%s)", recEmpty.Code, recEmpty.Body.String())
+	}
+
+	// Invalid confirmation token -> 403
+	reqBadTok := httptest.NewRequest(http.MethodDelete, "/api/remotes/orphan?confirmation_token=bogus", nil)
+	recBadTok := httptest.NewRecorder()
+	srv.Mux.ServeHTTP(recBadTok, reqBadTok)
+	if recBadTok.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for invalid confirmation token, got %d (%s)", recBadTok.Code, recBadTok.Body.String())
+	}
 }
