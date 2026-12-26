@@ -196,7 +196,7 @@ function handleSave() {
 </script>
 
 <template>
-  <div class="space-y-4 max-h-[60vh] overflow-y-auto pr-1 text-xs">
+  <div class="space-y-4 max-h-[75vh] overflow-y-auto pr-1 text-xs">
     <!-- Identity & Remote Target -->
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div>

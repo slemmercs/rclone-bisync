@@ -229,7 +229,7 @@ async function handleSaveProfile(p: Partial<Profile>, excludeInput: string) {
     @update:visible="(val) => emit('update:visible', val)"
     modal
     header="Sync Profiles Manager"
-    :style="{ width: '46rem', maxWidth: '95vw' }"
+    :style="{ width: '64rem', maxWidth: '95vw' }"
     :pt="{
       root: { class: 'bg-carbon-surface border border-carbon-border rounded-2xl text-slate-100 shadow-2xl p-5' },
       header: { class: 'border-b border-carbon-border pb-3 flex items-center justify-between text-white font-bold' },
