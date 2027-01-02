@@ -82,6 +82,12 @@ func CompileBisyncPayload(
 	} else if _, ok := bisyncParams["resync"]; !ok {
 		bisyncParams["resync"] = false
 	}
+	// rclone bisync --resync executes copy passes internally, where --track-renames
+	// is unsupported and emits spurious ERROR log lines (#251).
+	if resync, ok := bisyncParams["resync"].(bool); ok && resync {
+		delete(compiled.Config, "TrackRenames")
+		delete(compiled.Config, "TrackRenamesStrategy")
+	}
 	if forceAttempt {
 		bisyncParams["force"] = true
 	} else if _, ok := bisyncParams["force"]; !ok {

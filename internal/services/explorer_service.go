@@ -246,7 +246,23 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 			Error:  "client not configured",
 		}
 	}
+
+	// Skip calling operations/list for OneDrive's locked Personal Vault to avoid
+	// spurious rclone ERROR logs (invalidResourceId: ObjectHandle is Invalid) (#252).
+	if isOneDrivePersonalVaultPath(remoteClean, cleanPath, opts.ExcludePatterns) {
+		return client.DirectoryListing{
+			Remote: remoteClean,
+			Path:   cleanPath,
+			Items:  make([]map[string]interface{}, 0),
+			Error:  oneDriveLockedFolderMessage,
+		}
+	}
+
 	listing := e.Client.ListDirectory(ctx, remoteClean, cleanPath)
+	if listing.Error != "" && isInvalidResourceIDError(listing.Error) {
+		listing.Error = oneDriveLockedFolderMessage
+		return listing
+	}
 	if listing.Error != "" && cleanPath != "" && strings.Contains(strings.ToLower(listing.Error), "not found") {
 		// Attempt transparent auto-resolution by inspecting the parent directory
 		parentPath := ""
@@ -348,4 +364,36 @@ func (e *ExplorerService) BrowsePathWithOptions(ctx context.Context, remote, pat
 	}
 
 	return listing
+}
+
+const oneDriveLockedFolderMessage = "Folder is locked or inaccessible by OneDrive API (excluded from sync)"
+
+func isOneDrivePersonalVaultPath(remote, cleanPath string, excludePatterns []string) bool {
+	if cleanPath == "" {
+		return false
+	}
+	hasPersonalVault := false
+	for _, seg := range strings.Split(cleanPath, "/") {
+		if strings.EqualFold(strings.TrimSpace(seg), "Personal Vault") {
+			hasPersonalVault = true
+			break
+		}
+	}
+	if !hasPersonalVault {
+		return false
+	}
+	if strings.Contains(strings.ToLower(remote), "onedrive") {
+		return true
+	}
+	for _, p := range excludePatterns {
+		if strings.Contains(strings.ToLower(p), "personal vault") {
+			return true
+		}
+	}
+	return false
+}
+
+func isInvalidResourceIDError(errMsg string) bool {
+	lower := strings.ToLower(errMsg)
+	return strings.Contains(lower, "invalidresourceid") || strings.Contains(lower, "objecthandle is invalid")
 }
