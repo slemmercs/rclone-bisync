@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -231,6 +232,50 @@ func TestMonitorJob_PopulatesTransferredFiles(t *testing.T) {
 	}
 	if res.TransferredFiles[0].Path != "synced/item.txt" || res.TransferredFiles[0].Action != "COPIED" {
 		t.Errorf("unexpected transferred file: %+v", res.TransferredFiles[0])
+	}
+}
+
+func TestMonitorJob_PropagatesAttributionMetadata(t *testing.T) {
+	// Arrange
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/job/status":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"finished":  true,
+				"success":   false,
+				"executeId": "exec-attr-42",
+				"error":     "Bisync aborted. Must run --resync (token=mysecretvalue123)",
+			})
+		case "/core/version":
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"version": "v1.69.2",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewRcloneClient(srv.URL, "", "")
+
+	// Act
+	res := c.MonitorJob(context.Background(), 42, 5*time.Millisecond, 10*time.Millisecond, 1.5, 3, 2*time.Second)
+
+	// Assert
+	if res.Success {
+		t.Fatal("expected failure")
+	}
+	if res.RCExecuteID != "exec-attr-42" {
+		t.Errorf("expected RCExecuteID exec-attr-42, got %q", res.RCExecuteID)
+	}
+	if res.ErrorSource != "rclone" {
+		t.Errorf("expected ErrorSource rclone, got %q", res.ErrorSource)
+	}
+	if res.RcloneVersion != "v1.69.2" {
+		t.Errorf("expected RcloneVersion v1.69.2, got %q", res.RcloneVersion)
+	}
+	if res.ErrorRaw == "" || strings.Contains(res.ErrorRaw, "mysecretvalue123") {
+		t.Errorf("expected non-empty redacted ErrorRaw, got %q", res.ErrorRaw)
 	}
 }
 

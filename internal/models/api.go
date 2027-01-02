@@ -50,9 +50,10 @@ type OAuthStopResponse struct {
 }
 
 type ErrorResponse struct {
-	Status string `json:"status"`
-	Msg    string `json:"msg,omitempty"`
-	Error  string `json:"error,omitempty"`
+	Status      string            `json:"status"`
+	Msg         string            `json:"msg,omitempty"`
+	Error       string            `json:"error,omitempty"`
+	Attribution *ErrorAttribution `json:"attribution,omitempty"`
 }
 
 // NewErrorResponse creates a uniform ErrorResponse envelope ensuring both Status, Msg, and Error fields are set.
@@ -230,23 +231,28 @@ type SyncFileOp struct {
 }
 
 type BisyncLogEntry struct {
-	Time        string  `json:"time"`
-	Level       string  `json:"level"`
-	Type        string  `json:"type,omitempty"` // "sync" (or omitted)
-	ProfileID   string  `json:"profile_id,omitempty"`
-	ProfileName string  `json:"profile_name,omitempty"`
-	Msg         string  `json:"msg"`
-	RunID       string  `json:"run_id"`
-	JobID       int     `json:"job_id,omitempty"`
-	Origin      string  `json:"origin,omitempty"`
-	Status      string  `json:"status,omitempty"`     // SUCCESS, FAULT, ABORTED
-	ErrorType   string  `json:"error_type,omitempty"` // TOO_MANY_DELETES, RATE_LIMIT, etc.
-	DurationSec float64 `json:"duration_sec,omitempty"`
-	FilesSynced int     `json:"files_synced,omitempty"`
-	StartTime   string  `json:"start_time,omitempty"` // RFC3339
-	EndTime     string  `json:"end_time,omitempty"`   // RFC3339
-	Object      string  `json:"object,omitempty"`
-	Action      string  `json:"action,omitempty"`
-	SeqID       int64   `json:"seq_id,omitempty"`
-	Actor       string  `json:"actor,omitempty"`
+	Time          string      `json:"time"`
+	Level         string      `json:"level"`
+	Type          string      `json:"type,omitempty"` // "sync" (or omitted)
+	ProfileID     string      `json:"profile_id,omitempty"`
+	ProfileName   string      `json:"profile_name,omitempty"`
+	Msg           string      `json:"msg"`
+	RunID         string      `json:"run_id"`
+	JobID         int         `json:"job_id,omitempty"`
+	Origin        string      `json:"origin,omitempty"`
+	Status        string      `json:"status,omitempty"`     // SUCCESS, FAULT, ABORTED
+	ErrorType     string      `json:"error_type,omitempty"` // TOO_MANY_DELETES, RATE_LIMIT, etc.
+	DurationSec   float64     `json:"duration_sec,omitempty"`
+	FilesSynced   int         `json:"files_synced,omitempty"`
+	StartTime     string      `json:"start_time,omitempty"` // RFC3339
+	EndTime       string      `json:"end_time,omitempty"`   // RFC3339
+	Object        string      `json:"object,omitempty"`
+	Action        string      `json:"action,omitempty"`
+	SeqID         int64       `json:"seq_id,omitempty"`
+	Actor         string      `json:"actor,omitempty"`
+	CorrelationID string      `json:"correlation_id,omitempty"`
+	RCExecuteID   string      `json:"rc_execute_id,omitempty"`
+	ErrorSource   ErrorSource `json:"error_source,omitempty"`
+	ErrorRaw      string      `json:"error_raw,omitempty"`
+	RcloneVersion string      `json:"rclone_version,omitempty"`
 }

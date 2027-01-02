@@ -19,9 +19,10 @@ type RcloneClient struct {
 	BaseDelay            time.Duration
 	ReconnectGracePeriod time.Duration
 
-	mu      sync.RWMutex
-	sleepFn func(ctx context.Context, d time.Duration) error
-	nowFn   func() time.Time
+	mu       sync.RWMutex
+	verCache versionCache
+	sleepFn  func(ctx context.Context, d time.Duration) error
+	nowFn    func() time.Time
 }
 
 // NewRcloneClient constructs a new client with sensible connection pooling and retry defaults.

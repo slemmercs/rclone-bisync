@@ -12,6 +12,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/slemmercs/bisync-hub/internal/core/classifier"
+	"github.com/slemmercs/bisync-hub/internal/core/logger"
+	"github.com/slemmercs/bisync-hub/internal/core/security"
+	"github.com/slemmercs/bisync-hub/internal/models"
 )
 
 // DefaultMaxResponseBody defines the maximum response size (16MB) to read from RC server.
@@ -27,17 +32,29 @@ type CallPolicy struct {
 
 // RCError represents a non-200 HTTP response from the Rclone RC server.
 type RCError struct {
-	Status   int
-	Endpoint string
-	Message  string
+	Status      int
+	Endpoint    string
+	Message     string
+	Attribution *models.ErrorAttribution
 }
 
 func (e *RCError) Error() string {
 	return fmt.Sprintf("rc %s error (HTTP %d): %s", e.Endpoint, e.Status, e.Message)
 }
 
+func sanitizeRawError(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	masked := logger.MaskLine(raw)
+	for _, pat := range security.SensitiveValueRegexes {
+		masked = pat.ReplaceAllString(masked, security.RedactedString)
+	}
+	return masked
+}
+
 // ExtractRCError extracts and truncates the error field from a response body in a secret-safe manner,
-// preventing request payload reflection.
+// preventing request payload reflection, and attaches redacted ErrorAttribution metadata.
 func ExtractRCError(endpoint string, status int, body []byte) *RCError {
 	var errResp struct {
 		Error string `json:"error"`
@@ -52,10 +69,21 @@ func ExtractRCError(endpoint string, status int, body []byte) *RCError {
 	if len(errMsg) > maxErrLen {
 		errMsg = errMsg[:maxErrLen] + "...[truncated]"
 	}
+	errMsg = sanitizeRawError(errMsg)
+	cat, _ := classifier.ClassifyErrorWithReason(errMsg)
+	source := classifier.InferErrorSource(cat)
 	return &RCError{
 		Status:   status,
 		Endpoint: endpoint,
 		Message:  errMsg,
+		Attribution: &models.ErrorAttribution{
+			Source:     source,
+			Component:  "rc",
+			ErrorType:  string(cat),
+			ErrorRaw:   errMsg,
+			Endpoint:   endpoint,
+			HTTPStatus: status,
+		},
 	}
 }
 

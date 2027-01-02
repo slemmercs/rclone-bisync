@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/slemmercs/bisync-hub/internal/core/classifier"
 	"github.com/slemmercs/bisync-hub/internal/models"
 )
 
@@ -21,6 +22,10 @@ type MonitorJobResult struct {
 	ErrorMessage     string
 	FilesSynced      int
 	TransferredFiles []models.SyncFileOp
+	RCExecuteID      string
+	ErrorSource      models.ErrorSource
+	ErrorRaw         string
+	RcloneVersion    string
 }
 
 // MonitorJob polls /job/status with exponential backoff and transient failure tolerance.
@@ -36,6 +41,7 @@ func (c *RcloneClient) MonitorJob(
 	startTime := time.Now()
 	sleepDuration := initialSleep
 	consecutiveErrors := 0
+	var lastExecuteID string
 
 	slog.Debug("Monitoring bisync job", "job_id", jobID)
 
@@ -45,10 +51,13 @@ func (c *RcloneClient) MonitorJob(
 			slog.Error("Job exceeded timeout", "job_id", jobID, "timeout", timeout)
 			c.StopJob(ctx, jobID)
 			return MonitorJobResult{
-				Success:      false,
-				ErrorType:    "TIMEOUT",
-				ErrorMessage: fmt.Sprintf("Job exceeded %v timeout", timeout),
-				FilesSynced:  0,
+				Success:       false,
+				ErrorType:     "TIMEOUT",
+				ErrorMessage:  fmt.Sprintf("Job exceeded %v timeout", timeout),
+				FilesSynced:   0,
+				RCExecuteID:   lastExecuteID,
+				ErrorSource:   models.ErrorSourceRclone,
+				RcloneVersion: c.RcloneVersion(ctx, lastExecuteID),
 			}
 		}
 
@@ -58,15 +67,24 @@ func (c *RcloneClient) MonitorJob(
 			slog.Warn("Temporary error polling job", "job_id", jobID, "attempt", consecutiveErrors, "max", maxConsecutivePollErrors, "error", err)
 			if consecutiveErrors >= maxConsecutivePollErrors {
 				slog.Error("Job polling failed after maximum consecutive errors", "job_id", jobID, "consecutive_errors", consecutiveErrors)
+				rawErr := sanitizeRawError(err.Error())
+				cat, _ := classifier.ClassifyErrorWithReason(rawErr)
 				return MonitorJobResult{
-					Success:      false,
-					ErrorType:    "MONITOR_ERROR",
-					ErrorMessage: err.Error(),
-					FilesSynced:  0,
+					Success:       false,
+					ErrorType:     "MONITOR_ERROR",
+					ErrorMessage:  err.Error(),
+					FilesSynced:   0,
+					RCExecuteID:   lastExecuteID,
+					ErrorSource:   classifier.InferErrorSource(cat),
+					ErrorRaw:      rawErr,
+					RcloneVersion: c.RcloneVersion(ctx, lastExecuteID),
 				}
 			}
 		} else {
 			consecutiveErrors = 0
+			if execID, ok := status["executeId"].(string); ok && execID != "" {
+				lastExecuteID = execID
+			}
 			if finished, ok := status["finished"].(bool); ok && finished {
 				success, _ := status["success"].(bool)
 				errorMsg, _ := status["error"].(string)
@@ -88,14 +106,21 @@ func (c *RcloneClient) MonitorJob(
 						Success:          true,
 						FilesSynced:      filesSynced,
 						TransferredFiles: transferredFiles,
+						RCExecuteID:      lastExecuteID,
 					}
 				}
 
+				rawErr := sanitizeRawError(errorMsg)
+				cat, _ := classifier.ClassifyErrorWithReason(rawErr)
 				return MonitorJobResult{
 					Success:          false,
 					ErrorMessage:     errorMsg,
 					FilesSynced:      filesSynced,
 					TransferredFiles: transferredFiles,
+					RCExecuteID:      lastExecuteID,
+					ErrorSource:      classifier.InferErrorSource(cat),
+					ErrorRaw:         rawErr,
+					RcloneVersion:    c.RcloneVersion(ctx, lastExecuteID),
 				}
 			}
 		}
@@ -106,6 +131,8 @@ func (c *RcloneClient) MonitorJob(
 				Success:      false,
 				ErrorType:    "CANCELLED",
 				ErrorMessage: "Context cancelled",
+				RCExecuteID:  lastExecuteID,
+				ErrorSource:  models.ErrorSourceHub,
 			}
 		case <-time.After(sleepDuration):
 		}
