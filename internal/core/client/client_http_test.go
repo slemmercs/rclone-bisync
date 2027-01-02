@@ -62,6 +62,18 @@ func TestExtractRCError(t *testing.T) {
 	if rcErr.Message != "directory not found" || rcErr.Status != 400 || rcErr.Endpoint != "core/version" {
 		t.Errorf("unexpected rcErr: %+v", rcErr)
 	}
+	if rcErr.Attribution == nil || rcErr.Attribution.Component != "rc" || rcErr.Attribution.Endpoint != "core/version" || rcErr.Attribution.HTTPStatus != 400 {
+		t.Errorf("unexpected rcErr attribution: %+v", rcErr.Attribution)
+	}
+
+	// Attribution classifies remote rate limit errors and redacts secrets
+	rateErr := ExtractRCError("operations/list", 429, []byte(`{"error":"HTTP 429 Too Many Requests: token=secret123456789"}`))
+	if rateErr.Attribution == nil || rateErr.Attribution.Source != "remote" || rateErr.Attribution.ErrorType != "RATE_LIMIT" {
+		t.Errorf("expected remote/RATE_LIMIT attribution, got %+v", rateErr.Attribution)
+	}
+	if strings.Contains(rateErr.Attribution.ErrorRaw, "secret123456789") {
+		t.Errorf("expected secret to be redacted from Attribution.ErrorRaw, got %q", rateErr.Attribution.ErrorRaw)
+	}
 
 	// Non-JSON plain text body
 	rcErrPlain := ExtractRCError("sync/bisync", 500, []byte("fatal error"))

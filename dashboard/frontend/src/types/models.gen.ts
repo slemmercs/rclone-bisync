@@ -138,6 +138,11 @@ export interface BisyncLogEntry {
   action?: string
   seq_id?: number
   actor?: string
+  correlation_id?: string
+  rc_execute_id?: string
+  error_source?: ErrorSource
+  error_raw?: string
+  rclone_version?: string
 }
 
 /**
@@ -835,10 +840,27 @@ export interface EncryptionStatusResponse {
   error?: string
 }
 
+/**
+ * ErrorAttribution carries structured diagnostic attribution and upstream correlation metadata.
+ */
+export interface ErrorAttribution {
+  correlation_id?: string
+  source: ErrorSource
+  component?: string
+  error_type?: string
+  error_raw?: string
+  rc_job_id?: number
+  rc_execute_id?: string
+  rclone_version?: string
+  endpoint?: string
+  http_status?: number
+}
+
 export interface ErrorResponse {
   status: string
   msg?: string
   error?: string
+  attribution?: ErrorAttribution
 }
 
 /**
