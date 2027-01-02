@@ -436,6 +436,57 @@ func TestExplorerService_DeleteItem(t *testing.T) {
 	}
 }
 
+func TestExplorerService_BrowsePath_OneDrivePersonalVault(t *testing.T) {
+	// Arrange
+	listCalls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/operations/list" {
+			listCalls++
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":"error in ListJSON: couldn't list files: invalidRequest: invalidResourceId: ObjectHandle is Invalid"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	rcClient := client.NewRcloneClient(srv.URL, "user", "pass")
+	expSvc := NewExplorerService(&config.Config{}, rcClient, nil)
+
+	// Act 1: OneDrive remote + Personal Vault skips operations/list completely (#252)
+	res := expSvc.BrowsePathWithOptions(context.Background(), "onedrive:", "Personal Vault", BrowseOptions{})
+	if listCalls != 0 {
+		t.Fatalf("expected 0 operations/list calls for OneDrive Personal Vault, got %d", listCalls)
+	}
+	if res.Error != oneDriveLockedFolderMessage {
+		t.Fatalf("expected locked folder message, got %q", res.Error)
+	}
+	if len(res.Items) != 0 {
+		t.Fatalf("expected empty items, got %d", len(res.Items))
+	}
+
+	// Act 2: Custom remote name with Personal Vault exclude pattern also skips operations/list
+	resExcl := expSvc.BrowsePathWithOptions(context.Background(), "work:", "Personal Vault/Sub", BrowseOptions{
+		ExcludePatterns: []string{"Personal Vault/**"},
+	})
+	if listCalls != 0 {
+		t.Fatalf("expected 0 operations/list calls when excluded by pattern, got %d", listCalls)
+	}
+	if resExcl.Error != oneDriveLockedFolderMessage {
+		t.Fatalf("expected locked folder message for excluded pattern, got %q", resExcl.Error)
+	}
+
+	// Act 3: Custom remote name without exclude pattern maps invalidResourceId gracefully
+	resMapped := expSvc.BrowsePathWithOptions(context.Background(), "ms365:", "Personal Vault", BrowseOptions{})
+	if listCalls != 1 {
+		t.Fatalf("expected 1 operations/list call for unknown remote name, got %d", listCalls)
+	}
+	if resMapped.Error != oneDriveLockedFolderMessage {
+		t.Fatalf("expected invalidResourceId mapped to locked folder message, got %q", resMapped.Error)
+	}
+}
+
 func TestExplorerService_IsLocalPathJailed_Extended(t *testing.T) {
 	tmpDir := t.TempDir()
 	subDir := filepath.Join(tmpDir, "allowed")

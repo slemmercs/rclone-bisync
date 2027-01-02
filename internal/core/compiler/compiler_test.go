@@ -615,3 +615,48 @@ func TestCompileCopyPayload(t *testing.T) {
 		}
 	})
 }
+
+func TestCompileBisyncPayload_StripsTrackRenamesOnResync(t *testing.T) {
+	// Arrange
+	tmpDir := t.TempDir()
+	args := []string{"--track-renames", "--track-renames-strategy", "modtime,leaf", "--fast-list"}
+
+	// Act: normal sync keeps TrackRenames and TrackRenamesStrategy
+	syncPayload, err := CompileBisyncPayload(args, tmpDir, "gdrive:", false, false, false)
+	if err != nil {
+		t.Fatalf("unexpected sync compile error: %v", err)
+	}
+	syncCfg, _ := syncPayload["_config"].(map[string]interface{})
+	if syncCfg["TrackRenames"] != true || syncCfg["TrackRenamesStrategy"] != "modtime,leaf" {
+		t.Fatalf("expected TrackRenames flags preserved on normal sync, got _config=%v", syncCfg)
+	}
+
+	// Act: resyncAttempt=true strips TrackRenames flags (#251)
+	resyncPayload, err := CompileBisyncPayload(args, tmpDir, "gdrive:", true, false, false)
+	if err != nil {
+		t.Fatalf("unexpected resync compile error: %v", err)
+	}
+	resyncCfg, _ := resyncPayload["_config"].(map[string]interface{})
+	if _, exists := resyncCfg["TrackRenames"]; exists {
+		t.Fatalf("expected TrackRenames stripped during resync, got _config=%v", resyncCfg)
+	}
+	if _, exists := resyncCfg["TrackRenamesStrategy"]; exists {
+		t.Fatalf("expected TrackRenamesStrategy stripped during resync, got _config=%v", resyncCfg)
+	}
+	if resyncCfg["UseListR"] != true {
+		t.Fatalf("expected unrelated config flag UseListR preserved, got _config=%v", resyncCfg)
+	}
+
+	// Act: --resync passed via argsList also strips TrackRenames flags (#251)
+	argResyncPayload, err := CompileBisyncPayload(append(args, "--resync"), tmpDir, "gdrive:", false, false, false)
+	if err != nil {
+		t.Fatalf("unexpected --resync arg compile error: %v", err)
+	}
+	argResyncCfg, _ := argResyncPayload["_config"].(map[string]interface{})
+	if _, exists := argResyncCfg["TrackRenames"]; exists {
+		t.Fatalf("expected TrackRenames stripped when --resync in args, got _config=%v", argResyncCfg)
+	}
+	if _, exists := argResyncCfg["TrackRenamesStrategy"]; exists {
+		t.Fatalf("expected TrackRenamesStrategy stripped when --resync in args, got _config=%v", argResyncCfg)
+	}
+}
